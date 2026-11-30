@@ -20,6 +20,8 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Added
+
+- Task templates can specify a workflow (selector on the template form, `workflow_id` in the API and MCP tools); tasks created from the template — in the new-task form and by schedules — use it.
 - **Review fan-out.** Agent configs can run four focused reviewer passes (correctness, security, tests, conventions) on large diffs, aggregated into a single pass/fail decision (`review_fanout_enabled`, `review_fanout_min_lines`, `review_fanout_min_files`). Off by default; small diffs keep the single reviewer. New `submit_review_findings` MCP tool (only exposed to passes via `REVIEW_PASS=1`). Docs: [agents.md](docs/agents.md#review-fan-out).
 
 ### Changed

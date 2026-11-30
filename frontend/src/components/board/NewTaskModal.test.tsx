@@ -151,6 +151,42 @@ describe('NewTaskModal', () => {
     await waitFor(() => expect(workflowSelect.value).toBe('wf-zebra'))
   })
 
+  describe('templates with a workflow', () => {
+    const tpl = (overrides: Record<string, unknown>) => ({
+      id: 'tpl-1', name: 'T1', title: 'From template', description: '', type: 'chore',
+      created_at: '', updated_at: '', workflow_id: null, ...overrides,
+    })
+
+    it('applying a template with a workflow switches the workflow select and submits it', async () => {
+      const user = userEvent.setup()
+      templatesListMock.mockResolvedValue([tpl({ workflow_id: 'wf-zebra' })])
+      render(<NewTaskModal onClose={() => {}} />)
+
+      const workflowSelect = await screen.findByTestId('new-task-workflow-select') as HTMLSelectElement
+      await waitFor(() => expect(workflowSelect.value).toBe('wf-default'))
+      const templateSelect = await screen.findByRole('option', { name: 'T1' }).then((o) => o.closest('select') as HTMLSelectElement)
+      await user.selectOptions(templateSelect, 'tpl-1')
+      expect(workflowSelect.value).toBe('wf-zebra')
+
+      await user.click(screen.getByRole('button', { name: 'Create' }))
+      await waitFor(() => expect(createMock).toHaveBeenCalled())
+      expect((createMock.mock.calls[0][0] as FormData).get('workflow_id')).toBe('wf-zebra')
+    })
+
+    it('applying a template without a workflow keeps the current selection', async () => {
+      const user = userEvent.setup()
+      templatesListMock.mockResolvedValue([tpl({})])
+      render(<NewTaskModal onClose={() => {}} />)
+
+      const workflowSelect = await screen.findByTestId('new-task-workflow-select') as HTMLSelectElement
+      await waitFor(() => expect(workflowSelect.value).toBe('wf-default'))
+      await user.selectOptions(workflowSelect, 'wf-alpha')
+      const templateSelect = await screen.findByRole('option', { name: 'T1' }).then((o) => o.closest('select') as HTMLSelectElement)
+      await user.selectOptions(templateSelect, 'tpl-1')
+      expect(workflowSelect.value).toBe('wf-alpha')
+    })
+  })
+
   describe('duplicate mode (source prop)', () => {
     it('pre-fills title (suffixed "(copy)"), description, type, priority, repo, and workflow from the source task, and shows "Duplicate Task" as the heading', async () => {
       const source = task({

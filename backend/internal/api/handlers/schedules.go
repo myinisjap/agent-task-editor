@@ -71,7 +71,7 @@ func (h *SchedulesHandler) validateTargetLabelForRepo(ctx context.Context, repo 
 			return true, "", nil
 		}
 	}
-	return false, "target_label is not a label in the repo's workflow", nil
+	return false, "target_label is not a label in the schedule's workflow", nil
 }
 
 // defaultTargetLabelForRepo returns the label a schedule targets when the
@@ -112,7 +112,8 @@ func (h *SchedulesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "invalid cron_expr: "+err.Error())
 		return
 	}
-	if _, err := h.q.GetTaskTemplate(r.Context(), body.TemplateID); err != nil {
+	tmpl, err := h.q.GetTaskTemplate(r.Context(), body.TemplateID)
+	if err != nil {
 		Err(w, http.StatusNotFound, "template not found")
 		return
 	}
@@ -121,6 +122,7 @@ func (h *SchedulesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "repo not found")
 		return
 	}
+	repo = withTemplateWorkflow(repo, tmpl)
 	if body.TargetLabel == "" {
 		if body.TargetLabel, err = h.defaultTargetLabelForRepo(r.Context(), repo); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
@@ -176,6 +178,9 @@ func (h *SchedulesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if tmpl, terr := h.q.GetTaskTemplate(r.Context(), existing.TemplateID); terr == nil {
+		repo = withTemplateWorkflow(repo, tmpl)
+	}
 	if body.TargetLabel == "" {
 		if body.TargetLabel, err = h.defaultTargetLabelForRepo(r.Context(), repo); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
@@ -218,4 +223,14 @@ func (h *SchedulesHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// withTemplateWorkflow returns repo with its WorkflowID replaced by the
+// template's workflow when the template sets one: schedules created from a
+// template use the template's workflow, falling back to the repo's.
+func withTemplateWorkflow(repo gen.Repo, tmpl gen.TaskTemplate) gen.Repo {
+	if tmpl.WorkflowID != nil && *tmpl.WorkflowID != "" {
+		repo.WorkflowID = tmpl.WorkflowID
+	}
+	return repo
 }

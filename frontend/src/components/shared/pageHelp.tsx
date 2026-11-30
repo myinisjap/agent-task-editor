@@ -667,7 +667,8 @@ export function TemplatesHelp() {
         <p>
           A template is a reusable title/description/type preset for recurring shapes of work
           (e.g. "Upgrade dependency"). It pre-fills the "New Task" form so you don't retype the
-          same boilerplate every time.
+          same boilerplate every time. Pick a Workflow to have tasks from the template use it;
+          leave it on Default to use the repo/board default.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">

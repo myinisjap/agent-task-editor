@@ -22,7 +22,7 @@ var templateTypes = []string{"feature", "bug", "chore", "spike"}
 func init() {
 	register(Tool{
 		Name:        "list_templates",
-		Description: "List task templates (name, title, description, type): reusable shapes of work that a schedule instantiates as tasks. Use it to find the template_id for create_schedule.",
+		Description: "List task templates (name, title, description, type, workflow_id): reusable shapes of work that a schedule instantiates as tasks. Use it to find the template_id for create_schedule.",
 		InputSchema: obj(map[string]any{}),
 		ReadOnly:    true,
 		call: func(c *Client, _ json.RawMessage) (string, bool) {
@@ -81,6 +81,7 @@ func templateProps(create bool) map[string]any {
 		"title":       str("Title of the tasks created from it"),
 		"description": str("Description of the tasks created from it (markdown supported)"),
 		"type":        map[string]any{"type": "string", "enum": templateTypes, "description": "Task type (default feature)"},
+		"workflow_id": str("Workflow ID (from list_workflows) that tasks created from it use; empty string = the repo/board default"),
 	}
 	if !create {
 		p["template_id"] = str("Template ID (from list_templates)")
@@ -123,7 +124,7 @@ func (c *Client) createTemplate(args json.RawMessage) (string, bool) {
 		return err.Error(), true
 	}
 	body := map[string]any{}
-	mergeFields(body, in, "name", "title", "description", "type")
+	mergeFields(body, in, "name", "title", "description", "type", "workflow_id")
 	var name string
 	_ = json.Unmarshal(in["name"], &name)
 	if strings.TrimSpace(name) == "" {
@@ -152,10 +153,10 @@ func (c *Client) updateTemplate(args json.RawMessage) (string, bool) {
 		return fmt.Sprintf("update_template failed (%d): %s", status, err.Error()), true
 	}
 	body := map[string]any{}
-	for _, k := range []string{"name", "title", "description", "type"} {
+	for _, k := range []string{"name", "title", "description", "type", "workflow_id"} {
 		body[k] = cur[k]
 	}
-	mergeFields(body, in, "name", "title", "description", "type")
+	mergeFields(body, in, "name", "title", "description", "type", "workflow_id")
 	var raw json.RawMessage
 	if status, err := c.do(http.MethodPut, path, body, &raw); err != nil {
 		return fmt.Sprintf("update_template failed (%d): %s", status, err.Error()), true

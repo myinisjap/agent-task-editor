@@ -553,9 +553,9 @@ export const api = {
   },
   templates: {
     list: () => request<TaskTemplate[]>('/templates'),
-    create: (body: { name: string; title?: string; description?: string; type?: string }) =>
+    create: (body: { name: string; title?: string; description?: string; type?: string; workflow_id?: string | null }) =>
       request<TaskTemplate>('/templates', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string, body: { name: string; title?: string; description?: string; type?: string }) =>
+    update: (id: string, body: { name: string; title?: string; description?: string; type?: string; workflow_id?: string | null }) =>
       request<TaskTemplate>(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
     delete: (id: string) => request<void>(`/templates/${id}`, { method: 'DELETE' }),
   },

@@ -182,6 +182,9 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
     if (tpl.type === 'feature' || tpl.type === 'bug' || tpl.type === 'chore' || tpl.type === 'spike') {
       setType(tpl.type)
     }
+    if (tpl.workflow_id && workflows.some((w) => w.id === tpl.workflow_id)) {
+      setWorkflowId(tpl.workflow_id)
+    }
   }
 
   async function saveAsTemplate() {
@@ -194,6 +197,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
         title: title.trim(),
         description: description.trim(),
         type,
+        workflow_id: workflowId || null,
       })
       setTemplates((prev) => [...prev, tpl].sort((a, b) => a.name.localeCompare(b.name)))
       setTemplateId(tpl.id)

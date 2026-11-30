@@ -10,17 +10,18 @@ import (
 )
 
 const createTaskTemplate = `-- name: CreateTaskTemplate :one
-INSERT INTO task_templates (id, name, title, description, type)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, name, title, description, type, created_at, updated_at, recipe_id
+INSERT INTO task_templates (id, name, title, description, type, workflow_id)
+VALUES (?, ?, ?, ?, ?, ?)
+RETURNING id, name, title, description, type, created_at, updated_at, recipe_id, workflow_id
 `
 
 type CreateTaskTemplateParams struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Type        string  `json:"type"`
+	WorkflowID  *string `json:"workflow_id"`
 }
 
 func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplateParams) (TaskTemplate, error) {
@@ -30,6 +31,7 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 		arg.Title,
 		arg.Description,
 		arg.Type,
+		arg.WorkflowID,
 	)
 	var i TaskTemplate
 	err := row.Scan(
@@ -41,6 +43,7 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RecipeID,
+		&i.WorkflowID,
 	)
 	return i, err
 }
@@ -55,7 +58,7 @@ func (q *Queries) DeleteTaskTemplate(ctx context.Context, id string) error {
 }
 
 const getTaskTemplate = `-- name: GetTaskTemplate :one
-SELECT id, name, title, description, type, created_at, updated_at, recipe_id FROM task_templates WHERE id = ?
+SELECT id, name, title, description, type, created_at, updated_at, recipe_id, workflow_id FROM task_templates WHERE id = ?
 `
 
 func (q *Queries) GetTaskTemplate(ctx context.Context, id string) (TaskTemplate, error) {
@@ -70,12 +73,13 @@ func (q *Queries) GetTaskTemplate(ctx context.Context, id string) (TaskTemplate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RecipeID,
+		&i.WorkflowID,
 	)
 	return i, err
 }
 
 const listTaskTemplates = `-- name: ListTaskTemplates :many
-SELECT id, name, title, description, type, created_at, updated_at, recipe_id FROM task_templates ORDER BY name
+SELECT id, name, title, description, type, created_at, updated_at, recipe_id, workflow_id FROM task_templates ORDER BY name
 `
 
 func (q *Queries) ListTaskTemplates(ctx context.Context) ([]TaskTemplate, error) {
@@ -96,6 +100,7 @@ func (q *Queries) ListTaskTemplates(ctx context.Context) ([]TaskTemplate, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RecipeID,
+			&i.WorkflowID,
 		); err != nil {
 			return nil, err
 		}
@@ -112,17 +117,18 @@ func (q *Queries) ListTaskTemplates(ctx context.Context) ([]TaskTemplate, error)
 
 const updateTaskTemplate = `-- name: UpdateTaskTemplate :one
 UPDATE task_templates
-SET name = ?, title = ?, description = ?, type = ?, updated_at = CURRENT_TIMESTAMP
+SET name = ?, title = ?, description = ?, type = ?, workflow_id = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, name, title, description, type, created_at, updated_at, recipe_id
+RETURNING id, name, title, description, type, created_at, updated_at, recipe_id, workflow_id
 `
 
 type UpdateTaskTemplateParams struct {
-	Name        string `json:"name"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
-	ID          string `json:"id"`
+	Name        string  `json:"name"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Type        string  `json:"type"`
+	WorkflowID  *string `json:"workflow_id"`
+	ID          string  `json:"id"`
 }
 
 func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplateParams) (TaskTemplate, error) {
@@ -131,6 +137,7 @@ func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplate
 		arg.Title,
 		arg.Description,
 		arg.Type,
+		arg.WorkflowID,
 		arg.ID,
 	)
 	var i TaskTemplate
@@ -143,6 +150,7 @@ func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplate
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RecipeID,
+		&i.WorkflowID,
 	)
 	return i, err
 }

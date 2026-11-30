@@ -21,12 +21,15 @@ function presetForExpr(expr: string): string {
 
 export default function SchedulePanel({
   templateId,
+  templateWorkflowId,
   repos,
   workflows,
   schedules,
   onChange,
 }: {
   templateId: string
+  // The template's own workflow; wins over the repo's when set.
+  templateWorkflowId?: string
   repos: Repo[]
   workflows: Workflow[]
   schedules: TaskSchedule[]
@@ -46,8 +49,9 @@ export default function SchedulePanel({
   // API rejects anything else with a 400) — drive the picker off that
   // repo's actual labels rather than free text.
   const selectedRepo = repos.find((r) => r.id === repoId)
-  const workflowLabels = selectedRepo?.workflow_id
-    ? (workflows.find((w) => w.id === selectedRepo.workflow_id)?.labels ?? [])
+  const effectiveWorkflowId = templateWorkflowId || selectedRepo?.workflow_id
+  const workflowLabels = effectiveWorkflowId
+    ? (workflows.find((w) => w.id === effectiveWorkflowId)?.labels ?? [])
     : []
 
   // The workflow's human-gate label — the default a schedule targets, mirroring
@@ -198,7 +202,7 @@ export default function SchedulePanel({
               <input
                 value={targetLabel}
                 disabled
-                placeholder="select a repo with a workflow first"
+                placeholder="pick a workflow on the template or repo first"
                 className={inputCls + ' opacity-50 cursor-not-allowed'}
               />
             )}

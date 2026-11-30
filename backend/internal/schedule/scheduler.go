@@ -148,14 +148,22 @@ func (s *Scheduler) fireIfDue(ctx context.Context, sched gen.TaskSchedule, now t
 		log.Warn("schedule sweep: repo lookup failed", "repo_id", sched.RepoID, "err", err)
 		return false
 	}
-	if repo.WorkflowID == nil || *repo.WorkflowID == "" {
-		log.Warn("schedule sweep: repo has no workflow assigned; skipping")
-		return false
-	}
 
 	tmpl, err := s.q.GetTaskTemplate(ctx, sched.TemplateID)
 	if err != nil {
 		log.Warn("schedule sweep: template lookup failed", "template_id", sched.TemplateID, "err", err)
+		return false
+	}
+
+	// The template's workflow wins; otherwise the repo's workflow is used.
+	var effectiveWorkflowID string
+	if tmpl.WorkflowID != nil && *tmpl.WorkflowID != "" {
+		effectiveWorkflowID = *tmpl.WorkflowID
+	} else if repo.WorkflowID != nil {
+		effectiveWorkflowID = *repo.WorkflowID
+	}
+	if effectiveWorkflowID == "" {
+		log.Warn("schedule sweep: neither template nor repo has a workflow assigned; skipping")
 		return false
 	}
 
@@ -177,9 +185,9 @@ func (s *Scheduler) fireIfDue(ctx context.Context, sched gen.TaskSchedule, now t
 		Body:   tmpl.Description,
 	})
 
-	labels, err := s.q.ListWorkflowLabels(ctx, *repo.WorkflowID)
+	labels, err := s.q.ListWorkflowLabels(ctx, effectiveWorkflowID)
 	if err != nil {
-		log.Warn("schedule sweep: label lookup failed", "workflow_id", *repo.WorkflowID, "err", err)
+		log.Warn("schedule sweep: label lookup failed", "workflow_id", effectiveWorkflowID, "err", err)
 		return false
 	}
 	gate, first := workflow.GateLabel(labels)
@@ -189,6 +197,19 @@ func (s *Scheduler) fireIfDue(ctx context.Context, sched gen.TaskSchedule, now t
 	}
 
 	targetLabel := sched.TargetLabel
+	if targetLabel != "" {
+		found := false
+		for _, l := range labels {
+			if l.Name == targetLabel {
+				found = true
+				break
+			}
+		}
+		if !found {
+			log.Warn("schedule sweep: schedule target_label is not a label in the effective workflow; falling back", "target_label", targetLabel)
+			targetLabel = ""
+		}
+	}
 	if targetLabel == "" && matched && decision.TargetLabel != "" {
 		// Validate a rule-supplied label the same way a human-set one is
 		// validated (see validateTargetLabelForRepo in the schedules API
@@ -251,7 +272,7 @@ func (s *Scheduler) fireIfDue(ctx context.Context, sched gen.TaskSchedule, now t
 		Type:          taskType,
 		Label:         targetLabel,
 		RepoID:        repo.ID,
-		WorkflowID:    *repo.WorkflowID,
+		WorkflowID:    effectiveWorkflowID,
 		Attachments:   "[]",
 		Source:        "schedule",
 		SourceRef:     sourceRef,

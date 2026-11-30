@@ -28,6 +28,7 @@ curl -X POST http://localhost:8080/api/v1/templates \
 |---|---|
 | `name` | Unique display name |
 | `title` / `description` / `type` | Pre-filled into the new-task form (or a schedule's created task) |
+| `workflow_id` | Optional workflow tasks created from the template use. Empty/null = default: the repo's workflow for schedules, the board's default workflow in the new-task form (applying the template switches the form's workflow selector). Unknown ids are rejected with 400; deleting the workflow resets it to the default. Intake rules with `apply_template_id` ignore it — they use the rule/endpoint workflow. |
 
 `name` is unique; deleting a template also deletes any schedules that
 reference it (`ON DELETE CASCADE`).

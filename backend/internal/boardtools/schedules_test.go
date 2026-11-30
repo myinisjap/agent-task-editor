@@ -29,7 +29,7 @@ func TestTemplateTools(t *testing.T) {
 		t.Fatalf("update_template: %q", text)
 	}
 	b := (*calls)[len(*calls)-1].body
-	if b["title"] != "New" || b["name"] != "Triage" || b["description"] != "d" || b["type"] != "chore" || len(b) != 4 {
+	if b["title"] != "New" || b["name"] != "Triage" || b["description"] != "d" || b["type"] != "chore" || len(b) != 5 {
 		t.Errorf("update body = %v", b)
 	}
 	for _, tc := range []struct{ tool, args string }{
