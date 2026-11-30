@@ -3315,6 +3315,8 @@ export interface paths {
                         description?: string;
                         /** @default feature */
                         type?: string;
+                        /** @description Workflow tasks created from this template use; null/empty = repo/board default. 400 if unknown. */
+                        workflow_id?: string | null;
                     };
                 };
             };
@@ -3397,6 +3399,8 @@ export interface paths {
                         title?: string;
                         description?: string;
                         type?: string;
+                        /** @description Workflow tasks created from this template use; null/empty = repo/board default. 400 if unknown. */
+                        workflow_id?: string | null;
                     };
                 };
             };
@@ -9114,7 +9118,7 @@ export interface components {
         SkillIDs: {
             skill_ids: string[];
         };
-        /** @description Reusable pre-filled title/description/type for recurring shapes of work (e.g. "upgrade dependency X", "fix flaky test"). Applied in the new-task form; creating a task from a template just pre-fills fields. */
+        /** @description Reusable pre-filled title/description/type for recurring shapes of work (e.g. "upgrade dependency X", "fix flaky test"). Applied in the new-task form (title/description/type and workflow) and by schedules (workflow). */
         TaskTemplate: {
             id: string;
             /** @description Unique display name */
@@ -9129,6 +9133,8 @@ export interface components {
             updated_at: string;
             /** @description Automation recipe id this object was created by; empty = not from a recipe. */
             recipe_id?: string;
+            /** @description Workflow tasks created from this template use; null = repo/board default. */
+            workflow_id: string | null;
         };
         /** @description Per-repo repo map opt-in and refresh policy (off by default). */
         RepoMapConfig: {

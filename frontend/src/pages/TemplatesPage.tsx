@@ -6,9 +6,9 @@ import ConfirmDialog from '../components/shared/ConfirmDialog'
 import HelpModal from '../components/shared/HelpModal'
 import { TemplatesHelp } from '../components/shared/pageHelp'
 
-type TemplateForm = { name: string; title: string; description: string; type: string }
+type TemplateForm = { name: string; title: string; description: string; type: string; workflow_id: string }
 
-const emptyTemplateForm: TemplateForm = { name: '', title: '', description: '', type: 'feature' }
+const emptyTemplateForm: TemplateForm = { name: '', title: '', description: '', type: 'feature', workflow_id: '' }
 
 export const inputCls =
   'bg-surface-sunken border border-border rounded-lg px-3 py-2 text-sm text-fg placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-accent'
@@ -19,6 +19,7 @@ export default function TemplatesPage() {
   const [repos, setRepos] = useState<Repo[]>([])
   const [schedules, setSchedules] = useState<TaskSchedule[]>([])
   const [workflows, setWorkflows] = useState<Workflow[]>([])
+  const workflowOptions = [...workflows].sort((a, b) => a.name.localeCompare(b.name))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showHelp, setShowHelp] = useState(false)
@@ -63,6 +64,7 @@ export default function TemplatesPage() {
         title: form.title.trim(),
         description: form.description.trim(),
         type: form.type,
+        workflow_id: form.workflow_id || null,
       })
       setTemplates((t) => [...t, tpl])
       setShowForm(false)
@@ -76,7 +78,7 @@ export default function TemplatesPage() {
 
   function startEdit(tpl: TaskTemplate) {
     setEditingId(tpl.id)
-    setEditForm({ name: tpl.name, title: tpl.title, description: tpl.description, type: tpl.type })
+    setEditForm({ name: tpl.name, title: tpl.title, description: tpl.description, type: tpl.type, workflow_id: tpl.workflow_id ?? '' })
     setEditError('')
   }
 
@@ -97,6 +99,7 @@ export default function TemplatesPage() {
         title: editForm.title.trim(),
         description: editForm.description.trim(),
         type: editForm.type,
+        workflow_id: editForm.workflow_id || null,
       })
       setTemplates((t) => t.map((x) => (x.id === editingId ? updated : x)))
       cancelEdit()
@@ -158,6 +161,20 @@ export default function TemplatesPage() {
                 <option value="bug">bug</option>
                 <option value="chore">chore</option>
                 <option value="spike">spike</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <label htmlFor="form-workflow" className="text-xs font-medium text-fg-muted">Workflow</label>
+              <select
+                id="form-workflow"
+                value={form.workflow_id}
+                onChange={(e) => setForm((f) => ({ ...f, workflow_id: e.target.value }))}
+                className={inputCls}
+              >
+                <option value="">Default (repo / board default)</option>
+                {workflowOptions.map((w) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
               </select>
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -262,6 +279,20 @@ export default function TemplatesPage() {
                       </select>
                     </div>
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
+                      <label htmlFor="editForm-workflow" className="text-xs font-medium text-fg-muted">Workflow</label>
+                      <select
+                        id="editForm-workflow"
+                        value={editForm.workflow_id}
+                        onChange={(e) => setEditForm((f) => ({ ...f, workflow_id: e.target.value }))}
+                        className={inputCls}
+                      >
+                        <option value="">Default (repo / board default)</option>
+                        {workflowOptions.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-col gap-1.5 sm:col-span-2">
                       <label className="text-xs font-medium text-fg-muted">Task title</label>
                       <input
                         value={editForm.title}
@@ -299,6 +330,7 @@ export default function TemplatesPage() {
                 <SchedulePanel
                   templateId={tpl.id}
                   repos={repos}
+                  templateWorkflowId={tpl.workflow_id ?? undefined}
                   workflows={workflows}
                   schedules={schedules.filter((s) => s.template_id === tpl.id)}
                   onChange={reload}

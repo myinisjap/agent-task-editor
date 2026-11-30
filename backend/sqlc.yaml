@@ -99,6 +99,7 @@ sql:
       - "internal/storage/migrations/099_task_related_repos.up.sql"
       - "internal/storage/migrations/101_verification_reuse.up.sql"
       - "internal/storage/migrations/102_review_fanout.up.sql"
+      - "internal/storage/migrations/103_template_workflow.up.sql"
     gen:
       go:
         package: "gen"

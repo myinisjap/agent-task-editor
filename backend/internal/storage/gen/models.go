@@ -786,6 +786,7 @@ type TaskTemplate struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	RecipeID    string    `json:"recipe_id"`
+	WorkflowID  *string   `json:"workflow_id"`
 }
 
 type TaskWriteback struct {

@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ type apiTemplate struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Type        string `json:"type"`
+	WorkflowID  *string `json:"workflow_id"`
 }
 
 func setupTemplatesRouter(t *testing.T) http.Handler {
@@ -203,5 +205,73 @@ func TestTemplates_Delete_OK(t *testing.T) {
 	r.ServeHTTP(getW, getReq)
 	if getW.Code != http.StatusNotFound {
 		t.Errorf("expected 404 after delete, got %d", getW.Code)
+	}
+}
+
+func TestTemplates_WorkflowID_RoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewTemplatesHandler(q)
+	r := chi.NewRouter()
+	r.Post("/templates", h.Create)
+	r.Get("/templates/{id}", h.Get)
+	r.Put("/templates/{id}", h.Update)
+
+	ctx := context.Background()
+	wf, err := q.CreateWorkflow(ctx, gen.CreateWorkflowParams{ID: "wf-tpl", Name: "Tpl WF"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(method, path string, body map[string]any) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, jsonBody(t, body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// Unknown workflow -> 400.
+	if w := do(http.MethodPost, "/templates", map[string]any{"name": "bad", "workflow_id": "nope"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown workflow: want 400, got %d", w.Code)
+	}
+	// Omitted / empty -> null.
+	w := do(http.MethodPost, "/templates", map[string]any{"name": "none", "workflow_id": ""})
+	var none apiTemplate
+	_ = json.NewDecoder(w.Body).Decode(&none)
+	if w.Code != http.StatusCreated || none.WorkflowID != nil {
+		t.Fatalf("empty workflow: code %d, wf %v", w.Code, none.WorkflowID)
+	}
+	// Valid id round-trips.
+	w = do(http.MethodPost, "/templates", map[string]any{"name": "with", "workflow_id": wf.ID})
+	var with apiTemplate
+	_ = json.NewDecoder(w.Body).Decode(&with)
+	if w.Code != http.StatusCreated || with.WorkflowID == nil || *with.WorkflowID != wf.ID {
+		t.Fatalf("create with workflow: code %d, %+v", w.Code, with)
+	}
+	// Update clears it.
+	w = do(http.MethodPut, "/templates/"+with.ID, map[string]any{"name": "with", "workflow_id": nil})
+	var cleared apiTemplate
+	_ = json.NewDecoder(w.Body).Decode(&cleared)
+	if w.Code != http.StatusOK || cleared.WorkflowID != nil {
+		t.Fatalf("clear: code %d, %+v", w.Code, cleared)
+	}
+	// Update sets it; unknown on update -> 400.
+	if w = do(http.MethodPut, "/templates/"+with.ID, map[string]any{"name": "with", "workflow_id": "nope"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("update unknown: want 400, got %d", w.Code)
+	}
+	w = do(http.MethodPut, "/templates/"+with.ID, map[string]any{"name": "with", "workflow_id": wf.ID})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update set: %d %s", w.Code, w.Body)
+	}
+	// Deleting the workflow nulls the template's reference.
+	if _, err := db.SQL().ExecContext(ctx, `DELETE FROM workflows WHERE id = ?`, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := q.GetTaskTemplate(ctx, with.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WorkflowID != nil {
+		t.Errorf("expected workflow_id NULL after workflow delete, got %v", *got.WorkflowID)
 	}
 }

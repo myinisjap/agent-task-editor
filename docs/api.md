@@ -572,26 +572,27 @@ Read-only change-set view ([ADR 0041](adr/0041-multi-repo-work-as-parent-with-pe
 ## Task Templates
 
 Reusable pre-filled `title`/`description`/`type` for recurring shapes of work
-("upgrade dependency X", "fix flaky test"). Templates only pre-fill the
-new-task form — creating a task from a template is just `POST /tasks` with the
-filled-in fields.
+("upgrade dependency X", "fix flaky test"), plus an optional `workflow_id` that
+tasks created from the template use (null/empty = repo/board default). In the
+new-task form a template pre-fills the fields (and selects its workflow);
+schedules create tasks in the template's workflow, falling back to the repo's.
 
 ### `GET /templates`
 List all templates, sorted by name.
 
 ### `POST /templates`
 Create a template. `name` is required and unique (`409` on conflict); `type`
-defaults to `feature`.
+defaults to `feature`. `workflow_id` is optional (`400` if the workflow does not exist).
 
 ```json
-{ "name": "Upgrade dependency", "title": "Upgrade <pkg> to latest", "description": "…", "type": "chore" }
+{ "name": "Upgrade dependency", "title": "Upgrade <pkg> to latest", "description": "…", "type": "chore", "workflow_id": null }
 ```
 
 ### `GET /templates/{id}`
 Get a single template.
 
 ### `PUT /templates/{id}`
-Update a template (same body as create). `404` if missing, `409` on name conflict.
+Update a template (same body as create; omitting `workflow_id` clears it). `404` if missing, `400` on unknown workflow, `409` on name conflict.
 
 ### `DELETE /templates/{id}`
 Delete a template. Returns `204`.

@@ -458,3 +458,51 @@ func TestSweepSkipsInvalidCronExpression(t *testing.T) {
 // and removes the schedule too). Forcing an orphaned row would require
 // bypassing FK enforcement mid-test, which isn't worth the fragility for
 // what's ultimately unreachable-in-practice defensive code.
+
+func TestSweepUsesTemplateWorkflow(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	repoWF := seedWorkflow(t, q)
+	tmplWF := seedWorkflow(t, q)
+	repo := seedRepo(t, q, &repoWF.ID)
+	tmpl := seedTemplate(t, q)
+	if _, err := db.SQL().Exec(`UPDATE task_templates SET workflow_id = ? WHERE id = ?`, tmplWF.ID, tmpl.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Empty target label -> gate of the template's workflow.
+	sched := seedSchedule(t, q, tmpl.ID, repo.ID, "* * * * *", "", true)
+	backdateLastRun(t, q, sched.ID)
+
+	New(db.SQL(), &recordingPub{}, time.Minute).Sweep(context.Background())
+
+	tasks, err := q.ListTasks(context.Background())
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks = %d, err %v", len(tasks), err)
+	}
+	if tasks[0].WorkflowID != tmplWF.ID {
+		t.Errorf("workflow_id = %q, want template workflow %q", tasks[0].WorkflowID, tmplWF.ID)
+	}
+	if tasks[0].Label != "not_ready" {
+		t.Errorf("label = %q", tasks[0].Label)
+	}
+}
+
+func TestSweepTemplateWorkflowWithRepoWithoutWorkflow(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	tmplWF := seedWorkflow(t, q)
+	repo := seedRepo(t, q, nil)
+	tmpl := seedTemplate(t, q)
+	if _, err := db.SQL().Exec(`UPDATE task_templates SET workflow_id = ? WHERE id = ?`, tmplWF.ID, tmpl.ID); err != nil {
+		t.Fatal(err)
+	}
+	sched := seedSchedule(t, q, tmpl.ID, repo.ID, "* * * * *", "not_ready", true)
+	backdateLastRun(t, q, sched.ID)
+
+	New(db.SQL(), &recordingPub{}, time.Minute).Sweep(context.Background())
+
+	tasks, _ := q.ListTasks(context.Background())
+	if len(tasks) != 1 || tasks[0].WorkflowID != tmplWF.ID {
+		t.Fatalf("expected one task in template workflow, got %+v", tasks)
+	}
+}
