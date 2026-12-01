@@ -129,7 +129,7 @@ export default function ProviderConfigForm({
           {isRemoved && (
             <p className="mt-1 text-xs text-warning">
               <Icon icon={TriangleAlert} size="sm" className="inline -mt-0.5 mr-1" />The <code>{form.provider}</code> provider was removed in v0.17.0. Runs using this config fail until you
-              switch it to claude, codex_cli, opencode or qwen_code.
+              switch it to claude, codex_cli, opencode, qwen_code or antigravity.
             </p>
           )}
           {gaps.length > 0 && (

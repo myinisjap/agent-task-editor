@@ -122,7 +122,7 @@ export default function PricingSettingsPage() {
   return (
     <PageFrame title="Model Pricing" headerClassName="mb-2" help={{ onClick: () => setShowHelp(true), title: 'About model pricing' }}>
       <p className="text-sm text-fg-muted mb-6">
-        USD price per 1M tokens used to estimate run cost for the <code className="text-fg-muted">codex_cli</code>{' '}
+        USD price per 1M tokens used to estimate run cost for the <code className="text-fg-muted">codex_cli</code>/<code className="text-fg-muted">antigravity</code>{' '}
         provider, plus the mid-run cost watchdog on{' '}
         <code className="text-fg-muted">claude</code>/<code className="text-fg-muted">qwen_code</code> — the{' '}
         <code className="text-fg-muted">claude</code> and <code className="text-fg-muted">opencode</code> CLIs'

@@ -11,6 +11,7 @@ The MCP (Model Context Protocol) sidecar is a small process (`mcp-server`) that 
 | `claude` | ✅ Yes (when `MCP_SERVER_PATH` is set) |
 | `qwen_code` | ✅ Yes (when `MCP_SERVER_PATH` is set) |
 | `codex_cli` | ✅ Yes (when `MCP_SERVER_PATH` is set) — via per-invocation `-c mcp_servers.*` config overrides |
+| `antigravity` | ⚠️ Unverified — sidecar written to a per-run `--settings` file (plus `mcp_config.json`); `OUTCOME:` text fallback kept |
 | `opencode` | ❌ No — opencode has no `--mcp-config` flag |
 
 ## How It Works

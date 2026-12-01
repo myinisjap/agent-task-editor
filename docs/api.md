@@ -1138,7 +1138,7 @@ Create a provider config.
 ```json
 {
   "name": "string",
-  "provider": "claude | opencode | qwen_code | codex_cli | ...",
+  "provider": "claude | opencode | qwen_code | codex_cli | antigravity | ...",
   "model": "string",
   "env": "{\"ANTHROPIC_API_KEY\":\"sk-...\"}"
 }

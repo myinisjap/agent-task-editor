@@ -127,7 +127,7 @@ func DefaultDeps() Deps {
 
 // providerCheckOrder is the stable order provider-specific checks are emitted
 // in by Checks (claude is always first and handled separately).
-var providerCheckOrder = []string{"qwen_code", "opencode", "codex_cli"}
+var providerCheckOrder = []string{"qwen_code", "opencode", "codex_cli", "antigravity"}
 
 // removedProviderOrder is the stable order removed-provider errors are emitted in.
 var removedProviderOrder = []string{"anthropic", "llm", "openai"}
@@ -140,7 +140,7 @@ func removedProviderCheck(provider string) Check {
 		Name:   "Removed provider: " + provider,
 		Status: StatusError,
 		Detail: "an enabled agent config still uses the removed " + provider + " provider; its runs fail at dispatch",
-		Hint:   "Provider " + provider + " was removed in v0.17.0. Switch the provider config to claude, codex_cli, opencode or qwen_code.",
+		Hint:   "Provider " + provider + " was removed in v0.17.0. Switch the provider config to claude, codex_cli, opencode, qwen_code or antigravity.",
 	}
 }
 
@@ -160,6 +160,8 @@ func ProviderCheck(provider string, in Input, d Deps) (Check, bool) {
 			"Install the opencode CLI and ensure it's on the server's PATH."), true
 	case "codex_cli":
 		return codexCheck(d), true
+	case "antigravity":
+		return antigravityCheck(d), true
 	}
 	return Check{}, false
 }

@@ -41,6 +41,8 @@ func TestUsagePoolKey(t *testing.T) {
 		{"codex chatgpt login is shared", "codex_cli", map[string]string{}, "codex_cli:login"},
 		{"codex home is its own login", "codex_cli", map[string]string{"CODEX_HOME": "/c"}, "codex_cli:login:/c"},
 		{"codex api key is its own pool", "codex_cli", map[string]string{"OPENAI_API_KEY": "k"}, "pc1"},
+		{"antigravity login is shared", "antigravity", map[string]string{}, "antigravity:login"},
+		{"antigravity api key is its own pool", "antigravity", map[string]string{"GEMINI_API_KEY": "k"}, "pc1"},
 		{"opencode is per provider config", "opencode", nil, "pc1"},
 		{"qwen is per provider config", "qwen_code", nil, "pc1"},
 	}

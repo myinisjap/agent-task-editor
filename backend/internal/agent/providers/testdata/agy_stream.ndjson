@@ -1,0 +1,8 @@
+{"type":"init","conversation_id":"conv-123","model":"gemini-test"}
+{"type":"step_update","step_id":"1","step_type":"planner_response","status":"DONE","text":"Looking at the repo."}
+{"type":"step_update","step_id":"2","step_type":"run_command","status":"RUNNING"}
+{"type":"step_update","step_id":"2","step_type":"run_command","status":"DONE","text":"ok"}
+{"type":"step_update","step_id":"3","step_type":"edit_file","status":"DONE"}
+{"type":"step_update","step_id":"4","step_type":"planner_response","status":"DONE","text":"Done.\nOUTCOME: success"}
+{"type":"future_event","x":1}
+{"type":"result","status":"SUCCESS","finished_reason":"stop","conversation_id":"conv-123","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_tokens":300}}

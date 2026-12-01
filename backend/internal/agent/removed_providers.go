@@ -17,7 +17,7 @@ func IsRemovedProvider(provider string) bool { return removedProviders[provider]
 
 // RemovedProviderMessage is the operator-facing explanation for a removed provider.
 func RemovedProviderMessage(provider string) string {
-	return fmt.Sprintf("provider %s was removed in %s; switch this agent config to claude/codex_cli/opencode/qwen_code",
+	return fmt.Sprintf("provider %s was removed in %s; switch this agent config to claude/codex_cli/opencode/qwen_code/antigravity",
 		provider, RemovedProvidersVersion)
 }
 

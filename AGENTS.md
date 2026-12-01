@@ -18,7 +18,7 @@ agent-task-editor/
 │   ├── getting-started.md
 │   ├── workflows.md
 │   ├── agents.md
-│   ├── providers/            # Per-provider deep-dives (claude, codex_cli, opencode, qwen_code; anthropic/llm removed in v0.17.0)
+│   ├── providers/            # Per-provider deep-dives (claude, codex_cli, opencode, qwen_code, antigravity; anthropic/llm removed in v0.17.0)
 │   ├── api.md
 │   ├── task-sources.md
 │   ├── task-templates.md

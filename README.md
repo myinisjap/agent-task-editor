@@ -183,7 +183,7 @@ See [docs/getting-started.md](docs/getting-started.md) for the full setup guide,
 
 ## Agent Provider Comparison
 
-Four providers are available (`anthropic` and `llm` were removed in v0.17.0 — see [docs/providers/](docs/providers/)). Choose based on your auth setup, billing preference, and tool requirements.
+Five providers are available (`anthropic` and `llm` were removed in v0.17.0 — see [docs/providers/](docs/providers/)). Choose based on your auth setup, billing preference, and tool requirements.
 
 | Provider | Auth Required | CLI Dependency | Built-in Tools | Label Transitions | Notes |
 |---|---|---|---|---|---|
@@ -191,6 +191,7 @@ Four providers are available (`anthropic` and `llm` were removed in v0.17.0 — 
 | **`opencode`** | Provider-specific (configured in `opencode` CLI) | ✅ `opencode` binary must be installed (see `INSTALL_OPENCODE_CLI` build arg) | Depends on opencode config | ❌ MCP tools not available | Label transitions require MCP, which opencode does not support. Runs complete without transitioning the task label. |
 | **`qwen_code`** | Qwen auth (configured in `qwen` CLI) | ✅ `qwen` binary must be installed (see `INSTALL_QWEN_CLI` build arg) | `Edit`, `Write`, `Read`, `Bash`, `Glob`, `Grep` + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | Same MCP setup as the `claude` provider. |
 | **`codex_cli`** | ChatGPT account login (`codex login`) or `OPENAI_API_KEY` | ✅ `codex` CLI must be installed (see `INSTALL_CODEX_CLI` build arg) | Codex's built-in tools + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | MCP wired via per-run `-c mcp_servers.*` config overrides. Runs fully unsandboxed/unattended (`--dangerously-bypass-approvals-and-sandbox`); command allowlist/denylist not enforced — Codex's own sandbox/approval system is bypassed instead. Cost is estimated from token counts via the pricing table. |
+| **`antigravity`** | Google sign-in (`docker compose exec -u agent backend agy`) or `GEMINI_API_KEY` | ✅ `agy` CLI must be installed (see `INSTALL_AGY_CLI` build arg) | agy's built-in tools + MCP tools | ⚠️ via per-run `--settings` MCP sidecar, text OUTCOME fallback | Experimental; unverified against a live CLI. See [docs/providers/antigravity.md](docs/providers/antigravity.md) |
 
 ### Key limitations to be aware of
 
@@ -280,7 +281,7 @@ cd backend && go build -o mcp-server ./cmd/mcp-server
 | [docs/getting-started.md](docs/getting-started.md) | Installation, environment variables, local dev setup |
 | [docs/workflows.md](docs/workflows.md) | State machine format, labels, transitions, YAML import/export |
 | [docs/agents.md](docs/agents.md) | Providers, dispatcher, worker pool, run lifecycle, prompt construction |
-| [docs/providers/](docs/providers/) | Per-provider deep-dives — `claude`, `codex_cli`, `opencode`, `qwen_code` |
+| [docs/providers/](docs/providers/) | Per-provider deep-dives — `claude`, `codex_cli`, `opencode`, `qwen_code`, `antigravity` |
 | [docs/task-sources.md](docs/task-sources.md) | Importing GitHub Issues as tasks |
 | [docs/task-templates.md](docs/task-templates.md) | Task templates and recurring cron-scheduled task creation |
 | [docs/api.md](docs/api.md) | Full REST API endpoint reference |

@@ -107,3 +107,41 @@ func mcpCheck(in Input, d Deps) Check {
 	c.Detail = "MCP sidecar configured: " + in.MCPBinary
 	return c
 }
+
+// antigravityCheck verifies the agy CLI is installed and appears
+// authenticated. UNVERIFIED against a live agy: auth is detected heuristically
+// from the API-key/ADC env vars or a non-empty ~/.gemini directory. A sign-in
+// held only in the system keyring cannot be detected, so absence of both is a
+// warning, not an error.
+func antigravityCheck(d Deps) Check {
+	c := Check{ID: "antigravity", Name: "Antigravity CLI (agy)"}
+	if _, err := d.LookPath("agy"); err != nil {
+		c.Status = StatusError
+		c.Detail = "agy binary not found on PATH"
+		c.Hint = "Install the Antigravity CLI (build with INSTALL_AGY_CLI=true) so the antigravity provider can run."
+		return c
+	}
+	if antigravityAuthenticated(d) {
+		c.Status = StatusOK
+		c.Detail = "agy CLI installed and credentials found"
+		return c
+	}
+	c.Status = StatusWarn
+	c.Detail = "agy CLI installed but no credentials detected"
+	c.Hint = "Sign in with `docker compose exec -u agent backend agy` (prints a URL), or set GEMINI_API_KEY / AGY_ADC_AUTH / GOOGLE_APPLICATION_CREDENTIALS."
+	return c
+}
+
+func antigravityAuthenticated(d Deps) bool {
+	for _, k := range []string{"GEMINI_API_KEY", "AGY_ADC_AUTH", "GOOGLE_APPLICATION_CREDENTIALS"} {
+		if d.Getenv(k) != "" {
+			return true
+		}
+	}
+	if home, err := d.HomeDir(); err == nil {
+		if d.FileExists(home + "/.gemini/oauth_creds.json") {
+			return true
+		}
+	}
+	return false
+}

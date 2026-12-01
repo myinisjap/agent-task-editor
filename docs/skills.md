@@ -47,6 +47,7 @@ checked against the CLI versions pinned in `backend/Dockerfile`:
 | `codex_cli` | `.agents/skills/<name>/` |
 | `qwen_code` | `.qwen/skills/<name>/` |
 | `opencode` | `.opencode/skills/<name>/` |
+| `antigravity` | `.agents/skills/<name>/` (unverified) |
 
 - **Repo skills win.** If the worktree already contains that skill folder (the
   repo commits its own), it is left untouched and a log line is written.

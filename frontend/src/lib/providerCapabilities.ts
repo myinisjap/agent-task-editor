@@ -41,7 +41,7 @@ export type ProviderCapabilities = Partial<Record<Capability, CapabilityEntry>>
 // Ordered list of known providers, matching docs/agents.md's Capability
 // Matrix column order. `agentTemplates.ts`'s PROVIDERS list is the
 // UI-selectable dropdown.
-export const KNOWN_PROVIDERS = ['claude', 'qwen_code', 'codex_cli', 'opencode'] as const
+export const KNOWN_PROVIDERS = ['claude', 'qwen_code', 'codex_cli', 'opencode', 'antigravity'] as const
 
 // Providers that were removed (v0.17.0). The backend rejects them for new or
 // updated configs and fails any run of a legacy config that still references
@@ -151,6 +151,46 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     permissionMode: { support: 'none', note: 'codex_cli always runs with --dangerously-bypass-approvals-and-sandbox — always full bypass, not configurable per agent config.' },
     skills: { support: 'full', note: 'Skills library entries are copied into .agents/skills/<name>/ in the worktree (git-excluded).' },
+  },
+  antigravity: {
+    taskEditorTools: {
+      support: 'partial',
+      note: 'UNVERIFIED against a live agy. The task-editor MCP sidecar is written into the per-run --settings file (and a mcp_config.json beside it) with an mcp(task-editor/*) allow rule; whether agy loads MCP servers from --settings is unconfirmed, so the text OUTCOME: success/failure fallback is kept.',
+    },
+    labelTransitions: { support: 'full' },
+    mcpServers: { support: 'none', note: 'Only the task-editor sidecar is wired; user-level MCP servers are not passed through.' },
+    commandAllowlist: {
+      support: 'partial',
+      note: 'UNVERIFIED. Mapped to command(<pattern>) allow rules in the per-run --settings file. agy changed its matching semantics between builds, and with --dangerously-skip-permissions an allowlist does not restrict other commands.',
+    },
+    commandDenylist: {
+      support: 'partial',
+      note: 'UNVERIFIED. Mapped to command(<pattern>) deny rules in the per-run --settings file, which agy honours under --dangerously-skip-permissions. Matching semantics changed between agy builds.',
+    },
+    costTracking: {
+      support: 'partial',
+      note: 'Estimated, not authoritative: agy reports tokens (incl. cache_read_tokens) but no USD, so tokens are priced via the pricing table with cached tokens at the cached rate. No Gemini prices ship by default — add a row for your model under Settings → Pricing, otherwise runs are flagged "cost unknown".',
+    },
+    costWatchdog: {
+      support: 'none',
+      note: 'Not implemented — usage is only known at end-of-run for this provider. Only the pre-dispatch budget guard applies.',
+    },
+    imageAttachments: {
+      support: 'partial',
+      note: 'agy -p has no attach flag; the .task_attachments/ paths are listed in the prompt for the agent to open.',
+    },
+    maxTurns: {
+      support: 'full',
+      note: 'UNVERIFIED. Enforced by the runner (agy has no turn-cap flag): completed tool step_update events count as turns, and passing the cap stops the run and escalates it to waiting_human. The step_type vocabulary is unconfirmed.',
+    },
+    sessionResume: {
+      support: 'partial',
+      note: 'UNVERIFIED. --conversation <id>, with the id read from the init/result event (field name unconfirmed); a "conversation not found" error cold-starts once.',
+    },
+    subtasks: { support: 'full', note: 'create_subtask is exposed through the same sidecar; depends on MCP loading (see taskEditorTools).' },
+    effort: { support: 'full', note: 'Mapped to --effort low|medium|high|xhigh|max.' },
+    permissionMode: { support: 'none', note: 'antigravity always runs with --dangerously-skip-permissions (agy still blocks its system command denylist and honours explicit deny rules) — not configurable per agent config.' },
+    skills: { support: 'partial', note: 'UNVERIFIED workspace skills dir: skills are copied into .agents/skills/<name>/ in the worktree (git-excluded).' },
   },
   opencode: {
     taskEditorTools: {

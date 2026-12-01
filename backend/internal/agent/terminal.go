@@ -743,6 +743,13 @@ func terminalCommand(provider, model string, resume bool) (name string, args []s
 		if model != "" {
 			args = append(args, "--model", model)
 		}
+	case "antigravity":
+		name = "agy"
+		// No confirmed "continue most recent in cwd" form (only --conversation
+		// <id>), so resume is ignored for the interactive terminal. UNVERIFIED.
+		if model != "" {
+			args = append(args, "--model", model)
+		}
 	default:
 		// Removed (anthropic/llm) and unknown providers: no interactive terminal.
 		return "", nil, ErrTerminalUnsupported

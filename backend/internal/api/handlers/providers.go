@@ -81,7 +81,7 @@ func (h *ProviderConfigsHandler) Create(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !knownProviders[body.Provider] {
-		Err(w, http.StatusBadRequest, fmt.Sprintf("unknown provider %q; valid: claude, opencode, qwen_code, codex_cli", body.Provider))
+		Err(w, http.StatusBadRequest, fmt.Sprintf("unknown provider %q; valid: claude, opencode, qwen_code, codex_cli, antigravity", body.Provider))
 		return
 	}
 	if body.Env == "" {
@@ -138,7 +138,7 @@ func (h *ProviderConfigsHandler) Update(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !knownProviders[body.Provider] {
-			Err(w, http.StatusBadRequest, fmt.Sprintf("unknown provider %q; valid: claude, opencode, qwen_code, codex_cli", body.Provider))
+			Err(w, http.StatusBadRequest, fmt.Sprintf("unknown provider %q; valid: claude, opencode, qwen_code, codex_cli, antigravity", body.Provider))
 			return
 		}
 	}

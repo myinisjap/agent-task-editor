@@ -481,7 +481,7 @@ export default function AgentConfigForm({
           )}
         </Field>
 
-        <Field label="Subtasks" hint="claude/qwen_code/codex_cli only: expose the create_subtask tool so this agent (typically the planner) can decompose its task into child tasks. Children branch off the parent's branch and merge back automatically. Off by default.">
+        <Field label="Subtasks" hint="claude/qwen_code/codex_cli/antigravity only: expose the create_subtask tool so this agent (typically the planner) can decompose its task into child tasks. Children branch off the parent's branch and merge back automatically. Off by default.">
           <label className="flex items-center gap-2 text-sm text-fg-muted cursor-pointer">
             <input
               type="checkbox"

@@ -279,7 +279,7 @@ this doesn't happen.
 ### Removed providers (`anthropic`, `llm`)
 
 The direct-API `anthropic` and `llm` providers were removed in v0.17.0. `LLM_API_KEY`/`LLM_BASE_URL` are no longer read. Configs
-still on them fail at dispatch until switched to `claude`, `codex_cli`, `opencode` or `qwen_code` — see
+still on them fail at dispatch until switched to `claude`, `codex_cli`, `opencode`, `qwen_code` or `antigravity` — see
 [providers/anthropic.md](providers/anthropic.md).
 
 ### Opencode (`opencode` provider)
@@ -293,6 +293,10 @@ Install the `qwen` binary (`npm i -g @qwen-code/qwen-code`, or build the backend
 ### Codex CLI (`codex_cli` provider)
 
 Install the `codex` binary (`npm i -g @openai/codex`, or build the backend image with `INSTALL_CODEX_CLI=true`) and authenticate (`codex login` with ChatGPT, or `OPENAI_API_KEY`). MCP tools are supported, passed to Codex as per-run `-c mcp_servers.*` overrides. See [providers/codex_cli.md](providers/codex_cli.md).
+### Antigravity CLI (`antigravity` provider, experimental)
+
+Build the backend image with `INSTALL_AGY_CLI=true`, then sign in inside the container with `docker compose exec -u agent backend agy` (or set `GEMINI_API_KEY`). Unverified against a live CLI — see [providers/antigravity.md](providers/antigravity.md).
+
 
 ## Mounting Repositories
 

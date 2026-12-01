@@ -19,6 +19,7 @@ import (
 //
 //   - claude: the `claude login` subscription (or CLAUDE_CONFIG_DIR's login)
 //   - codex_cli: the ChatGPT login (or CODEX_HOME's login)
+//   - antigravity: the Google sign-in (~/.gemini / keyring)
 //
 // Env vars that select a different credential or endpoint keep the config in
 // its own pool.
@@ -28,6 +29,9 @@ var usagePoolOwnCredentialEnv = map[string][]string{
 		"ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
 	},
 	"codex_cli": {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"},
+	// antigravity: the Google sign-in under ~/.gemini is one shared login per
+	// container; an API key / ADC creds select a different account.
+	"antigravity": {"GEMINI_API_KEY", "AGY_ADC_AUTH", "GOOGLE_APPLICATION_CREDENTIALS"},
 }
 
 // usagePoolLoginDirEnv names the env var that moves a provider's shared login

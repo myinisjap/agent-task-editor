@@ -158,4 +158,4 @@ export const TEMPLATES: Array<Omit<AgentConfig, 'id' | 'created_at' | 'updated_a
 
 // anthropic, llm and the openai alias were removed (v0.17.0): rejected by the
 // backend and not offered here. See providerCapabilities.ts's REMOVED_PROVIDERS.
-export const PROVIDERS = ['claude', 'opencode', 'qwen_code', 'codex_cli']
+export const PROVIDERS = ['claude', 'opencode', 'qwen_code', 'codex_cli', 'antigravity']
