@@ -1284,11 +1284,11 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 
 // providerSupportsResume reports whether the given provider's session-resume
 // path is verified end-to-end: it records a session id, and the runner's
-// resume invocation is correct. claude, qwen_code, codex_cli, and opencode all
+// resume invocation is correct. claude, qwen_code, codex_cli, opencode, and antigravity (`--conversation`; UNVERIFIED id source) all
 // qualify (see issue #281).
 func providerSupportsResume(provider string) bool {
 	switch provider {
-	case "claude", "qwen_code", "codex_cli", "opencode":
+	case "claude", "qwen_code", "codex_cli", "opencode", "antigravity":
 		return true
 	default:
 		return false
@@ -1297,7 +1297,7 @@ func providerSupportsResume(provider string) bool {
 
 // resolveAgentConfig builds the effective agent config for the run and resolves
 // the provider session to resume, if any. Resume is honored for claude,
-// qwen_code, codex_cli, and opencode (and only when the config hasn't opted
+// qwen_code, codex_cli, opencode, and antigravity (and only when the config hasn't opted
 // out); the runner falls back to a cold start if the session no longer exists.
 func (d *Dispatcher) resolveAgentConfig(ctx context.Context, t gen.Task, matched gen.AgentConfig, providerConfigID string, ladderRung *int) (AgentConfig, string, error) {
 	pc, err := d.q.GetProviderConfig(ctx, providerConfigID)

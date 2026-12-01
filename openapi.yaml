@@ -564,7 +564,7 @@ components:
           type: string
         provider:
           type: string
-          enum: [claude, opencode, qwen_code, codex_cli]
+          enum: [claude, opencode, qwen_code, codex_cli, antigravity]
           description: >
             The `anthropic` and `llm` (alias `openai`) providers were removed in
             v0.17.0. POST/PATCH using either returns 400. Legacy rows that still
@@ -1950,7 +1950,8 @@ components:
             — see docs/providers/claude.md). Mapped to opencode's permission.bash config
             (allow-listed patterns plus a catch-all deny default) via
             OPENCODE_CONFIG_CONTENT; opencode's pattern-matching semantics have not been
-            verified live. Not enforced for codex_cli. Defaults to "[]" (no restriction).
+            verified live. Mapped to agy `command(<pattern>)` allow rules in the per-run
+            --settings file (antigravity; UNVERIFIED live). Not enforced for codex_cli. Defaults to "[]" (no restriction).
         command_denylist:
           type: string
           description: >
@@ -1959,7 +1960,8 @@ components:
             first. Fully enforced for claude. Mapped to opencode's permission.bash config
             as "deny" entries via OPENCODE_CONFIG_CONTENT (opencode's pattern-matching
             semantics have not been verified live). NOT enforced for qwen_code (no
-            confirmed CLI denylist flag) or codex_cli. Defaults to "[]" (no restriction).
+            confirmed CLI denylist flag) or codex_cli. Mapped to agy `command(<pattern>)` deny rules
+            for antigravity (UNVERIFIED live). Defaults to "[]" (no restriction).
         max_cost_usd:
           type: number
           format: double

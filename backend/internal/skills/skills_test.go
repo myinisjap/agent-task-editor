@@ -151,10 +151,11 @@ func git(t *testing.T, dir string, args ...string) string {
 
 func TestMaterialize_PerProvider(t *testing.T) {
 	want := map[string]string{
-		"claude":    ".claude/skills",
-		"codex_cli": ".agents/skills",
-		"qwen_code": ".qwen/skills",
-		"opencode":  ".opencode/skills",
+		"claude":      ".claude/skills",
+		"codex_cli":   ".agents/skills",
+		"qwen_code":   ".qwen/skills",
+		"opencode":    ".opencode/skills",
+		"antigravity": ".agents/skills",
 	}
 	store := Store{Dir: t.TempDir()}
 	b, _ := BundleFromZip(mkZip(t, map[string]string{"SKILL.md": goodMD, "scripts/run.sh": "echo"}, nil))

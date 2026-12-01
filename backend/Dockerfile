@@ -152,6 +152,25 @@ ARG OPENCODE_CLI_VERSION=1.19.1
 RUN if [ "$INSTALL_CODEX_CLI" = "true" ]; then npm install -g @openai/codex@${CODEX_CLI_VERSION}; fi
 RUN if [ "$INSTALL_QWEN_CLI" = "true" ]; then npm install -g @qwen-code/qwen-code@${QWEN_CLI_VERSION}; fi
 RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${OPENCODE_CLI_VERSION}; fi
+# Antigravity CLI (antigravity provider; `agy`) is also gated behind a build
+# arg (default false) so CI builds don't need antigravity.google:
+#   INSTALL_AGY_CLI=true docker compose build
+# UNVERIFIED: the official installer is `curl -fsSL
+# https://antigravity.google/cli/install.sh | bash`; whether it honours a
+# version env var is unknown, so AGY_VERSION is passed as a best effort and
+# the installed binary is moved to /usr/local/bin so the unprivileged agent
+# user can run it. The pinned version (1.5.21) is what the provider was
+# written against; agy also runs a background auto-updater with no documented
+# off switch, so the running version may drift (see docs/providers/antigravity.md).
+ARG INSTALL_AGY_CLI=false
+ARG AGY_CLI_VERSION=1.5.21
+RUN if [ "$INSTALL_AGY_CLI" = "true" ]; then \
+      export HOME=/tmp/agy-install && mkdir -p "$HOME" && \
+      curl -fsSL https://antigravity.google/cli/install.sh | AGY_VERSION="${AGY_CLI_VERSION}" bash && \
+      AGY_BIN="$(find "$HOME" -type f -name agy -perm -u+x | head -n1)" && \
+      test -n "$AGY_BIN" && install -m 0755 "$AGY_BIN" /usr/local/bin/agy && \
+      rm -rf "$HOME"; \
+    fi
 ENV SHELL=/bin/sh
 
 # Preview screenshots (docs/runtime.md#preview-screenshots): headless Chromium

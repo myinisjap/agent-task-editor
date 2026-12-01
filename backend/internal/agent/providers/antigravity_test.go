@@ -1,0 +1,246 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
+)
+
+func agyInput(t *testing.T) agent.RunInput {
+	return agent.RunInput{
+		RunID:       "agy-run",
+		Task:        agent.Task{ID: "t1", Title: "title"},
+		AgentConfig: agent.AgentConfig{TimeoutSecs: 10},
+		RepoPath:    t.TempDir(),
+	}
+}
+
+func argAfter(args []string, flag string) (string, bool) {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1], true
+		}
+	}
+	return "", false
+}
+
+func TestBuildAntigravityArgs(t *testing.T) {
+	in := agyInput(t)
+	args := buildAntigravityArgs(in, "")
+	if args[0] != "-p" || !strings.Contains(args[1], "title") {
+		t.Fatalf("args = %v", args)
+	}
+	if v, _ := argAfter(args, "--output-format"); v != "stream-json" {
+		t.Errorf("output-format = %q", v)
+	}
+	if v, _ := argAfter(args, "--add-dir"); v != in.RepoPath {
+		t.Errorf("add-dir = %q", v)
+	}
+	for _, f := range []string{"--dangerously-skip-permissions"} {
+		if !hasArg(args, f) {
+			t.Errorf("missing %s", f)
+		}
+	}
+	for _, f := range []string{"--settings", "--model", "--effort", "--conversation"} {
+		if hasArg(args, f) {
+			t.Errorf("unexpected %s in %v", f, args)
+		}
+	}
+
+	in.AgentConfig.Model = "gemini-x"
+	in.AgentConfig.Effort = "xhigh"
+	in.ResumeSessionID = "conv-9"
+	args = buildAntigravityArgs(in, "/tmp/s.json")
+	for flag, want := range map[string]string{"--model": "gemini-x", "--effort": "xhigh", "--conversation": "conv-9", "--settings": "/tmp/s.json"} {
+		if v, ok := argAfter(args, flag); !ok || v != want {
+			t.Errorf("%s = %q (ok=%v), want %q", flag, v, ok, want)
+		}
+	}
+	if !strings.Contains(args[1], "resumed") {
+		t.Errorf("resume prompt expected, got %q", args[1])
+	}
+}
+
+func hasArg(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAntigravityEffort(t *testing.T) {
+	for _, l := range []string{"low", "medium", "high", "xhigh", "max"} {
+		if v, ok := antigravityEffort(l); !ok || v != l {
+			t.Errorf("%s -> %q,%v", l, v, ok)
+		}
+	}
+	if _, ok := antigravityEffort(""); ok {
+		t.Error("empty should omit")
+	}
+	if _, ok := antigravityEffort("bogus"); ok {
+		t.Error("bogus should omit")
+	}
+}
+
+func TestAntigravitySettingsContent(t *testing.T) {
+	data, err := antigravitySettingsContent([]string{"git status*"}, []string{"rm -rf*", ""}, map[string]string{"RUN_ID": "r"}, "/bin/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Permissions struct{ Allow, Deny []string }
+		MCPServers  map[string]struct {
+			Command string
+			Env     map[string]string
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Permissions.Deny) != 1 || got.Permissions.Deny[0] != "command(rm -rf*)" {
+		t.Errorf("deny = %v", got.Permissions.Deny)
+	}
+	if len(got.Permissions.Allow) != 2 || got.Permissions.Allow[0] != "command(git status*)" || got.Permissions.Allow[1] != "mcp(task-editor/*)" {
+		t.Errorf("allow = %v", got.Permissions.Allow)
+	}
+	if s := got.MCPServers["task-editor"]; s.Command != "/bin/mcp" || s.Env["RUN_ID"] != "r" {
+		t.Errorf("mcpServers = %+v", got.MCPServers)
+	}
+
+	data, _ = antigravitySettingsContent(nil, nil, nil, "")
+	if string(data) != "{}" {
+		t.Errorf("empty settings = %s", data)
+	}
+}
+
+// writeFakeAgy writes a shell script standing in for agy. It appends its argv
+// (one line per invocation) to log, then runs body.
+func writeFakeAgy(t *testing.T, body string) (bin, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "calls.log")
+	bin = filepath.Join(dir, "agy")
+	script := "#!/bin/sh\necho \"$*\" | head -c 4000 | tr '\\n' ' ' >> " + log + "\necho >> " + log + "\n" + body
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+func runAgy(t *testing.T, r *AntigravityRunner, in agent.RunInput) (agent.Result, error) {
+	t.Helper()
+	logCh := make(chan agent.LogEntry, 1024)
+	done := make(chan struct{})
+	go func() {
+		for range logCh {
+		}
+		close(done)
+	}()
+	res, err := r.Run(context.Background(), in, logCh)
+	close(logCh)
+	<-done
+	return res, err
+}
+
+func TestAntigravityRunner_Success(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	bin, _ := writeFakeAgy(t, "cat '"+fixture+"'\n")
+	r := &AntigravityRunner{BinaryPath: bin, PriceResolver: fakePriceResolver{inPer1M: 10, outPer1M: 20, known: true}}
+	res, err := runAgy(t, r, agyInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "completed" || res.Outcome != "success" || res.SessionID != "conv-123" {
+		t.Errorf("res = %+v", res)
+	}
+	if res.InputTokens != 1000 || res.OutputTokens != 200 || res.TurnsUsed != 2 || res.CostUSD <= 0 || res.CostUnknown {
+		t.Errorf("usage/cost = %+v", res)
+	}
+
+	r.PriceResolver = fakePriceResolver{known: false}
+	res, _ = runAgy(t, r, agyInput(t))
+	if !res.CostUnknown {
+		t.Errorf("expected CostUnknown, got %+v", res)
+	}
+}
+
+func TestAntigravityRunner_ColdStartFallback(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	body := `case "$*" in
+*--conversation*) echo 'conversation "old" not found' >&2; exit 1;;
+esac
+cat '` + fixture + "'\n"
+	bin, log := writeFakeAgy(t, body)
+	in := agyInput(t)
+	in.ResumeSessionID = "old"
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if err != nil || res.Status != "completed" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	data, _ := os.ReadFile(log)
+	calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d: %q", len(calls), calls)
+	}
+	if !strings.Contains(calls[0], "--conversation old") || strings.Contains(calls[1], "--conversation") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+func TestAntigravityRunner_MaxTurns(t *testing.T) {
+	var sb strings.Builder
+	for i := 0; i < 10; i++ {
+		sb.WriteString(`echo '{"type":"step_update","step_id":"` + string(rune('a'+i)) + `","step_type":"run_command","status":"DONE"}'` + "\n")
+	}
+	sb.WriteString("sleep 30\n")
+	bin, _ := writeFakeAgy(t, sb.String())
+	in := agyInput(t)
+	in.AgentConfig.MaxTurns = 3
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	var mt *agent.ErrMaxTurns
+	if !asErr(err, &mt) || mt.MaxTurns != 3 {
+		t.Fatalf("err = %v", err)
+	}
+	if res.TurnsUsed < 4 || res.Status != "failed" {
+		t.Errorf("res = %+v", res)
+	}
+}
+
+func asErr[T any](err error, target *T) bool {
+	e, ok := err.(T)
+	if ok {
+		*target = e
+	}
+	return ok
+}
+
+func TestAntigravityRunner_QuotaIsRateLimit(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo 'AGY_ERROR: You have exhausted your quota on this model.'\nexit 3\n")
+	_, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, agyInput(t))
+	var rl *agent.ErrRateLimit
+	if !asErr(err, &rl) {
+		t.Fatalf("err = %v, want ErrRateLimit", err)
+	}
+}
+
+func TestAntigravityRunner_Exit3Fails(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo 'AGY_ERROR: model blew up'\nexit 3\n")
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, agyInput(t))
+	if err != nil || res.Status != "failed" {
+		t.Errorf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestAntigravityRunner_Binary(t *testing.T) {
+	var r AntigravityRunner
+	if r.binary() != "agy" {
+		t.Error("default binary")
+	}
+}

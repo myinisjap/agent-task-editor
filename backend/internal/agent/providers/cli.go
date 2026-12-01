@@ -272,6 +272,16 @@ var opencodeEnvAllowlist = withCommonBase(
 	"GOOGLE_API_KEY",
 )
 
+// antigravityEnvAllowlist: agy's primary auth is the agent user's Google
+// sign-in under ~/.gemini / the keyring (HOME is in the common base). These
+// keys are the fallbacks: an AI Studio key and Google Cloud ADC. UNVERIFIED
+// against a live agy.
+var antigravityEnvAllowlist = withCommonBase(
+	"GEMINI_API_KEY",
+	"AGY_ADC_AUTH",
+	"GOOGLE_APPLICATION_CREDENTIALS",
+)
+
 // allowlistEnv returns the subset of os.Environ() whose keys (the part
 // before '=') are present in allow. Used to build the base env for CLI agent
 // subprocesses instead of passing the full backend process environment
@@ -298,10 +308,11 @@ func allowlistEnv(allow map[string]bool) []string {
 // than falling back to no allowlist (which would either panic or, worse,
 // silently pass everything).
 var providerEnvAllowlists = map[string]map[string]bool{
-	"claude":    claudeEnvAllowlist,
-	"codex_cli": codexEnvAllowlist,
-	"qwen_code": qwenEnvAllowlist,
-	"opencode":  opencodeEnvAllowlist,
+	"claude":      claudeEnvAllowlist,
+	"codex_cli":   codexEnvAllowlist,
+	"qwen_code":   qwenEnvAllowlist,
+	"opencode":    opencodeEnvAllowlist,
+	"antigravity": antigravityEnvAllowlist,
 }
 
 // EnvAllowlistFor returns the allowlisted subset of the backend's own

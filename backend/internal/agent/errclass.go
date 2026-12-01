@@ -117,6 +117,10 @@ var classPatterns = []classPattern{
 	// stdout/stderr line).
 	{Substr: "session limit", Class: ClassRateLimit},
 	{Substr: "usage limit", Class: ClassRateLimit},
+	// Antigravity (agy) CLI quota exhaustion, e.g. "You have exhausted your
+	// quota on this model." (from the agy CHANGELOG/issues; UNVERIFIED live).
+	{Substr: "exhausted your quota", Class: ClassRateLimit},
+	{Substr: "resource_exhausted", Class: ClassRateLimit},
 
 	// Qwen Code CLI (verified against @qwen-code/qwen-code 0.25.2):
 	// handleMaxTurnsExceededError writes this exact message to stderr and

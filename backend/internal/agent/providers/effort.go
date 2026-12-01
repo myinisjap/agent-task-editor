@@ -110,3 +110,10 @@ func opencodeVariant(level string) (string, bool) {
 	}
 	return level, true
 }
+
+// antigravityEffort maps our stored effort value to agy's `--effort` flag,
+// which accepts low|medium|high|xhigh|max (per the agy CHANGELOG; UNVERIFIED
+// against a live CLI). ok is false for "" (omit the flag) or an unknown value.
+func antigravityEffort(level string) (string, bool) {
+	return claudeEffort(level)
+}

@@ -1,0 +1,450 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
+	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
+)
+
+// AntigravityRunner runs Google's Antigravity CLI (`agy -p`) headless.
+//
+// UNVERIFIED: this runner was written from the agy CHANGELOG (1.0.0–1.5.21)
+// and GitHub issues, not against a live `agy`. Every agy-specific assumption
+// is marked "UNVERIFIED" in a comment, and docs/providers/antigravity.md
+// lists them. A human does the first live run after merge.
+//
+// Auth is the agent user's own Google sign-in (stored under ~/.gemini and/or
+// the system keyring) or GEMINI_API_KEY / AGY_ADC_AUTH /
+// GOOGLE_APPLICATION_CREDENTIALS. HOME is deliberately NOT overridden so the
+// login stays visible; per-run config goes through `--settings <file>`.
+type AntigravityRunner struct {
+	// BinaryPath of agy. Defaults to "agy" (resolved via PATH).
+	BinaryPath string
+	MCP        *MCPManager
+	// UploadDir is unused: images are listed in the prompt by their
+	// .task_attachments/ worktree path (agy's -p has no attach flag).
+	UploadDir string
+	// BackendURL lets create_subtask post to the backend REST API.
+	BackendURL string
+	// PriceResolver prices the result event's tokens (agy reports no USD).
+	PriceResolver PriceResolver
+}
+
+func (r *AntigravityRunner) binary() string {
+	if r.BinaryPath != "" {
+		return r.BinaryPath
+	}
+	return "agy"
+}
+
+// antigravityMissingConvMarker: `--conversation <unknown id>` exits non-zero
+// with `conversation "<id>" not found` (from the agy CHANGELOG).
+func antigravityResumeMissing(line string) bool {
+	l := strings.ToLower(line)
+	return strings.Contains(l, `conversation "`) && strings.Contains(l, "not found")
+}
+
+// antigravityPermissionRule renders a shared "*"-glob command pattern as an
+// agy `command(<pattern>)` permission rule. The shared allow/deny lists are
+// globs only (there is no regex pattern convention in this codebase), so the
+// `regex:` form agy also supports is never emitted. UNVERIFIED: agy's matching
+// semantics changed between builds, so what a glob matches may differ.
+func antigravityPermissionRule(pattern string) string {
+	return "command(" + pattern + ")"
+}
+
+// antigravitySettingsContent renders the per-run `--settings` JSON:
+// permission allow/deny rules from the agent's command lists, plus (when MCP
+// is on) the task-editor sidecar and an `mcp(task-editor/*)` allow rule.
+// UNVERIFIED: whether --settings accepts an mcpServers block; the runner also
+// writes the same block to mcp_config.json beside the settings file.
+func antigravitySettingsContent(allowlist, denylist []string, mcpEnv map[string]string, serverBinary string) ([]byte, error) {
+	perms := map[string]any{}
+	allow := []string{}
+	for _, p := range allowlist {
+		if p != "" {
+			allow = append(allow, antigravityPermissionRule(p))
+		}
+	}
+	deny := []string{}
+	for _, p := range denylist {
+		if p != "" {
+			deny = append(deny, antigravityPermissionRule(p))
+		}
+	}
+	if mcpEnv != nil {
+		allow = append(allow, "mcp("+antigravityMCPServerName+"/*)")
+	}
+	if len(allow) > 0 {
+		perms["allow"] = allow
+	}
+	if len(deny) > 0 {
+		perms["deny"] = deny
+	}
+	payload := map[string]any{}
+	if len(perms) > 0 {
+		payload["permissions"] = perms
+	}
+	if mcpEnv != nil {
+		payload["mcpServers"] = map[string]mcpServerEntry{
+			antigravityMCPServerName: {Type: "stdio", Command: serverBinary, Args: []string{}, Env: mcpEnv},
+		}
+	}
+	return json.Marshal(payload)
+}
+
+// buildAntigravityArgs builds the `agy` argv. settingsPath may be "".
+// agy has no system-prompt flag (UNVERIFIED), so the system prompt is
+// appended to the -p text, as codex does. Images are listed in the prompt
+// text by buildPrompt (.task_attachments/ paths).
+func buildAntigravityArgs(input agent.RunInput, settingsPath string) []string {
+	prompt := buildPrompt(input)
+	if input.ResumeSessionID != "" {
+		prompt = buildResumePrompt(input)
+	}
+	prompt += "\n\n" + buildSystemPrompt(input)
+	args := []string{
+		"-p", prompt,
+		"--output-format", "stream-json",
+		"--dangerously-skip-permissions",
+		// One issue report says agy does not adopt the cwd as its workspace.
+		"--add-dir", input.RepoPath,
+	}
+	if settingsPath != "" {
+		args = append(args, "--settings", settingsPath)
+	}
+	if input.AgentConfig.Model != "" {
+		args = append(args, "--model", input.AgentConfig.Model)
+	}
+	if v, ok := antigravityEffort(input.AgentConfig.Effort); ok {
+		args = append(args, "--effort", v)
+	}
+	if input.ResumeSessionID != "" {
+		args = append(args, "--conversation", input.ResumeSessionID)
+	}
+	return args
+}
+
+func (r *AntigravityRunner) Run(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, error) {
+	res, resumeMissing, err := r.runAttempt(ctx, input, logCh)
+	if resumeMissing && input.ResumeSessionID != "" && ctx.Err() == nil {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy has no conversation %q to resume; starting a fresh conversation", input.ResumeSessionID), At: time.Now()}
+		input.ResumeSessionID = ""
+		res, _, err = r.runAttempt(ctx, input, logCh)
+	}
+	return res, err
+}
+
+func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, bool, error) {
+	var resumeMissing bool
+	var mcpCfg *MCPRunConfig
+	if r.MCP != nil && r.MCP.ServerBinary != "" {
+		var err error
+		mcpCfg, err = r.MCP.Prepare(input.RunID, input.Transitions, input.OpenReviewComments, nil, &SubtaskEnv{
+			BackendURL:  r.BackendURL,
+			TaskID:      input.Task.ID,
+			Enabled:     input.AgentConfig.SubtasksEnabled,
+			MaxSubtasks: input.AgentConfig.MaxSubtasks,
+			CrossRepo:   agent.CrossRepoSubtasksAllowed(input),
+			PRReview:    input.PRReview,
+			ReviewPass:  input.ReviewPass != nil,
+		})
+		if err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("prepare mcp: %w", err)
+		}
+		defer mcpCfg.Cleanup()
+	}
+
+	// Per-run settings dir (private; embeds the scoped sidecar token).
+	settingsPath := ""
+	if mcpCfg != nil || len(input.AgentConfig.CommandAllowlist) > 0 || len(input.AgentConfig.CommandDenylist) > 0 {
+		var mcpEnv map[string]string
+		serverBinary := ""
+		if mcpCfg != nil {
+			mcpEnv = mcpSidecarEnv(input, r.BackendURL, mcpCfg.Token, mcpCfg.ResultFile)
+			serverBinary = r.MCP.ServerBinary
+		}
+		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpEnv, serverBinary)
+		if err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("build agy settings: %w", err)
+		}
+		dir, err := os.MkdirTemp("", "ate-agy-")
+		if err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("create agy settings dir: %w", err)
+		}
+		defer os.RemoveAll(dir)
+		if err := agentuser.ShareDir(dir, false); err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings dir: %w", err)
+		}
+		files := map[string][]byte{"settings.json": content}
+		if mcpEnv != nil {
+			// UNVERIFIED fallback copy for agy's mcp_config.json format.
+			mcpJSON, _ := json.Marshal(mcpConfig{MCPServers: map[string]mcpServerEntry{
+				antigravityMCPServerName: {Type: "stdio", Command: serverBinary, Args: []string{}, Env: mcpEnv},
+			}})
+			files["mcp_config.json"] = mcpJSON
+		}
+		for name, data := range files {
+			p := filepath.Join(dir, name)
+			if err := os.WriteFile(p, data, 0600); err != nil {
+				return agent.Result{Status: "failed"}, false, fmt.Errorf("write agy %s: %w", name, err)
+			}
+			if err := agentuser.ShareFile(p); err != nil {
+				return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy %s: %w", name, err)
+			}
+		}
+		settingsPath = filepath.Join(dir, "settings.json")
+	}
+
+	args := buildAntigravityArgs(input, settingsPath)
+
+	timeoutSecs := input.AgentConfig.TimeoutSecs
+	if timeoutSecs <= 0 {
+		timeoutSecs = 600
+	}
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSecs)*time.Second)
+	defer cancel()
+	procCtx, stopProc := context.WithCancel(runCtx)
+	defer stopProc()
+	maxTurns := input.AgentConfig.MaxTurns
+	if maxTurns <= 0 {
+		maxTurns = 50
+	}
+
+	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
+	// Auto-updater: agy runs a background updater and no disable switch is
+	// documented (searched the CHANGELOG), so the pinned version can drift.
+	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
+	if err != nil {
+		return agent.Result{Status: "failed"}, false, err
+	}
+	cmd := newCLICommand(procCtx, runBinary, runArgs...)
+	cmd.Dir = input.RepoPath
+	cmd.Env = agentuser.Env(env)
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return agent.Result{Status: "failed"}, false, fmt.Errorf("stdout pipe: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return agent.Result{Status: "failed"}, false, fmt.Errorf("stderr pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return agent.Result{Status: "failed"}, false, fmt.Errorf("start agy: %w", err)
+	}
+	logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("started agy pid=%d", cmd.Process.Pid), At: time.Now()}
+
+	var (
+		wg              sync.WaitGroup
+		mu              sync.Mutex
+		outcome         string
+		sessionID       string
+		model           string
+		rateLimited     bool
+		transient       bool
+		agyErrored      bool
+		resultStatus    string
+		finishedReason  string
+		usage           *runUsage
+		toolSteps       int64
+		seenSteps       = map[string]bool{}
+		maxTurnsHit     bool
+		stdoutTruncated bool
+		stderrTruncated bool
+	)
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		rawDump := openRawDump(input.RunID)
+		defer rawDump.Close()
+		scanErr := scanLines(stdout, func(line string) {
+			if line == "" {
+				return
+			}
+			rawDump.WriteLine(line)
+			ev := classifyAgyJSON(line)
+			logCh <- ev.Entry
+			mu.Lock()
+			defer mu.Unlock()
+			if antigravityResumeMissing(line) {
+				resumeMissing = true
+			}
+			if ev.ToolStep && !(ev.StepKey != "" && seenSteps[ev.StepKey]) {
+				if ev.StepKey != "" {
+					seenSteps[ev.StepKey] = true
+				}
+				toolSteps++
+				if toolSteps > maxTurns && !maxTurnsHit {
+					maxTurnsHit = true
+					stopProc()
+				}
+			}
+			if ev.Outcome != "" {
+				outcome = ev.Outcome
+			}
+			if ev.SessionID != "" && (sessionID == "" || ev.IsResult) {
+				sessionID = ev.SessionID
+			}
+			if ev.Model != "" {
+				model = ev.Model
+			}
+			if ev.IsResult {
+				resultStatus = ev.Status
+				finishedReason = ev.FinishedReason
+			}
+			if ev.Usage != nil {
+				usage = ev.Usage
+			}
+			class := ev.Class
+			if !ev.IsJSON {
+				// Raw-line sniffing only for non-JSON lines (see issue #335).
+				if strings.Contains(line, "AGY_ERROR") {
+					agyErrored = true
+				}
+				if class == agent.ClassNone {
+					class = agent.ClassifyLine(line)
+				}
+			}
+			switch class {
+			case agent.ClassRateLimit:
+				rateLimited = true
+			case agent.ClassTransient:
+				transient = true
+			}
+		})
+		if scanErr != nil {
+			mu.Lock()
+			stdoutTruncated = true
+			mu.Unlock()
+		}
+	}()
+
+	go func() {
+		defer wg.Done()
+		scanErr := scanLines(stderr, func(line string) {
+			logCh <- agent.LogEntry{Type: agent.LogStderr, Content: line, At: time.Now()}
+			mu.Lock()
+			defer mu.Unlock()
+			if antigravityResumeMissing(line) {
+				resumeMissing = true
+			}
+			if strings.Contains(line, "AGY_ERROR") {
+				agyErrored = true
+			}
+			switch agent.ClassifyLine(line) {
+			case agent.ClassRateLimit:
+				rateLimited = true
+			case agent.ClassTransient:
+				transient = true
+			}
+		})
+		if scanErr != nil {
+			mu.Lock()
+			stderrTruncated = true
+			mu.Unlock()
+		}
+	}()
+
+	wg.Wait()
+	err = cmd.Wait()
+
+	mu.Lock()
+	truncated := stdoutTruncated || stderrTruncated
+	hitCap := maxTurnsHit
+	steps := toolSteps
+	finalUsage := usage
+	finalSession := sessionID
+	usedModel := model
+	rl, tr := rateLimited, transient
+	failedRun := err != nil || agyErrored || resultStatus == "ERROR"
+	reason := finishedReason
+	finalOutcome := outcome
+	missing := resumeMissing
+	mu.Unlock()
+
+	priceRun := func(res *agent.Result) {
+		m := input.AgentConfig.Model
+		if m == "" {
+			m = usedModel
+		}
+		applyUsageWithCost(ctx, res, finalUsage, r.PriceResolver, m)
+		res.TurnsUsed = steps
+	}
+	fail := func() agent.Result {
+		res := agent.Result{Status: "failed", SessionID: finalSession}
+		priceRun(&res)
+		return res
+	}
+
+	if hitCap {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy reached max_turns (%d tool steps); stopping the run", maxTurns), At: time.Now()}
+		return fail(), missing, &agent.ErrMaxTurns{MaxTurns: int(maxTurns)}
+	}
+	if truncated {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy output stream truncated: a single line exceeded the %d-byte scan limit (bufio.ErrTooLong) — run output is incomplete", maxScanLineBytes), At: time.Now()}
+		return fail(), missing, &agent.ErrTransient{Cause: fmt.Errorf("agy output truncated at scan buffer limit")}
+	}
+	if (err != nil && runCtx.Err() == context.DeadlineExceeded) || reason == "print_timeout" {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agent timed out", At: time.Now()}
+		return fail(), missing, &agent.ErrTransient{Cause: fmt.Errorf("agy run timed out")}
+	}
+	if failedRun {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy exited: %v", err), At: time.Now()}
+		} else {
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agy reported an error (AGY_ERROR / result status ERROR)", At: time.Now()}
+		}
+		if rl {
+			return fail(), missing, &agent.ErrRateLimit{Message: "agy CLI: quota exhausted or rate limited"}
+		}
+		if tr {
+			cause := err
+			if cause == nil {
+				cause = fmt.Errorf("agy reported a transient error")
+			}
+			return fail(), missing, &agent.ErrTransient{Cause: fmt.Errorf("agy CLI exited with transient infra error: %w", cause)}
+		}
+		// Non-zero exit / AGY_ERROR: failed regardless of any parsed outcome;
+		// partial output is kept in the log.
+		if mcpCfg != nil {
+			if o := mcpCfg.ReadResult().Outcome; o != "" {
+				finalOutcome = o
+			}
+		}
+		if finalOutcome != "" {
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: exitErrorOutcomeMsg("agy", finalOutcome), At: time.Now()}
+		}
+		return fail(), missing, nil
+	}
+
+	// MCP result takes priority; fall back to OUTCOME text parsing.
+	if mcpCfg != nil {
+		res := mcpCfg.ReadResult()
+		if res.Outcome == "" && finalOutcome != "" {
+			res.Outcome = finalOutcome
+		}
+		priceRun(&res)
+		res.SessionID = finalSession
+		return res, missing, nil
+	}
+	res := agent.Result{Status: "completed", Outcome: finalOutcome, SessionID: finalSession}
+	priceRun(&res)
+	return res, missing, nil
+}
+
+// antigravityMCPServerName is the sidecar's server name, matching the
+// "task-editor" entry MCPManager.Prepare writes for claude/qwen.
+const antigravityMCPServerName = "task-editor"

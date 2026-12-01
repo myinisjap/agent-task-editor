@@ -72,6 +72,8 @@ var reviewPasses = []ReviewPassSpec{
 // one run are safe for the provider. The claude/codex/qwen runners hold only
 // configuration (each Run makes its own MCP temp dir and subprocess); opencode
 // runs share one on-disk session store, so its passes run one after another.
+// antigravity is also kept sequential: how agy's on-disk conversation store
+// handles concurrent processes is UNVERIFIED.
 func providerSupportsParallelReviewPasses(provider string) bool {
 	switch provider {
 	case "claude", "codex_cli", "qwen_code":

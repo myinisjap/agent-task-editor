@@ -50,6 +50,8 @@ func TestTerminalCommand(t *testing.T) {
 		{"codex_cli", true, "codex", []string{"-c", "check_for_update_on_startup=false", "resume", "--last"}, false}, // subcommand
 		{"qwen_code", true, "qwen", []string{"--continue"}, false},
 		{"opencode", true, "opencode", []string{"--continue"}, false},
+		{"antigravity", true, "agy", nil, false}, // resume ignored (unverified)
+		{"antigravity", false, "agy", nil, false},
 		{"anthropic", false, "", nil, true}, // API provider: no terminal
 		{"bogus", false, "", nil, true},
 	}

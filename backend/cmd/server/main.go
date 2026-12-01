@@ -355,6 +355,12 @@ func main() {
 				mcp = &providers.MCPManager{ServerBinary: cfg.MCPBinary}
 			}
 			return &providers.QwenRunner{MCP: mcp, UploadDir: uploadDir, BackendURL: backendURL, PriceResolver: priceResolver}
+		case "antigravity":
+			var mcp *providers.MCPManager
+			if withMCP && cfg.MCPBinary != "" {
+				mcp = &providers.MCPManager{ServerBinary: cfg.MCPBinary}
+			}
+			return &providers.AntigravityRunner{MCP: mcp, UploadDir: uploadDir, BackendURL: backendURL, PriceResolver: priceResolver}
 		case "codex_cli":
 			var mcp *providers.MCPManager
 			if withMCP && cfg.MCPBinary != "" {

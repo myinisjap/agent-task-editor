@@ -236,7 +236,7 @@ func (h *AgentsHandler) validateFallbacks(r *http.Request, primary string, ids [
 // reference them are kept in the database but fail at dispatch with a clear
 // error, and any attempt to create or switch a config to one is rejected.
 var knownProviders = map[string]bool{
-	"claude": true, "opencode": true, "qwen_code": true, "codex_cli": true,
+	"claude": true, "opencode": true, "qwen_code": true, "codex_cli": true, "antigravity": true,
 }
 
 // flexBool unmarshals JSON true/false as well as numeric 0/1, since some

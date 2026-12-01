@@ -19,6 +19,8 @@ func TestClassifyLine(t *testing.T) {
 		{"rate_limit token", "error type rate_limit_error", ClassRateLimit},
 		{"claude session limit", "You've hit your session limit · resets 6pm (America/Chicago)", ClassRateLimit},
 		{"claude usage limit", "You've hit your usage limit for this period", ClassRateLimit},
+		{"agy quota exhausted", "You have exhausted your quota on this model.", ClassRateLimit},
+		{"agy resource exhausted", "RESOURCE_EXHAUSTED: quota", ClassRateLimit},
 
 		// Qwen max-turns (stderr text, not structural — see errclass.go).
 		{"qwen max session turns", "Reached max session turns for this session. Increase the number of turns by specifying maxSessionTurns in settings.json.", ClassMaxTurns},

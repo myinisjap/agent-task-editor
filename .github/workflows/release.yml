@@ -157,6 +157,7 @@ jobs:
             INSTALL_CODEX_CLI=true
             INSTALL_QWEN_CLI=true
             INSTALL_OPENCODE_CLI=true
+            INSTALL_AGY_CLI=true
 
   release:
     name: Create GitHub Release

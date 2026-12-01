@@ -415,3 +415,24 @@ func TestAPIAuthCheck(t *testing.T) {
 		t.Fatalf("Checks should include a warning api_auth row: %+v", c)
 	}
 }
+
+func TestAntigravityCheck(t *testing.T) {
+	in := Input{Providers: map[string]bool{"antigravity": true}}
+	d := fakeDeps(map[string]bool{}, nil, nil, "/home/u", false)
+	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusError {
+		t.Fatalf("missing binary: status = %q, want error", got.Status)
+	}
+	d = fakeDeps(map[string]bool{"agy": true}, nil, nil, "/home/u", false)
+	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusWarn {
+		t.Fatalf("no creds: status = %q, want warn", got.Status)
+	}
+	d = fakeDeps(map[string]bool{"agy": true}, nil, map[string]string{"GEMINI_API_KEY": "k"}, "/home/u", false)
+	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusOK {
+		t.Fatalf("api key: status = %q, want ok", got.Status)
+	}
+	files := map[string]bool{"/home/u/.gemini/oauth_creds.json": true}
+	d = fakeDeps(map[string]bool{"agy": true}, files, nil, "/home/u", false)
+	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusOK {
+		t.Fatalf("creds file: status = %q, want ok", got.Status)
+	}
+}

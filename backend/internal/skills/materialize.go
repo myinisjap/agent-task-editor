@@ -21,10 +21,11 @@ const markerFile = ".ate-managed-skill"
 // backend/Dockerfile (claude 2.1.325, codex 0.163.0, qwen 0.25.2, opencode
 // 1.19.1).
 var providerDirs = map[string]string{
-	"claude":    ".claude/skills",
-	"codex_cli": ".agents/skills",
-	"qwen_code": ".qwen/skills",
-	"opencode":  ".opencode/skills",
+	"claude":      ".claude/skills",
+	"codex_cli":   ".agents/skills",
+	"qwen_code":   ".qwen/skills",
+	"opencode":    ".opencode/skills",
+	"antigravity": ".agents/skills", // UNVERIFIED: workspace skills dir for agy
 }
 
 // ProviderDir returns the worktree-relative skills directory for provider and

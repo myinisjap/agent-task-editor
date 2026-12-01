@@ -13,22 +13,23 @@ Each provider file describes the credentials, MCP support, limitations, and setu
 | `opencode` | [opencode.md](opencode.md) | ✅ All 5 | `opencode` | MCP via inline `OPENCODE_CONFIG_CONTENT` (no `--mcp-config` flag); text OUTCOME marker kept as a fallback |
 | `qwen_code` | [qwen_code.md](qwen_code.md) | ✅ All 5 | `qwen` | Same MCP support as `claude` |
 | `codex_cli` | [codex_cli.md](codex_cli.md) | ✅ All 5 | `codex` | Per-run isolated `CODEX_HOME`; native sandbox/approval system |
+| `antigravity` | [antigravity.md](antigravity.md) | ✅ (unverified) | `agy` | Google sign-in or `GEMINI_API_KEY`; MCP via per-run `--settings`, OUTCOME text fallback; **unverified against a live CLI** |
 
 ## MCP Tool Availability by Provider
 
-| Tool | `claude` | `opencode` | `qwen_code` | `codex_cli` |
-|---|---|---|---|---|
-| `get_task_transitions` | ✅ | ✅ | ✅ | ✅ |
-| `signal_complete` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
-| `request_human` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
-| `update_task_notes` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
-| `store_info` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| Tool | `claude` | `opencode` | `qwen_code` | `codex_cli` | `antigravity` (unverified) |
+|---|---|---|---|---|---|
+| `get_task_transitions` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `signal_complete` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `request_human` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `update_task_notes` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `store_info` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 
 "MCP" = via MCP sidecar (requires `MCP_SERVER_PATH`).
 
 ## Subprocess environment
 
-The CLI-based providers (`claude`, `qwen_code`, `codex_cli`, `opencode`) do **not**
+The CLI-based providers (`claude`, `qwen_code`, `codex_cli`, `opencode`, `antigravity`) do **not**
 inherit the backend process's full environment. Each provider subprocess only
 receives:
 

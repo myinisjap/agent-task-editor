@@ -350,10 +350,11 @@ func TestEnvAllowlistFor_MatchesProviderAllowlist(t *testing.T) {
 	t.Setenv("LLM_API_KEY", "sentinel-secret")
 
 	providerNames := map[string]map[string]bool{
-		"claude":    claudeEnvAllowlist,
-		"codex_cli": codexEnvAllowlist,
-		"qwen_code": qwenEnvAllowlist,
-		"opencode":  opencodeEnvAllowlist,
+		"claude":      claudeEnvAllowlist,
+		"codex_cli":   codexEnvAllowlist,
+		"qwen_code":   qwenEnvAllowlist,
+		"opencode":    opencodeEnvAllowlist,
+		"antigravity": antigravityEnvAllowlist,
 	}
 	for name, allow := range providerNames {
 		t.Run(name, func(t *testing.T) {
