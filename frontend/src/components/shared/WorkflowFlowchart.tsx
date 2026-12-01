@@ -9,7 +9,7 @@ import {
   Handle,
   Panel,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type NodeProps,
   type Node,
   type Edge,
@@ -207,9 +207,9 @@ const nodeTypes = { workflowLabel: WorkflowLabelNode }
 /** Applies the initial viewport (clamped zoom, start-aligned when overflowing) and shows a pan hint. */
 function ViewportController({ bounds, layoutKey }: { bounds: Bounds; layoutKey: string }) {
   const { setViewport } = useReactFlow()
-  const width = useStore((s) => s.width)
-  const height = useStore((s) => s.height)
-  const zoom = useStore((s) => s.transform[2])
+  const width = useViewportStore((s) => s.width)
+  const height = useViewportStore((s) => s.height)
+  const zoom = useViewportStore((s) => s.transform[2])
 
   useEffect(() => {
     if (!width || !height) return
@@ -356,7 +356,7 @@ export default function WorkflowFlowchart({ workflow, staffing, onSelectLabel, s
         elementsSelectable={false}
         panOnScroll
         zoomOnScroll={false}
-        colorMode={isDark ? 'dark' : 'light'}
+        forceColorMode={isDark ? 'dark' : 'light'}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--color-slate-800)" />
         <Controls showInteractive={false} fitViewOptions={{ minZoom: MIN_ZOOM, maxZoom: FIT_MAX_ZOOM, padding: 0.1 }} />
