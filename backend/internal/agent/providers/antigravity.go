@@ -182,7 +182,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		if err != nil {
 			return agent.Result{Status: "failed"}, false, fmt.Errorf("create agy settings dir: %w", err)
 		}
-		defer os.RemoveAll(dir)
+		defer func() { _ = os.RemoveAll(dir) }()
 		if err := agentuser.ShareDir(dir, false); err != nil {
 			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings dir: %w", err)
 		}
@@ -281,7 +281,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			if antigravityResumeMissing(line) {
 				resumeMissing = true
 			}
-			if ev.ToolStep && !(ev.StepKey != "" && seenSteps[ev.StepKey]) {
+			if ev.ToolStep && (ev.StepKey == "" || !seenSteps[ev.StepKey]) {
 				if ev.StepKey != "" {
 					seenSteps[ev.StepKey] = true
 				}
