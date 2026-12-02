@@ -120,10 +120,7 @@ func antigravityAuthenticated(d Deps) bool {
 			return true
 		}
 	}
-	if credFilesExist(d, "antigravity") {
-		return true
-	}
-	return false
+	return credFilesExist(d, "antigravity")
 }
 
 // qwenCheck verifies the qwen CLI is installed and appears signed in
