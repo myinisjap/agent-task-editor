@@ -19,9 +19,21 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
 ### Changed
 
 - Built-in agent templates now use the prompts and limits the project's own pipeline runs today: the Worker re-checks review feedback before redoing it, records human decisions in the notes and stops retrying blocked feedback; the Tester treats recorded human decisions as authoritative, runs the full suite with limited parallelism and no longer asks a human about expected behaviour; the Reviewer reads each changed file's diff separately, lists every file reviewed and runs at high effort; the Planner asks for doc, changelog and generated-file updates in its plan. New **Triage** (`triage`) and **Lesson distiller** (`distill`) templates. Live config snapshots are in `docs/agent-configs/`.
+
+
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
+- **Agent CLI logins persist across container recreates:** `/home/agent` is now the `agent-home` named volume in both compose files, so `codex login`, `opencode auth login` and `agy` sign-ins done via `docker compose exec -u agent backend ...` survive `docker compose up --build` / `./run.sh`. The entrypoint no longer recurses its agent-home chown into the bind-mounted `~/.claude`. Reset with `docker volume rm <project>_agent-home`.
+
+- **Faster stage hand-off.** A passing verification is reused (not re-run) when the worktree is clean and its commit and effective verify command match the task's latest pass (migration 101: `run_verifications.head_sha`, `reused_from_run_id`); the board card and Diff tab show a "Verifying" state while the verify command runs (`task.verification` now also carries `status: "running"`); and the dispatcher is woken immediately on label transitions, finished runs, task create, rerun, unpause and bulk resume instead of waiting for the next 5s tick.
+- Bumped the pinned Claude Code CLI in the backend image from 2.1.301 to 2.1.325 (the npm `stable` tag). Every flag the runner passes was re-checked against the new version.
+- Frontend dependency updates (lockfile): `@tanstack/react-virtual` 3.14.30→3.14.31, `oxlint` 1.95.0→1.96.0. No direct backend module updates were available.
+
+- Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
 
 ### Fixed
 
@@ -30,10 +42,9 @@ triggers the "Release" workflow the same way.
 - Health now detects CLI logins stored in the agent user's home (`/home/agent`), including 0700 dirs, and accepts more Antigravity credential files. A successful in-app login re-checks a paused provider right away.
 - Provider login terminal (Health → Sign in) now works behind the bundled nginx: the `/tasks/api/v1/providers/{provider}/login` WebSocket gets upgrade headers. Clearer error when the terminal can't connect.
 
-### Changed
-
-- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
-- **Agent CLI logins persist across container recreates:** `/home/agent` is now the `agent-home` named volume in both compose files, so `codex login`, `opencode auth login` and `agy` sign-ins done via `docker compose exec -u agent backend ...` survive `docker compose up --build` / `./run.sh`. The entrypoint no longer recurses its agent-home chown into the bind-mounted `~/.claude`. Reset with `docker volume rm <project>_agent-home`.
+- **Health page now lists every provider CLI** (claude, codex_cli, opencode, qwen_code, antigravity) with its version and sign-in status, even before an agent uses it. CLIs not used by any enabled agent show as a neutral "Not in use" (new `info` check status) instead of turning the page red. qwen and opencode now get a sign-in heuristic. Note: once agents exist, a missing Claude CLI is only `info` if no enabled agent uses claude.
+- Corrected the misleading backup settings read-failure log message (it falls back to config defaults, not skipping the prune). The log-retention days field now defaults to 0 if the API omits it.
+- **Red PRs on done tasks get fixed instead of stalling auto-merge.** When a task on a terminal label has an open PR whose auto-merge (`when_green`) is blocked by failed checks or a merge conflict, ghsync now routes it to the `pr_feedback_label` of the label that opened the PR (e.g. `pr-fix`), bounded to once per head commit and 3 times per task.
 
 ### Added
 
@@ -48,19 +59,6 @@ triggers the "Release" workflow the same way.
 
 - Task templates can specify a workflow (selector on the template form, `workflow_id` in the API and MCP tools); tasks created from the template — in the new-task form and by schedules — use it.
 - **Review fan-out.** Agent configs can run four focused reviewer passes (correctness, security, tests, conventions) on large diffs, aggregated into a single pass/fail decision (`review_fanout_enabled`, `review_fanout_min_lines`, `review_fanout_min_files`). Off by default; small diffs keep the single reviewer. New `submit_review_findings` MCP tool (only exposed to passes via `REVIEW_PASS=1`). Docs: [agents.md](docs/agents.md#review-fan-out).
-
-### Changed
-- **Faster stage hand-off.** A passing verification is reused (not re-run) when the worktree is clean and its commit and effective verify command match the task's latest pass (migration 101: `run_verifications.head_sha`, `reused_from_run_id`); the board card and Diff tab show a "Verifying" state while the verify command runs (`task.verification` now also carries `status: "running"`); and the dispatcher is woken immediately on label transitions, finished runs, task create, rerun, unpause and bulk resume instead of waiting for the next 5s tick.
-- Bumped the pinned Claude Code CLI in the backend image from 2.1.301 to 2.1.325 (the npm `stable` tag). Every flag the runner passes was re-checked against the new version.
-- Frontend dependency updates (lockfile): `@tanstack/react-virtual` 3.14.30→3.14.31, `oxlint` 1.95.0→1.96.0. No direct backend module updates were available.
-
-### Changed
-- Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
-
-### Fixed
-- **Health page now lists every provider CLI** (claude, codex_cli, opencode, qwen_code, antigravity) with its version and sign-in status, even before an agent uses it. CLIs not used by any enabled agent show as a neutral "Not in use" (new `info` check status) instead of turning the page red. qwen and opencode now get a sign-in heuristic. Note: once agents exist, a missing Claude CLI is only `info` if no enabled agent uses claude.
-- Corrected the misleading backup settings read-failure log message (it falls back to config defaults, not skipping the prune). The log-retention days field now defaults to 0 if the API omits it.
-- **Red PRs on done tasks get fixed instead of stalling auto-merge.** When a task on a terminal label has an open PR whose auto-merge (`when_green`) is blocked by failed checks or a merge conflict, ghsync now routes it to the `pr_feedback_label` of the label that opened the PR (e.g. `pr-fix`), bounded to once per head commit and 3 times per task.
 
 ## [1.1.0] - 2026-11-18
 
