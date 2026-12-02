@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Agent CLI logins persist across container recreates:** `/home/agent` is now the `agent-home` named volume in both compose files, so `codex login`, `opencode auth login` and `agy` sign-ins done via `docker compose exec -u agent backend ...` survive `docker compose up --build` / `./run.sh`. The entrypoint no longer recurses its agent-home chown into the bind-mounted `~/.claude`. Reset with `docker volume rm <project>_agent-home`.
 
 ### Added
