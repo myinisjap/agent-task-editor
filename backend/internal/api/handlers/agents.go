@@ -855,6 +855,16 @@ func (h *AgentsHandler) GetModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if provider == "antigravity" {
+		list, def, err := providers.ListAntigravityModels(r.Context(), "")
+		if err != nil {
+			middleware.LoggerFromContext(r.Context()).Warn("antigravity models: failed to fetch model list", "err", err)
+		} else {
+			models = list
+			defaultModel = def
+		}
+	}
+
 	if models == nil {
 		// Known provider without a fixed model list (e.g. qwen_code): model comes
 		// from provider config, so return an empty list rather than 404 so the UI
