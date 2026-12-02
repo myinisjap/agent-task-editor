@@ -17,6 +17,10 @@ const c = (id: string, status: ProviderCheck['status'] = 'warn'): ProviderCheck 
 
 describe('healthTier', () => {
   it('maps ok to null', () => expect(healthTier(c('claude_cli', 'ok'))).toBeNull())
+  it('maps info to null and does not count it', () => {
+    expect(healthTier(c('qwen_cli', 'info'))).toBeNull()
+    expect(healthSummary([c('qwen_cli', 'info')], [], [])).toEqual({ count: 0, severity: null })
+  })
   it('maps providers/mcp/gh/api_auth to attention', () => {
     for (const id of ['claude_cli', 'codex_cli', 'mcp_sidecar', 'gh_auth', 'api_auth', 'removed_provider_x']) {
       expect(healthTier(c(id))).toBe('attention')

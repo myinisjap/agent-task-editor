@@ -238,3 +238,16 @@ describe('HealthPage snooze', () => {
     useHealthStore.setState({ snoozed: [] })
   })
 })
+
+describe('HealthPage info rows', () => {
+  it('renders an info provider row as neutral "Not in use" without a Needs attention chip', async () => {
+    ;(api.health.providers as ReturnType<typeof vi.fn>).mockResolvedValue({
+      checks: [
+        { id: 'qwen_cli', name: 'Qwen CLI', status: 'info', detail: 'qwen binary not found on PATH; not used by any enabled agent' },
+      ],
+    })
+    render(<HealthPage />)
+    expect(await screen.findByText('Not in use')).toBeInTheDocument()
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
+  })
+})

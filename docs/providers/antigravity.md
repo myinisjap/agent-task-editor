@@ -39,7 +39,7 @@ surprises.
   `providers/cli.go`): `GEMINI_API_KEY` (AI Studio key, billed separately, no plan quota), `AGY_ADC_AUTH`,
   `GOOGLE_APPLICATION_CREDENTIALS` (Google Cloud ADC).
 
-The runner never overrides `HOME`, so the real `~/.gemini` login stays visible. The Health page warns when `agy` is
+The runner never overrides `HOME`, so the real `~/.gemini` login stays visible. The Health page always lists the Antigravity CLI row (even before an agent uses it, shown as "Not in use" when missing) and warns when `agy` is
 present but no credentials are detected (a keyring-only login cannot be detected).
 
 ## What the runner executes

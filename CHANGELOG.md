@@ -36,6 +36,7 @@ triggers the "Release" workflow the same way.
 - Frontend dependency updates (lockfile): `@tanstack/react-virtual` 3.14.30→3.14.31, `oxlint` 1.95.0→1.96.0. No direct backend module updates were available.
 
 ### Fixed
+- **Health page now lists every provider CLI** (claude, codex_cli, opencode, qwen_code, antigravity) with its version and sign-in status, even before an agent uses it. CLIs not used by any enabled agent show as a neutral "Not in use" (new `info` check status) instead of turning the page red. qwen and opencode now get a sign-in heuristic. Note: once agents exist, a missing Claude CLI is only `info` if no enabled agent uses claude.
 - **Red PRs on done tasks get fixed instead of stalling auto-merge.** When a task on a terminal label has an open PR whose auto-merge (`when_green`) is blocked by failed checks or a merge conflict, ghsync now routes it to the `pr_feedback_label` of the label that opened the PR (e.g. `pr-fix`), bounded to once per head commit and 3 times per task.
 
 ## [1.1.0] - 2026-11-18

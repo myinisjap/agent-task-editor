@@ -1592,7 +1592,8 @@ list of checks:
 ```json
 {
   "checks": [
-    { "id": "claude_cli", "name": "Claude CLI", "status": "ok", "detail": "claude CLI installed and credentials found" },
+    { "id": "claude_cli", "name": "Claude CLI", "status": "ok", "detail": "claude CLI installed and credentials found (version 2.1.325)" },
+    { "id": "qwen_cli", "name": "Qwen CLI", "status": "info", "detail": "qwen binary not found on PATH (required by qwen_code provider); not used by any enabled agent", "hint": "Install the qwen CLI and ensure it's on the server's PATH." },
     { "id": "mcp_sidecar", "name": "MCP sidecar", "status": "warn", "detail": "MCP_SERVER_PATH is not set", "hint": "Set MCP_SERVER_PATH to the mcp-server binary to enable signal_complete/request_human for claude/qwen agents." },
     { "id": "repo_base_dir", "name": "Repo base directory", "status": "error", "detail": "REPO_BASE_DIR is set but does not exist: /repos", "hint": "Create the directory or point REPO_BASE_DIR at an existing path." },
     { "id": "version", "name": "Version", "status": "ok", "detail": "running v1.4.0" },
@@ -1608,9 +1609,10 @@ list of checks:
 }
 ```
 
-- `status` is `ok` (green — ready), `warn` (yellow — optional/degraded, or a
+- `status` is `ok` (green — ready), `info` (gray — informational, not blocking), `warn` (yellow — optional/degraded, or a
   credential we couldn't detect heuristically), or `error` (red — a required
   item is missing and runs using it will fail).
+- Every provider CLI row (`claude_cli`, `codex_cli`, `opencode_cli`, `qwen_cli`, `antigravity`) is always listed. Severity is `error`/`warn` only when an enabled agent uses that provider; otherwise a missing or unsigned CLI is `info` (detail ends with "not used by any enabled agent"). Claude counts as used when no agents are configured. When the binary is on PATH, the detail gets ` (version …)` from `<bin> --version` (2s timeout, cached ~10 min, best-effort; it never changes status).
 - `paused_providers` — provider kinds paused by the provider circuit breaker
   (`[{provider, reason, paused_at}]`, empty when none). See
   [agents.md#provider-circuit-breaker](agents.md#provider-circuit-breaker).

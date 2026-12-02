@@ -30,6 +30,9 @@ type Status string
 const (
 	// StatusOK — everything needed is present (green).
 	StatusOK Status = "ok"
+	// StatusInfo — informational and non-blocking (gray), e.g. a provider CLI
+	// that no enabled agent uses.
+	StatusInfo Status = "info"
 	// StatusWarn — an optional or heuristically-detected item is missing;
 	// core agent runs may still work but a feature is degraded (yellow).
 	StatusWarn Status = "warn"
@@ -52,6 +55,8 @@ type Check struct {
 type Input struct {
 	MCPBinary   string
 	RepoBaseDir string
+	// Every provider CLI row is always emitted; Providers only controls
+	// severity (error/warn when used, info when not).
 	// Providers is the set of provider strings used by enabled agent configs
 	// (e.g. "claude", "qwen_code", "opencode", "codex_cli"). Removed
 	// providers (anthropic, llm, openai) that legacy configs still reference
@@ -108,6 +113,10 @@ type Deps struct {
 	// `gh release view` with a short timeout so an offline/hung `gh` can't
 	// stall the health-providers endpoint.
 	LatestGitHubRelease func() (tag string, ok bool)
+
+	// CLIVersion returns `<bin> --version` output, best-effort. Nil means no
+	// version is available.
+	CLIVersion func(bin string) (string, bool)
 }
 
 // DefaultDeps wires the real environment implementations.
@@ -122,12 +131,13 @@ func DefaultDeps() Deps {
 		HomeDir:             os.UserHomeDir,
 		GHAuthStatus:        (ghclient.GitHub{}).AuthStatus,
 		LatestGitHubRelease: latestGitHubReleaseViaGH,
+		CLIVersion:          cachedCLIVersion,
 	}
 }
 
 // providerCheckOrder is the stable order provider-specific checks are emitted
 // in by Checks (claude is always first and handled separately).
-var providerCheckOrder = []string{"qwen_code", "opencode", "codex_cli", "antigravity"}
+var providerCheckOrder = []string{"claude", "codex_cli", "opencode", "qwen_code", "antigravity"}
 
 // removedProviderOrder is the stable order removed-provider errors are emitted in.
 var removedProviderOrder = []string{"anthropic", "llm", "openai"}
@@ -153,11 +163,9 @@ func ProviderCheck(provider string, in Input, d Deps) (Check, bool) {
 	case "claude":
 		return claudeCheck(d), true
 	case "qwen_code":
-		return binaryCheck(d, "qwen", "Qwen CLI", "qwen_code provider",
-			"Install the qwen CLI and ensure it's on the server's PATH."), true
+		return qwenCheck(d), true
 	case "opencode":
-		return binaryCheck(d, "opencode", "opencode CLI", "opencode provider",
-			"Install the opencode CLI and ensure it's on the server's PATH."), true
+		return opencodeCheck(d), true
 	case "codex_cli":
 		return codexCheck(d), true
 	case "antigravity":
@@ -175,7 +183,9 @@ func ProviderReady(provider string, in Input, d *Deps) bool {
 		deps = *d
 	}
 	c, ok := ProviderCheck(provider, in, deps)
-	return !ok || c.Status == StatusOK
+	// qwen/opencode credential detection is heuristic only, so a credentials
+	// warn still counts as ready.
+	return !ok || c.Status == StatusOK || (credHeuristicOnly[provider] && c.Status == StatusWarn)
 }
 
 // Checks runs all applicable health checks and returns them in a stable order.
@@ -188,7 +198,8 @@ func Checks(in Input, d *Deps) []Check {
 
 	var checks []Check
 
-	checks = append(checks, claudeCheck(deps))
+	pc := providerChecks(in, deps, providerCheckOrder)
+	checks = append(checks, pc[0])
 
 	for _, provider := range removedProviderOrder {
 		if in.Providers[provider] {
@@ -196,13 +207,7 @@ func Checks(in Input, d *Deps) []Check {
 		}
 	}
 
-	for _, provider := range providerCheckOrder {
-		if in.Providers[provider] {
-			if c, ok := ProviderCheck(provider, in, deps); ok {
-				checks = append(checks, c)
-			}
-		}
-	}
+	checks = append(checks, pc[1:]...)
 
 	checks = append(checks, mcpCheck(in, deps))
 	checks = append(checks, ghCheck(deps))

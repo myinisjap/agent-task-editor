@@ -8,6 +8,7 @@ import { healthTier, isSnoozable, visibleIssues } from '../lib/healthTiers'
 
 const STATUS_META: Record<ProviderCheckStatus, { dot: string; label: string; labelCls: string }> = {
   ok: { dot: 'bg-green-500', label: 'Ready', labelCls: 'text-green-400' },
+  info: { dot: 'bg-gray-500', label: 'Not in use', labelCls: 'text-fg-muted' },
   warn: { dot: 'bg-yellow-500', label: 'Warning', labelCls: 'text-yellow-400' },
   error: { dot: 'bg-red-500', label: 'Not ready', labelCls: 'text-danger' },
 }
