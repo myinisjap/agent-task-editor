@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Agent CLI logins persist across container recreates:** `/home/agent` is now the `agent-home` named volume in both compose files, so `codex login`, `opencode auth login` and `agy` sign-ins done via `docker compose exec -u agent backend ...` survive `docker compose up --build` / `./run.sh`. The entrypoint no longer recurses its agent-home chown into the bind-mounted `~/.claude`. Reset with `docker volume rm <project>_agent-home`.
 
 ### Added
@@ -39,11 +40,13 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Faster stage hand-off.** A passing verification is reused (not re-run) when the worktree is clean and its commit and effective verify command match the task's latest pass (migration 101: `run_verifications.head_sha`, `reused_from_run_id`); the board card and Diff tab show a "Verifying" state while the verify command runs (`task.verification` now also carries `status: "running"`); and the dispatcher is woken immediately on label transitions, finished runs, task create, rerun, unpause and bulk resume instead of waiting for the next 5s tick.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - Bumped the pinned Claude Code CLI in the backend image from 2.1.301 to 2.1.325 (the npm `stable` tag). Every flag the runner passes was re-checked against the new version.
 - Frontend dependency updates (lockfile): `@tanstack/react-virtual` 3.14.30→3.14.31, `oxlint` 1.95.0→1.96.0. No direct backend module updates were available.
 
 ### Changed
 - Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 
 ### Fixed
 - **Health page now lists every provider CLI** (claude, codex_cli, opencode, qwen_code, antigravity) with its version and sign-in status, even before an agent uses it. CLIs not used by any enabled agent show as a neutral "Not in use" (new `info` check status) instead of turning the page red. qwen and opencode now get a sign-in heuristic. Note: once agents exist, a missing Claude CLI is only `info` if no enabled agent uses claude.
@@ -93,6 +96,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Office / Robots scene: live board view.** The scene now shows one worker per real task (up to six per station) instead of a count per column, kept live over the WebSocket with no polling. Workers are bound to their task by id, so a label change sends that task's own worker to the new station. Only tasks with a running or starting run take the work slot; the rest stand in the line. When a run finishes and the task moves forward the worker celebrates first; when a run fails or the task moves backward it plays a frustrated beat with a small grey smoke puff (robots show their error / celebrate poses). Rate-limited tasks doze with a "z" bubble until the block clears. Hover a worker for the task title and status (running, waiting on you, rate limited until 14:05) and click to open the task. The carried box is tinted by task type (bug red, feature blue, chore grey, spike purple). At the done station workers celebrate, walk off the bottom edge and fade, and a shipped-box pile (1–5 boxes) grows with the done count. Without task data the scene falls back to the count-only behaviour, and reduced motion still draws one static frame. The Factory view is unchanged.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Office / Robots scene: real station furniture and new poses.** Each station now stands at a PixelLab-drawn prop instead of flat rectangles: a drafting table (plan), review desk with a water cooler (review-plan), anvil workbench (work), lab bench (testing), server rack (agent review), approval desk with a stamp (review), a shipping pallet with a trophy (done) and a plain desk with a coffee machine (not ready). Front and back walks are now smooth 8-frame cycles, some idle workers sip a coffee, robots get a side-on working pose and a celebration hop, and the sheets gain frustrated, dozing and robot-malfunction rows for upcoming live run states. The hand-drawn props and grid sprites remain the fallback until the images load.
 - **Office / Robots scene: new pixel-art crew.** Workers and robots are now drawn from bundled PNG sprite sheets (`frontend/src/assets/office/`) instead of the hand-typed 16×24 grids: a ~20×42 px worker with 6-frame station actions in front, side and back views, 6–8 frame walk and carry cycles, waving and celebrating, and a hovering robot crew with fly, work and carry animations. Shirts are recoloured per worker so a crew still reads as different people. The sheets ship with the app (no external service); until they load, the old grid sprites are drawn.
 - **Office / Robots scene polish.** Sprites cast soft pixel shadows that shrink as they jump or hover; workstations and tall props have contact shadows. Each station's desk sits in a warm light pool tinted by its stage colour, with a gentle vignette, both pre-rendered at art-pixel resolution so they stay crisp at every zoom. A small pooled particle system adds anvil sparks, paper bits, server-rack steam and LEDs, and confetti bursts. The agent-review robot now has side and back views and hovers on a flickering thruster so it faces where it moves. Workers carry a task box while walking between stations. Side-view actions have their own frames, and walks ease in and out. Reduced motion still draws one static frame with no particles. The Factory view is unchanged.
@@ -192,6 +196,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **README and screenshots refreshed for the autonomy dial.** The README documents the autonomy dial (modes, hard stops, hold window, backtest, ask rules, Should have asked, step-down), Home's live layer, and the Auto-approving / Approved for you sections; the Pipeline entry now mentions the gate panel. All screenshots and the hero GIF were retaken against a live instance, with two new shots (`autonomy-gate.png`, `should-have-asked.png`). `docs/screenshots.md` gains a runbook for the autonomy shots, a scriptable headless GIF method, and the CDP traps behind it — chiefly that `Page.enable` starves the devtools socket on the live pages and makes `Page.captureScreenshot` hang; `scripts/cdp_shot.py` no longer sends it.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **The Inbox page is gone.** `/inbox` and `/inbox?task=X` redirect to Home (opening the popup on X); the needs-you badge moves to the Home nav item and phone tab; `g i` and the palette entry are now "Review queue"; the installed app starts on Home.
 
 - **Home control room replaces Overview.** `/` now shows a scene band (Office/Robots/Factory, always on, collapsing to a pipeline strip on short or narrow screens, human gates in pink), Needs you, Running now (with free worker slots) and Today (spend vs cap, Claude usage) panels, plus a dispatch status pill. `/dashboard` redirects to `/`; the nav's Overview link is now Home.
@@ -269,6 +274,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - Backend image and CI now use Go 1.27.2 (the agents' baseline Go toolchain moves from 1.26 to 1.27).
 
 - **Trimmed sidebar navigation.** The top level is now Inbox, Board, Chat, Pipeline, Repos and Settings (the Overview/Cost & Usage/Performance pages sit in a collapsed Insights group). **Pipeline** (`/pipeline/workflow`, `/pipeline/agents`) combines the Workflow and Agents pages as tabs; **Settings** (`/settings/providers`, `/settings/pricing`, `/settings/intake-rules`, `/settings/templates`, `/settings/health`) folds in Providers, Pricing, Intake Rules, Templates and Health, with the failing-health dot shown on Settings and its Health tab. Old URLs (`/workflow`, `/agents`, `/providers`, `/pricing`, `/templates`, `/intake-rules`, `/health`) redirect to the new locations, so bookmarks keep working.
@@ -375,6 +381,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Dashboard's "Avg turns/task" renamed to "Avg runs/task" and now split
   proportionally across every contributing agent config.** The metric
   (`agent_config_stats[].avg_turns_to_done` → `avg_runs_per_task`) counts
@@ -1463,6 +1470,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Compose now publishes on `127.0.0.1` by default instead of all
   interfaces.** `docker-compose.yml`/`docker-compose.release.yml` previously
   bound the backend (`8080`) and frontend (`5173`) ports to `0.0.0.0` while
@@ -1735,6 +1743,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Further mobile layout fixes across the app.** The Workflow page now stacks
   the flowchart preview and YAML editor vertically (instead of side by side)
   on narrow screens, and its legend wraps instead of overflowing. The Repo,
@@ -1962,6 +1971,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Frontend now consumes the generated OpenAPI types as its single source of
   truth.** `frontend/src/api/client.ts` previously hand-maintained a parallel
   set of ~30 request/response type definitions that could drift from the
@@ -2182,6 +2192,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Safer default `CORS_ORIGINS` and a startup warning for unauthenticated
   deployments.** The default `CORS_ORIGINS` is now
   `http://localhost:5173,http://localhost:8080` instead of `*`, closing a
@@ -2534,6 +2545,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Dispatch queue visibility now gated on worker-pool saturation** (#152).
   - The `queue_position` field on task responses — and the "N in queue"
     badge it drives on `TaskCard` and the task detail header — is now only
@@ -2660,6 +2672,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Split the Dashboard into three focused pages** to reduce clutter on a
   single overloaded view. All three still read from the same `GET
   /dashboard` payload — this is a frontend-only reorganization, no backend
@@ -2751,6 +2764,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Human-readable safety-net commit messages** (#63). The pool's automatic
   "safety-net" commit — created when an agent run completes with uncommitted
   changes left in its worktree — now leads with the task title as the commit
@@ -2823,6 +2837,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - **Refactored `AgentConfigPage` and `TaskDetailPage`** (#62), the two largest
   and most feature-churned pages in the frontend, into smaller, independently
   readable units — no behavior change. `stores/agents.ts` now owns agent CRUD
@@ -2973,6 +2988,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - Centralized the previously-scattered provider error classification (login
   detection, transient-infra detection, and rate-limit detection) into a single
   pattern table in `backend/internal/agent/errclass.go` with per-pattern unit
@@ -3049,6 +3065,7 @@ First tagged release.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
+- **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
 - Backend image runs as the host user at runtime via `PUID`/`PGID` instead of a
   build-time `HOST_UID`/`HOST_GID` remap. `dev.sh`/`run.sh` set these from
   `id -u`/`id -g`; the build no longer bakes in a UID.
