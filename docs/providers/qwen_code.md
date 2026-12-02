@@ -214,4 +214,4 @@ Token usage is parsed from the CLI's `result` stream-json message (`usage`) via 
 
 ## Sign in from the UI
 
-Not supported: current `qwen` has no `auth` command, so the login terminal endpoint returns `422` for `qwen_code`. Configure an API key instead (see the setup checklist above).
+Not supported: current `qwen` has no `auth` command, so the login terminal endpoint returns `422` for `qwen_code`. Configure an API key instead (see the setup checklist above). On the Qwen row of Settings → Health, **Use API key** writes the key into the provider config env.

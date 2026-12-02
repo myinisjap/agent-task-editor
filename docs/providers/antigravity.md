@@ -117,4 +117,4 @@ ship by default**: add a row for your model under *Settings → Pricing*, otherw
 
 ## Sign in from the UI
 
-An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. **Unverified:** no dedicated login subcommand has been confirmed; this assumes `agy` prompts for sign-in on first launch.
+An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. **Unverified:** no dedicated login subcommand has been confirmed; this assumes `agy` prompts for sign-in on first launch. In the UI: Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.

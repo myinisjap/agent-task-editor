@@ -349,4 +349,4 @@ The `env` field on the referenced [Provider Config](../agents.md#provider-config
 
 ## Sign in from the UI
 
-An admin (full API token, or any caller in open mode) can run `claude auth login` in a browser terminal via `GET /api/v1/providers/claude/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); the Health page button is coming in a follow-up. Credentials are written to the agent user's HOME.
+An admin (full API token, or any caller in open mode) can run `claude auth login` in a browser terminal via `GET /api/v1/providers/claude/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); in the UI use Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative. Credentials are written to the agent user's HOME.

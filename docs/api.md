@@ -1845,8 +1845,7 @@ Tickets record whether the minting caller was an admin (full API token or open m
 ### Provider CLI login terminal (admin only)
 
 Lets an admin (re)authenticate a provider CLI from the browser instead of
-`docker compose exec -u agent backend <cli> login`. Backend only for now; the
-Health page "Sign in" button comes in a follow-up.
+`docker compose exec -u agent backend <cli> login`. The Health page CLI rows have a **Sign in** / **Re-authenticate** button that opens this terminal (`/settings/health?signin=<provider>` opens it directly).
 
 - `GET /api/v1/providers/{provider}/login?ticket=<ticket>` — WebSocket. Mounted
   outside Bearer auth like the chat terminal; authenticated by a single-use

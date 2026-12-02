@@ -489,6 +489,11 @@ export const api = {
     setSkills: (id: string, skill_ids: string[]) =>
       request<Skill[]>(`/agents/${id}/skills`, { method: 'PUT', body: JSON.stringify({ skill_ids }) }),
   },
+  providerLogin: {
+    // Kills the provider CLI login session (admin only). 404 = none running.
+    stop: (provider: string) =>
+      request<void>(`/providers/${encodeURIComponent(provider)}/login`, { method: 'DELETE' }),
+  },
   providerConfigs: {
     list: () => listAllPages<ProviderConfig>('/provider-configs'),
     get: (id: string) => request<ProviderConfig>(`/provider-configs/${id}`),
