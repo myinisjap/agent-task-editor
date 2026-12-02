@@ -23,6 +23,8 @@ triggers the "Release" workflow the same way.
 
 - **Antigravity (`agy`) provider `antigravity`** (experimental, unverified against a live CLI): runs Google's Antigravity CLI headless with `--output-format stream-json`. Google sign-in or `GEMINI_API_KEY`/ADC auth, `--settings` allow/deny rules and task MCP sidecar, `--conversation` resume with cold-start fallback, runner-side `max_turns`, token-based cost estimation (add Gemini rows under Settings → Pricing), quota errors feed the provider pause. Build with `INSTALL_AGY_CLI=true`. Docs: [providers/antigravity.md](docs/providers/antigravity.md).
 
+- **Antigravity model dropdown:** the model field is now populated from `agy models --output-format json` (with a Custom… option). List-backed model dropdowns (opencode too) now keep saved values that are not in the list instead of dropping them.
+
 - Task templates can specify a workflow (selector on the template form, `workflow_id` in the API and MCP tools); tasks created from the template — in the new-task form and by schedules — use it.
 - **Review fan-out.** Agent configs can run four focused reviewer passes (correctness, security, tests, conventions) on large diffs, aggregated into a single pass/fail decision (`review_fanout_enabled`, `review_fanout_min_lines`, `review_fanout_min_files`). Off by default; small diffs keep the single reviewer. New `submit_review_findings` MCP tool (only exposed to passes via `REVIEW_PASS=1`). Docs: [agents.md](docs/agents.md#review-fan-out).
 

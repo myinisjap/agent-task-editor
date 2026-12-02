@@ -57,6 +57,7 @@ agy -p "<prompt + system prompt>" --output-format stream-json --dangerously-skip
   OS sandbox (user namespaces) that Docker usually lacks, so it is not used.
 - `--model`: an unknown model exits non-zero (no silent fallback). `--effort low|medium|high|xhigh|max` comes from the
   agent config's effort.
+- **Model list (UI):** the model field is a dropdown filled from `agy models --output-format json`, run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. **Unverified:** the JSON shape; the parser accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
 
 ## Permissions (`command_allowlist` / `command_denylist`)
 

@@ -1094,6 +1094,7 @@ Delete an agent config.
 Get the list of available models for a provider. Currently supports:
 - `provider=claude` — returns a static list of Claude models
 - `provider=opencode` — runs `opencode models` and returns its output
+- `provider=antigravity` — runs `agy models --output-format json` as the agent user (antigravity env allowlist) and returns `[]` on failure; cached for 5 minutes
 
 Returns:
 ```json
