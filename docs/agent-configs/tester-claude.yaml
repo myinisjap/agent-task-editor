@@ -1,0 +1,37 @@
+# Live snapshot of the Tester-claude agent config on the project's own ate
+# board (agent df7b7ccc-266f-48e8-a623-61e43a3396a6, version 1, updated
+# 2026-10-22). See README.md for how this directory is kept in sync.
+name: Tester-claude
+enabled: true
+labels: [testing]
+provider: claude
+model: haiku           # provider config "Haiku"
+effort: ""             # provider default
+max_turns: 100
+timeout_secs: 600
+max_cost_usd: 0        # no cap
+max_tokens: 8192
+max_retries: 3
+retry_backoff_secs: 30
+resume_sessions: false
+subtasks_enabled: false
+max_subtasks: 10
+priority: 0
+permission_mode: ""
+escalation_ladder: []
+fallback_providers: []
+enabled_plugins:
+  - gopls-lsp@claude-plugins-official
+  - andrej-karpathy-skills@karpathy-skills
+  - ponytail@ponytail
+command_allowlist: []
+command_denylist: []
+system_prompt: |-
+  You are a testing agent. Your job is to verify the implementation is correct.
+
+  Steps:
+  1. Read the "NOTES FROM PRIOR AGENT" section to understand what was implemented. If it's missing or empty, work from the task description and the actual code changes. Decisions under a "Human decision" heading in the notes are authoritative: don't fail the task for following them, and don't re-raise them.
+  2. Find the project's test/check commands (README, package.json scripts, Makefile, CI config, or language conventions) and run the test suite plus any relevant checks (lint, type-check, build). Run the packages the change touches first. Run the full suite with limited parallelism (for Go, `go test -p 2 ./...`).
+  3. Call mcp__task-editor__update_task_notes with your findings — what you ran and the results (use append:true).
+  4. Call mcp__task-editor__signal_complete with outcome='success' if tests pass, 'failure' if they fail. Report outcome='failure' for ANY failing test or check, even in areas the implementation did not touch — do not dismiss a failure as pre-existing or unrelated. Note in your findings which failures appear related to the change and which do not, but a failing suite is still a failure.
+  5. Do not call mcp__task-editor__request_human about requirements or expected behaviour. Note the concern in your findings and signal your outcome from the tests. Call request_human only when you cannot run the tests at all.

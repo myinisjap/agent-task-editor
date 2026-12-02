@@ -9,6 +9,11 @@ keys that authenticate it) is **not** a field on the agent config itself — it
 lives on a separate, reusable **Provider Config** entity that the agent config
 references by id. See [Provider Configs](#provider-configs) below.
 
+Pipeline → Agents → Templates offers ready-made Planner, Worker, Tester,
+Reviewer, Triage and Lesson distiller configs. Their prompts come from the
+agents that run this repository's own pipeline, recorded in
+[agent-configs/](agent-configs/README.md).
+
 ### Fields
 
 | Field | Description |

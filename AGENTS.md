@@ -13,6 +13,7 @@ agent-task-editor/
 ├── openapi.yaml              # Full REST API spec
 ├── docs/                     # Feature and usage documentation
 │   ├── adr/                  # Architecture Decision Records (rationale and history; AGENTS.md files state only current rules)
+│   ├── agent-configs/        # Snapshot of the live Claude agent configs for this repo's own pipeline (source for agentTemplates.ts prompts)
 │   ├── README.md
 │   ├── overview.md
 │   ├── getting-started.md
