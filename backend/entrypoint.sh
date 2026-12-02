@@ -1,11 +1,3 @@
-  # Empty leftover mountpoints in the volume must not block the symlink.
-  if [ -d /home/agent/.claude ] && [ ! -L /home/agent/.claude ] && ! mountpoint -q /home/agent/.claude 2>/dev/null && [ -z "$(ls -A /home/agent/.claude 2>/dev/null)" ]; then rmdir /home/agent/.claude 2>/dev/null || true; fi
-  if [ -f /home/agent/.claude.json ] && [ ! -L /home/agent/.claude.json ] && ! mountpoint -q /home/agent/.claude.json 2>/dev/null && [ ! -s /home/agent/.claude.json ]; then rm -f /home/agent/.claude.json 2>/dev/null || true; fi
-    # /home/agent is a named volume; never recurse into the host-owned
-    # ~/.claude / ~/.claude.json bind mounts.
-    chown agent:node /home/agent 2>/dev/null || true
-    find /home/agent -mindepth 1 -maxdepth 1 ! -name .claude ! -name .claude.json \
-      -exec chown -R agent:node {} + 2>/dev/null || true
 #!/bin/sh
 # Runtime UID/GID remap so bind-mounted repos stay writable regardless of the
 # host user — the self-hosted image convention (PUID/PGID, à la LinuxServer.io).
@@ -159,11 +151,18 @@ else
   usermod -o -u "$AGENT_UID" -g "$PGID" agent
   chown_agent=$(stat -c '%u' /home/agent 2>/dev/null || echo "")
   if [ "$chown_agent" != "$AGENT_UID" ]; then
-    chown -R agent:node /home/agent 2>/dev/null || true
+    # /home/agent is a named volume; never recurse into the host-owned
+    # ~/.claude / ~/.claude.json bind mounts.
+    chown agent:node /home/agent 2>/dev/null || true
+    find /home/agent -mindepth 1 -maxdepth 1 ! -name .claude ! -name .claude.json \
+      -exec chown -R agent:node {} + 2>/dev/null || true
   fi
   # Auth dirs are mounted at /home/node/... (server reads them) and, in the
   # shipped compose files, a second time at /home/agent/... (agent HOME). If
   # the second mount is absent, link to the first so older compose files work.
+  # Empty leftover mountpoints in the volume must not block the symlink.
+  if [ -d /home/agent/.claude ] && [ ! -L /home/agent/.claude ] && ! mountpoint -q /home/agent/.claude 2>/dev/null && [ -z "$(ls -A /home/agent/.claude 2>/dev/null)" ]; then rmdir /home/agent/.claude 2>/dev/null || true; fi
+  if [ -f /home/agent/.claude.json ] && [ ! -L /home/agent/.claude.json ] && ! mountpoint -q /home/agent/.claude.json 2>/dev/null && [ ! -s /home/agent/.claude.json ]; then rm -f /home/agent/.claude.json 2>/dev/null || true; fi
   [ -e /home/agent/.claude ] || ln -s /home/node/.claude /home/agent/.claude 2>/dev/null || true
   [ -e /home/agent/.claude.json ] || ln -s /home/node/.claude.json /home/agent/.claude.json 2>/dev/null || true
 
