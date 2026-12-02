@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- Provider login terminal (Health → Sign in) now works behind the bundled nginx: the `/tasks/api/v1/providers/{provider}/login` WebSocket gets upgrade headers. Clearer error when the terminal can't connect.
+
 ### Changed
 
 - **Dependency updates:** Go `prometheus/common` 0.74.0, `procfs` 0.23.0; frontend `vite` 8.4.1, `lucide-react` 1.85.0, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14 plus in-range lockfile refresh. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration to `coder/websocket` is out of scope).
