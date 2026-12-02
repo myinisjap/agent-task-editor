@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentConfig, AgentRun, ProviderConfig, TaskLabelHistoryEntry } from '../../api/client'
+import { api, authedRawFetch, type AgentConfig, type AgentRun, type ProviderConfig, type TaskLabelHistoryEntry } from '../../api/client'
 import AgentLogEntry from '../board/AgentLogEntry'
 import type { LogRow } from '../../lib/groupAgentLog'
 import { commandOutcome, deriveRunSummary, type StepGroup } from '../../lib/runTimeline'
@@ -41,6 +41,31 @@ export default function RunLogPane({
     logVirtualizer,
   } = useRunLogs(taskId, runId, isRunning)
 
+  const [archiveError, setArchiveError] = useState('')
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const downloadArchive = async () => {
+    if (!taskId || !runId) return
+    setArchiveBusy(true)
+    setArchiveError('')
+    try {
+      const res = await authedRawFetch(api.runs.logArchiveUrl(taskId, runId))
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${runId}.jsonl.gz`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setArchiveError(`Download failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setArchiveBusy(false)
+    }
+  }
+
   const summary = useMemo(
     () => (run ? deriveRunSummary({ run, rows: baseRows, agentConfigs, providerConfigs, labelHistory, now }) : null),
     [run, baseRows, agentConfigs, providerConfigs, labelHistory, now],
@@ -73,7 +98,20 @@ export default function RunLogPane({
         </label>
       </p>
       {summary && <RunSummaryCard summary={summary} partial={logsHasEarlier} />}
-      {logs.length === 0 && runId && (
+      {logs.length === 0 && runId && run?.logs_archived_at && (
+        <div className="text-slate-400 text-xs px-3 pb-2 flex items-center gap-2" data-testid="run-log-archived">
+          <span>Logs archived</span>
+          <button
+            onClick={downloadArchive}
+            disabled={archiveBusy}
+            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 disabled:opacity-50"
+          >
+            {archiveBusy ? 'Downloading…' : 'Download'}
+          </button>
+          {archiveError && <span className="text-red-400">{archiveError}</span>}
+        </div>
+      )}
+      {logs.length === 0 && runId && !run?.logs_archived_at && (
         <p className="text-slate-600 text-xs px-3">No log entries</p>
       )}
       {logsHasEarlier && (

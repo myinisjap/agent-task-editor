@@ -70,6 +70,9 @@ export default function HealthPage() {
   const [logRetentionIntervalMinutes, setLogRetentionIntervalMinutes] = useState(
     String(LOG_RETENTION_DEFAULT_INTERVAL_SECONDS / 60),
   )
+  const [logArchiveEnabled, setLogArchiveEnabled] = useState(false)
+  const [logArchiveRetentionDays, setLogArchiveRetentionDays] = useState('0')
+  const [logArchiveDirConfigured, setLogArchiveDirConfigured] = useState(true)
   const [logRetentionLoading, setLogRetentionLoading] = useState(true)
   const [logRetentionSaving, setLogRetentionSaving] = useState(false)
   const [logRetentionError, setLogRetentionError] = useState('')
@@ -106,6 +109,9 @@ export default function HealthPage() {
       .then((s) => {
         setLogRetentionDays(String(s.days))
         setLogRetentionIntervalMinutes(String(Math.round(s.interval_seconds / 60)))
+        setLogArchiveEnabled(!!s.archive_enabled)
+        setLogArchiveRetentionDays(String(s.archive_retention_days ?? 0))
+        setLogArchiveDirConfigured(s.archive_dir_configured !== false)
       })
       .catch((e) => setLogRetentionError(String(e)))
       .finally(() => setLogRetentionLoading(false))
@@ -155,19 +161,28 @@ export default function HealthPage() {
       if (!Number.isFinite(minutes) || minutes * 60 < LOG_RETENTION_MIN_INTERVAL_SECONDS) {
         throw new Error('Cleanup frequency must be at least 1 minute')
       }
+      const archiveDays = Number(logArchiveRetentionDays)
+      if (!Number.isFinite(archiveDays) || archiveDays < 0) {
+        throw new Error('Archived log retention must be 0 (forever) or greater')
+      }
       const updated = await api.logRetention.updateSettings({
         days: Math.round(days),
         interval_seconds: Math.round(minutes * 60),
+        archive_enabled: logArchiveEnabled,
+        archive_retention_days: Math.round(archiveDays),
       })
       setLogRetentionDays(String(updated.days))
       setLogRetentionIntervalMinutes(String(Math.round(updated.interval_seconds / 60)))
+      setLogArchiveEnabled(!!updated.archive_enabled)
+      setLogArchiveRetentionDays(String(updated.archive_retention_days ?? 0))
+      setLogArchiveDirConfigured(updated.archive_dir_configured !== false)
       setLogRetentionSaved(true)
     } catch (e) {
       setLogRetentionError(e instanceof Error ? e.message : String(e))
     } finally {
       setLogRetentionSaving(false)
     }
-  }, [logRetentionDays, logRetentionIntervalMinutes])
+  }, [logRetentionDays, logRetentionIntervalMinutes, logArchiveEnabled, logArchiveRetentionDays])
 
   const downloadBackup = useCallback(async () => {
     setBackupLoading(true)
@@ -378,6 +393,12 @@ export default function HealthPage() {
           </div>
         )}
 
+        {logArchiveEnabled && !logArchiveDirConfigured && (
+          <div className="mb-3 bg-yellow-900/30 border border-yellow-700 text-yellow-200 text-sm px-3 py-2 rounded-lg">
+            LOG_ARCHIVE_DIR is not set — logs will not be deleted until it is
+          </div>
+        )}
+
         <div className="flex flex-wrap items-end gap-4 mb-3">
           <label className="flex flex-col gap-1 text-sm text-fg-muted">
             Delete logs older than (days)
@@ -406,6 +427,31 @@ export default function HealthPage() {
             />
             <span className="text-xs text-fg-subtle">Minimum 1 minute.</span>
           </label>
+
+          <label className="flex items-center gap-2 text-sm text-fg-muted pb-2">
+            <input
+              type="checkbox"
+              checked={logArchiveEnabled}
+              onChange={(e) => setLogArchiveEnabled(e.target.checked)}
+              disabled={logRetentionLoading || logRetentionSaving}
+            />
+            Archive logs to gzipped files before deleting
+          </label>
+
+          {logArchiveEnabled && (
+            <label className="flex flex-col gap-1 text-sm text-fg-muted">
+              Keep archived logs for N days after archiving (0 = forever)
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={logArchiveRetentionDays}
+                onChange={(e) => setLogArchiveRetentionDays(e.target.value)}
+                disabled={logRetentionLoading || logRetentionSaving}
+                className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
+              />
+            </label>
+          )}
 
           <button
             onClick={saveLogRetentionSettings}

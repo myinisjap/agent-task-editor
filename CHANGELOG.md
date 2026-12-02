@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Archive agent logs before retention deletes them:** new `archive_enabled` log-retention setting (Health → Agent log cleanup, `GET/PUT /api/v1/log-retention/settings`) writes each run's logs to `$LOG_ARCHIVE_DIR/<YYYY-MM>/<run_id>.jsonl.gz` (atomic write, merged on re-archive) before the rows are deleted; if the dir is unset/unwritable nothing is deleted. A separate `archive_retention_days` setting (0 = forever, counted from when the logs were archived) expires old archive files. Archived runs show a "Logs archived" note with a Download button (`GET /api/v1/tasks/{id}/runs/{run_id}/logs/archive`). New env var `LOG_ARCHIVE_DIR` (compose default `/data/log-archive`). See [docs/backup.md](docs/backup.md#agent-log-retention).
+
 - **Antigravity (`agy`) provider `antigravity`** (experimental, unverified against a live CLI): runs Google's Antigravity CLI headless with `--output-format stream-json`. Google sign-in or `GEMINI_API_KEY`/ADC auth, `--settings` allow/deny rules and task MCP sidecar, `--conversation` resume with cold-start fallback, runner-side `max_turns`, token-based cost estimation (add Gemini rows under Settings → Pricing), quota errors feed the provider pause. Build with `INSTALL_AGY_CLI=true`. Docs: [providers/antigravity.md](docs/providers/antigravity.md).
 
 - **Antigravity model dropdown:** the model field is now populated from `agy models --output-format json` (with a Custom… option). List-backed model dropdowns (opencode too) now keep saved values that are not in the list instead of dropping them.

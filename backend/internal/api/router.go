@@ -73,6 +73,7 @@ type RouterDeps struct {
 	MCPBinary string
 
 	BackupDir      string
+	LogArchiveDir  string
 	BackupInterval time.Duration
 	BackupKeep     int
 
@@ -126,6 +127,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	briefCache := reviewbrief.NewCache()
 
 	tasksH := handlers.NewTasksHandler(q, engine, uploadDir, deps.Canceller, deps.ReplyDispatcher, deps.BlockReasons)
+	tasksH.SetLogArchiveDir(deps.LogArchiveDir)
 	tasksH.SetPublisher(hub)
 	if deps.DispatchWaker != nil {
 		tasksH.SetDispatchWaker(deps.DispatchWaker)
@@ -197,7 +199,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	healthH.SetAuthInfo(deps.BearerToken != "" || len(deps.NamedTokens) > 0, deps.ListenAddr)
 	backupH := handlers.NewBackupHandler(db)
 	backupSettingsH := handlers.NewBackupSettingsHandler(q)
-	logRetentionSettingsH := handlers.NewLogRetentionSettingsHandler(q)
+	logRetentionSettingsH := handlers.NewLogRetentionSettingsHandler(q, deps.LogArchiveDir)
 	costWarningSettingsH := handlers.NewCostWarningSettingsHandler(q)
 	modelPricingH := handlers.NewModelPricingHandler(q, db.SQL())
 	wsTicketH := handlers.NewWSTicketHandler(hub)
@@ -483,6 +485,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Get("/tasks/{id}/previews", tasksH.ListPreviews)
 			r.Get("/tasks/{id}/runs/{run_id}", tasksH.GetRun)
 			r.Get("/tasks/{id}/runs/{run_id}/logs", tasksH.GetRunLogs)
+			r.Get("/tasks/{id}/runs/{run_id}/logs/archive", tasksH.GetRunLogArchive)
 			r.Post("/tasks/{id}/runs/{run_id}/cancel", tasksH.CancelRun)
 			r.Post("/tasks/{id}/runs/{run_id}/reply", tasksH.ReplyRun)
 			r.Post("/tasks/{id}/runs/{run_id}/steer", tasksH.SteerRun)

@@ -861,6 +861,16 @@ which is computed server-side across every run.
 ### `GET /tasks/{id}/runs/{run_id}`
 Get a single run record.
 
+### `GET /tasks/{id}/runs/{run_id}/logs/archive`
+Download the run's archived logs as a gzip-compressed JSONL file
+(`Content-Type: application/gzip`, `Content-Disposition: attachment;
+filename="<run_id>.jsonl.gz"`). Available only after the log-retention pruner
+archived the run (the run object then has `logs_archived_at` and
+`logs_archive_path` set); `404` if the run isn't archived, belongs to another
+task, the archive file is gone (expired or missing), or `LOG_ARCHIVE_DIR` is
+unset. The file path is derived server-side from the run row only. See
+[backup.md](backup.md#archiving-logs-before-deletion).
+
 ### `GET /tasks/{id}/verifications`
 The task's repo verify-command results, newest first (at most 20); `[]` when
 none. Each element is a `RunVerification`: `run_id`, `task_id`, `command`,
@@ -1739,6 +1749,24 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 
 The frontend's **Health** page has an "Automatic backup schedule" form that
 calls these endpoints. See [backup.md](backup.md#changing-the-intervalretention-count-at-runtime).
+
+### `GET /log-retention/settings` / `PUT /log-retention/settings`
+Reads/updates the DB-backed agent-log retention settings:
+`days` (raw logs kept in the DB; `0` disables cleanup), `interval_seconds`
+(min `60`), `archive_enabled` (write logs to gzipped JSONL before deleting),
+`archive_retention_days` (delete archive files this many days after they were
+archived; `0` = keep forever; must be `>= 0`), and the read-only
+`archive_dir_configured` (whether `LOG_ARCHIVE_DIR` is set). On `PUT`,
+`archive_enabled` and `archive_retention_days` are optional — omitted fields
+keep their stored values.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"days": 30, "interval_seconds": 3600, "archive_enabled": true, "archive_retention_days": 365}' \
+  http://localhost:8080/api/v1/log-retention/settings
+```
+
+See [backup.md](backup.md#agent-log-retention).
 
 ### `GET /settings/pricing` / `PUT /settings/pricing`
 Reads/replaces the user-editable per-model USD-per-1M-token pricing table

@@ -20,18 +20,33 @@ const minLogRetentionIntervalSeconds = int64(logretention.MinInterval / time.Sec
 // enable gate, BACKUP_DIR), log retention has no filesystem dependency, so
 // this settings row fully controls enable/disable via days (0 = disabled).
 type LogRetentionSettingsHandler struct {
-	q *gen.Queries
+	q          *gen.Queries
+	archiveDir string
 }
 
-func NewLogRetentionSettingsHandler(q *gen.Queries) *LogRetentionSettingsHandler {
-	return &LogRetentionSettingsHandler{q: q}
+func NewLogRetentionSettingsHandler(q *gen.Queries, archiveDir string) *LogRetentionSettingsHandler {
+	return &LogRetentionSettingsHandler{q: q, archiveDir: archiveDir}
 }
 
 // logRetentionSettingsResponse is the shape returned by GET/PUT.
 type logRetentionSettingsResponse struct {
-	Days            int       `json:"days"`
-	IntervalSeconds int64     `json:"interval_seconds"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	Days                 int       `json:"days"`
+	IntervalSeconds      int64     `json:"interval_seconds"`
+	ArchiveEnabled       bool      `json:"archive_enabled"`
+	ArchiveRetentionDays int       `json:"archive_retention_days"`
+	ArchiveDirConfigured bool      `json:"archive_dir_configured"`
+	UpdatedAt            time.Time `json:"updated_at"`
+}
+
+func (h *LogRetentionSettingsHandler) respond(days, interval, archiveEnabled, archiveRetention int64, updatedAt time.Time) logRetentionSettingsResponse {
+	return logRetentionSettingsResponse{
+		Days:                 int(days),
+		IntervalSeconds:      interval,
+		ArchiveEnabled:       archiveEnabled != 0,
+		ArchiveRetentionDays: int(archiveRetention),
+		ArchiveDirConfigured: h.archiveDir != "",
+		UpdatedAt:            updatedAt,
+	}
 }
 
 // Get returns the current log retention settings.
@@ -43,17 +58,16 @@ func (h *LogRetentionSettingsHandler) Get(w http.ResponseWriter, r *http.Request
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	JSON(w, http.StatusOK, logRetentionSettingsResponse{
-		Days:            int(row.Days),
-		IntervalSeconds: row.IntervalSeconds,
-		UpdatedAt:       row.UpdatedAt,
-	})
+	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.UpdatedAt))
 }
 
 // logRetentionSettingsBody is the update request payload.
 type logRetentionSettingsBody struct {
 	Days            int   `json:"days"`
 	IntervalSeconds int64 `json:"interval_seconds"`
+	// Pointers: an omitted field keeps the stored value (old clients).
+	ArchiveEnabled       *bool `json:"archive_enabled"`
+	ArchiveRetentionDays *int  `json:"archive_retention_days"`
 }
 
 // Update validates and persists new log retention settings. The pruner
@@ -77,17 +91,36 @@ func (h *LogRetentionSettingsHandler) Update(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if body.ArchiveRetentionDays != nil && *body.ArchiveRetentionDays < 0 {
+		Err(w, http.StatusBadRequest, "archive_retention_days must be 0 (keep forever) or greater")
+		return
+	}
+	cur, err := h.q.GetLogRetentionSettings(r.Context())
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	archiveEnabled := cur.ArchiveEnabled
+	if body.ArchiveEnabled != nil {
+		archiveEnabled = 0
+		if *body.ArchiveEnabled {
+			archiveEnabled = 1
+		}
+	}
+	archiveRetention := cur.ArchiveRetentionDays
+	if body.ArchiveRetentionDays != nil {
+		archiveRetention = int64(*body.ArchiveRetentionDays)
+	}
+
 	row, err := h.q.UpsertLogRetentionSettings(r.Context(), gen.UpsertLogRetentionSettingsParams{
-		Days:            int64(body.Days),
-		IntervalSeconds: body.IntervalSeconds,
+		Days:                 int64(body.Days),
+		IntervalSeconds:      body.IntervalSeconds,
+		ArchiveEnabled:       archiveEnabled,
+		ArchiveRetentionDays: archiveRetention,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	JSON(w, http.StatusOK, logRetentionSettingsResponse{
-		Days:            int(row.Days),
-		IntervalSeconds: row.IntervalSeconds,
-		UpdatedAt:       row.UpdatedAt,
-	})
+	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.UpdatedAt))
 }

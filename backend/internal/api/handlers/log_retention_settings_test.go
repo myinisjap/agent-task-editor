@@ -17,7 +17,7 @@ import (
 func TestLogRetentionSettingsHandler_GetDefaults(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	req := httptest.NewRequest(http.MethodGet, "/log-retention/settings", nil)
 	w := httptest.NewRecorder()
@@ -46,7 +46,7 @@ func TestLogRetentionSettingsHandler_GetDefaults(t *testing.T) {
 func TestLogRetentionSettingsHandler_UpdateRejectsNegativeDays(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	body := strings.NewReader(`{"days": -1, "interval_seconds": 3600}`)
 	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", body)
@@ -63,7 +63,7 @@ func TestLogRetentionSettingsHandler_UpdateRejectsNegativeDays(t *testing.T) {
 func TestLogRetentionSettingsHandler_UpdateRejectsBelowMinimumInterval(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	body := strings.NewReader(`{"days": 30, "interval_seconds": 59}`)
 	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", body)
@@ -83,7 +83,7 @@ func TestLogRetentionSettingsHandler_UpdateRejectsBelowMinimumInterval(t *testin
 func TestLogRetentionSettingsHandler_UpdateAllowsZeroDays(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	body := strings.NewReader(`{"days": 0, "interval_seconds": 3600}`)
 	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", body)
@@ -100,7 +100,7 @@ func TestLogRetentionSettingsHandler_UpdateAllowsZeroDays(t *testing.T) {
 func TestLogRetentionSettingsHandler_UpdatePersists(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	body := strings.NewReader(`{"days": 45, "interval_seconds": 7200}`)
 	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", body)
@@ -135,7 +135,7 @@ func TestLogRetentionSettingsHandler_UpdatePersists(t *testing.T) {
 func TestLogRetentionSettingsHandler_UpdateRejectsMalformedBody(t *testing.T) {
 	db := openTestDB(t)
 	q := gen.New(db.SQL())
-	h := handlers.NewLogRetentionSettingsHandler(q)
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
 
 	body := strings.NewReader(`not json`)
 	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", body)
@@ -144,5 +144,61 @@ func TestLogRetentionSettingsHandler_UpdateRejectsMalformedBody(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func putSettings(t *testing.T, h *handlers.LogRetentionSettingsHandler, body string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/log-retention/settings", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.Update(w, req)
+	var m map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &m)
+	return w, m
+}
+
+func TestLogRetentionSettingsHandler_ArchiveFields(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewLogRetentionSettingsHandler(q, "/some/dir")
+
+	// archive_retention_days < days is accepted.
+	w, m := putSettings(t, h, `{"days":30,"interval_seconds":3600,"archive_enabled":true,"archive_retention_days":7}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", w.Code, w.Body)
+	}
+	if m["archive_enabled"] != true || m["archive_retention_days"] != float64(7) || m["archive_dir_configured"] != true {
+		t.Errorf("unexpected response %v", m)
+	}
+
+	// Omitted fields keep stored values.
+	w, m = putSettings(t, h, `{"days":45,"interval_seconds":3600}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", w.Code, w.Body)
+	}
+	if m["archive_enabled"] != true || m["archive_retention_days"] != float64(7) || m["days"] != float64(45) {
+		t.Errorf("omitted fields not preserved: %v", m)
+	}
+
+	// Negative archive_retention_days rejected.
+	if w, _ := putSettings(t, h, `{"days":30,"interval_seconds":3600,"archive_retention_days":-1}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+
+	// Can disable and reset to 0.
+	_, m = putSettings(t, h, `{"days":30,"interval_seconds":3600,"archive_enabled":false,"archive_retention_days":0}`)
+	if m["archive_enabled"] != false || m["archive_retention_days"] != float64(0) {
+		t.Errorf("unexpected %v", m)
+	}
+
+	// Unconfigured dir is reported.
+	h2 := handlers.NewLogRetentionSettingsHandler(q, "")
+	req := httptest.NewRequest(http.MethodGet, "/log-retention/settings", nil)
+	gw := httptest.NewRecorder()
+	h2.Get(gw, req)
+	var g map[string]any
+	_ = json.Unmarshal(gw.Body.Bytes(), &g)
+	if g["archive_dir_configured"] != false {
+		t.Errorf("expected archive_dir_configured=false, got %v", g)
 	}
 }

@@ -7,52 +7,84 @@ package gen
 
 import (
 	"context"
+	"time"
 )
 
 const getLogRetentionSettings = `-- name: GetLogRetentionSettings :one
 
-SELECT id, days, interval_seconds, updated_at FROM log_retention_settings WHERE id = 1
+SELECT id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at FROM log_retention_settings WHERE id = 1
 `
+
+type GetLogRetentionSettingsRow struct {
+	ID                   int64     `json:"id"`
+	Days                 int64     `json:"days"`
+	IntervalSeconds      int64     `json:"interval_seconds"`
+	ArchiveEnabled       int64     `json:"archive_enabled"`
+	ArchiveRetentionDays int64     `json:"archive_retention_days"`
+	UpdatedAt            time.Time `json:"updated_at"`
+}
 
 // Singleton settings row controlling the automatic agent-log retention
 // pruner (see internal/logretention.Pruner and 041_log_retention_settings).
 // The pruner polls GetLogRetentionSettings on its own timer so a change
 // here takes effect without a process restart -- see
 // internal/logretention.Pruner.Run.
-func (q *Queries) GetLogRetentionSettings(ctx context.Context) (LogRetentionSetting, error) {
+func (q *Queries) GetLogRetentionSettings(ctx context.Context) (GetLogRetentionSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getLogRetentionSettings)
-	var i LogRetentionSetting
+	var i GetLogRetentionSettingsRow
 	err := row.Scan(
 		&i.ID,
 		&i.Days,
 		&i.IntervalSeconds,
+		&i.ArchiveEnabled,
+		&i.ArchiveRetentionDays,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertLogRetentionSettings = `-- name: UpsertLogRetentionSettings :one
-INSERT INTO log_retention_settings (id, days, interval_seconds, updated_at)
-VALUES (1, ?, ?, CURRENT_TIMESTAMP)
+INSERT INTO log_retention_settings (id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at)
+VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO UPDATE SET
     days = excluded.days,
     interval_seconds = excluded.interval_seconds,
+    archive_enabled = excluded.archive_enabled,
+    archive_retention_days = excluded.archive_retention_days,
     updated_at = CURRENT_TIMESTAMP
-RETURNING id, days, interval_seconds, updated_at
+RETURNING id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at
 `
 
 type UpsertLogRetentionSettingsParams struct {
-	Days            int64 `json:"days"`
-	IntervalSeconds int64 `json:"interval_seconds"`
+	Days                 int64 `json:"days"`
+	IntervalSeconds      int64 `json:"interval_seconds"`
+	ArchiveEnabled       int64 `json:"archive_enabled"`
+	ArchiveRetentionDays int64 `json:"archive_retention_days"`
 }
 
-func (q *Queries) UpsertLogRetentionSettings(ctx context.Context, arg UpsertLogRetentionSettingsParams) (LogRetentionSetting, error) {
-	row := q.db.QueryRowContext(ctx, upsertLogRetentionSettings, arg.Days, arg.IntervalSeconds)
-	var i LogRetentionSetting
+type UpsertLogRetentionSettingsRow struct {
+	ID                   int64     `json:"id"`
+	Days                 int64     `json:"days"`
+	IntervalSeconds      int64     `json:"interval_seconds"`
+	ArchiveEnabled       int64     `json:"archive_enabled"`
+	ArchiveRetentionDays int64     `json:"archive_retention_days"`
+	UpdatedAt            time.Time `json:"updated_at"`
+}
+
+func (q *Queries) UpsertLogRetentionSettings(ctx context.Context, arg UpsertLogRetentionSettingsParams) (UpsertLogRetentionSettingsRow, error) {
+	row := q.db.QueryRowContext(ctx, upsertLogRetentionSettings,
+		arg.Days,
+		arg.IntervalSeconds,
+		arg.ArchiveEnabled,
+		arg.ArchiveRetentionDays,
+	)
+	var i UpsertLogRetentionSettingsRow
 	err := row.Scan(
 		&i.ID,
 		&i.Days,
 		&i.IntervalSeconds,
+		&i.ArchiveEnabled,
+		&i.ArchiveRetentionDays,
 		&i.UpdatedAt,
 	)
 	return i, err

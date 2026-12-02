@@ -117,6 +117,8 @@ type AgentRun struct {
 	AgentConfigVersion *int64     `json:"agent_config_version"`
 	ExperimentID       *string    `json:"experiment_id"`
 	ExperimentArm      *string    `json:"experiment_arm"`
+	LogsArchivedAt     *time.Time `json:"logs_archived_at"`
+	LogsArchivePath    *string    `json:"logs_archive_path"`
 }
 
 type AutonomyAskRule struct {
@@ -328,10 +330,12 @@ type LessonDistillRun struct {
 }
 
 type LogRetentionSetting struct {
-	ID              int64     `json:"id"`
-	Days            int64     `json:"days"`
-	IntervalSeconds int64     `json:"interval_seconds"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID                   int64     `json:"id"`
+	Days                 int64     `json:"days"`
+	IntervalSeconds      int64     `json:"interval_seconds"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	ArchiveEnabled       int64     `json:"archive_enabled"`
+	ArchiveRetentionDays int64     `json:"archive_retention_days"`
 }
 
 type ModelPricing struct {

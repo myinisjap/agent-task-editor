@@ -117,6 +117,9 @@ services:
       # Optional: write rotated local snapshots to /data/backups every BACKUP_INTERVAL,
       # keeping the newest BACKUP_KEEP. /data is the db_data volume, so this persists
       # with no new volume needed. See docs/backup.md.
+      # Archive dir for agent logs (only used when archiving is enabled in the
+      # log retention settings). See docs/backup.md.
+      - LOG_ARCHIVE_DIR=${LOG_ARCHIVE_DIR:-/data/log-archive}
       # - BACKUP_DIR=/data/backups
       # - BACKUP_INTERVAL=24h
       # - BACKUP_KEEP=7
