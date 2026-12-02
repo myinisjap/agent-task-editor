@@ -1,3 +1,11 @@
+  # Empty leftover mountpoints in the volume must not block the symlink.
+  if [ -d /home/agent/.claude ] && [ ! -L /home/agent/.claude ] && ! mountpoint -q /home/agent/.claude 2>/dev/null && [ -z "$(ls -A /home/agent/.claude 2>/dev/null)" ]; then rmdir /home/agent/.claude 2>/dev/null || true; fi
+  if [ -f /home/agent/.claude.json ] && [ ! -L /home/agent/.claude.json ] && ! mountpoint -q /home/agent/.claude.json 2>/dev/null && [ ! -s /home/agent/.claude.json ]; then rm -f /home/agent/.claude.json 2>/dev/null || true; fi
+    # /home/agent is a named volume; never recurse into the host-owned
+    # ~/.claude / ~/.claude.json bind mounts.
+    chown agent:node /home/agent 2>/dev/null || true
+    find /home/agent -mindepth 1 -maxdepth 1 ! -name .claude ! -name .claude.json \
+      -exec chown -R agent:node {} + 2>/dev/null || true
 #!/bin/sh
 # Runtime UID/GID remap so bind-mounted repos stay writable regardless of the
 # host user — the self-hosted image convention (PUID/PGID, à la LinuxServer.io).

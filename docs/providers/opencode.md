@@ -43,6 +43,8 @@ tools, the turn cap, and the command policy along with the system prompt.
 
 Opencode manages its own auth and model configuration. You must have the `opencode` binary installed and configured on the host (or in the container). Refer to [opencode's documentation](https://opencode.ai/docs) for setup.
 
+In Docker, log in inside the container (`docker compose exec -u agent backend opencode auth login`); the credentials live in the `agent-home` named volume (mounted at `/home/agent`) and survive rebuilds/recreates. Reset: `docker compose down`, then `docker volume rm <project>_agent-home` (find it with `docker volume ls`).
+
 The `opencode` CLI is not installed in the backend image by default — build with `INSTALL_OPENCODE_CLI=true` to have the backend `Dockerfile` `npm install -g opencode-ai` for you (see the backend `Dockerfile`'s `INSTALL_OPENCODE_CLI` build arg, pinned to `OPENCODE_CLI_VERSION`), or install it yourself with `npm i -g opencode-ai` and mount it into the container.
 
 **Subprocess environment:** the `opencode` subprocess does not inherit the

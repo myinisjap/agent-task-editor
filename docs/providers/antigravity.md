@@ -35,6 +35,7 @@ surprises.
 
   agy prints a sign-in URL; open it in a browser and finish the flow. On **macOS** a login done on the host lands in
   the Keychain and does **not** carry into the container — sign in inside the container.
+  `~/.gemini/` persists in the `agent-home` named volume (keyring-only logins may not persist). Reset: `docker compose down`, then `docker volume rm <project>_agent-home`.
 - **Fallbacks** (add to the provider config's `env`, or the backend environment — all three are on the allowlist in
   `providers/cli.go`): `GEMINI_API_KEY` (AI Studio key, billed separately, no plan quota), `AGY_ADC_AUTH`,
   `GOOGLE_APPLICATION_CREDENTIALS` (Google Cloud ADC).
