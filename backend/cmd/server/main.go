@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -493,6 +494,19 @@ func main() {
 			providerPauses.Resume(p)
 		}
 	}
+	login.CredFiles = func(p string) []string {
+		home, err := health.CredHome()
+		if err != nil {
+			return nil
+		}
+		rel := health.ProviderCredFiles(p)
+		out := make([]string, len(rel))
+		for i, r := range rel {
+			out[i] = filepath.Join(home, r)
+		}
+		return out
+	}
+	login.CredStat = health.CredStat
 	defer login.StopAll()
 	terminal := agent.NewTerminalManager()
 	// Scope each chat session's CLI subprocess env to that provider's

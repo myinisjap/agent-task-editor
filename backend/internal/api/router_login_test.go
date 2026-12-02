@@ -21,7 +21,8 @@ type fakeRouterLogin struct{}
 func (fakeRouterLogin) Attach(context.Context, string, string, *websocket.Conn) (int, bool, error) {
 	return 0, false, nil
 }
-func (fakeRouterLogin) Stop(string) bool { return false }
+func (fakeRouterLogin) Stop(string) bool            { return false }
+func (fakeRouterLogin) AlreadySignedIn(string) bool { return false }
 
 func newLoginTestRouter(t *testing.T, apiToken string) (http.Handler, *ws.Hub) {
 	t.Helper()

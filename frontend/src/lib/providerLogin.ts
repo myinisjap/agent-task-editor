@@ -36,7 +36,7 @@ export const LOGIN_HELP: Record<string, string> = {
   claude: 'Open the link, sign in, then paste the code here.',
   codex_cli: 'Open the link and enter the code shown.',
   opencode: 'Pick a provider and follow the prompts.',
-  antigravity: 'Unverified flow: follow the prompts in the terminal.',
+  antigravity: 'Follow the sign-in link; the window closes on its own once you\'re signed in.',
 }
 
 // Env vars accepted as an API key, per provider (docs/providers/*.md).
@@ -51,9 +51,16 @@ export const API_KEY_VARS: Record<string, string[]> = {
 // parseExitFrame returns the exit code from the server's final text frame
 // {"type":"exit","exit_code":N}, or null if the frame is something else.
 export function parseExitFrame(data: string): number | null {
+  return parseExitInfo(data)?.code ?? null
+}
+
+// parseExitInfo also reports already_signed_in (server skipped the login CLI).
+export function parseExitInfo(data: string): { code: number; alreadySignedIn: boolean } | null {
   try {
     const v = JSON.parse(data)
-    if (v && v.type === 'exit') return typeof v.exit_code === 'number' ? v.exit_code : -1
+    if (v && v.type === 'exit') {
+      return { code: typeof v.exit_code === 'number' ? v.exit_code : -1, alreadySignedIn: v.already_signed_in === true }
+    }
   } catch { /* not JSON */ }
   return null
 }

@@ -64,6 +64,8 @@ export default function HealthPage() {
   const [loginProvider, setLoginProvider] = useState<string | null>(
     supportsCliLogin(signinParam ?? undefined) ? signinParam : null,
   )
+  // reauth forces a real login (skips the server's "already signed in" short-circuit).
+  const [loginReauth, setLoginReauth] = useState(true)
   const [keyProvider, setKeyProvider] = useState<string | null>(
     signinParam && !supportsCliLogin(signinParam) ? signinParam : null,
   )
@@ -245,7 +247,7 @@ export default function HealthPage() {
     >
 
       {loginProvider && (
-        <ProviderLoginModal provider={loginProvider} onClose={closeLogin} onFinished={load} />
+        <ProviderLoginModal provider={loginProvider} reauth={loginReauth} onClose={closeLogin} onFinished={load} />
       )}
 
       {showHelp && (
@@ -311,7 +313,10 @@ export default function HealthPage() {
                         size="sm"
                         variant={primary ? 'primary' : 'secondary'}
                         data-testid={`signin-${prov}`}
-                        onClick={() => setLoginProvider(prov)}
+                        onClick={() => {
+                          setLoginReauth(!primary || paused.some((p) => p.provider === prov))
+                          setLoginProvider(prov)
+                        }}
                       >
                         {primary ? 'Sign in' : 'Re-authenticate'}
                       </Button>

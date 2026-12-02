@@ -1864,6 +1864,15 @@ exits the server sends a final text frame `{"type":"exit","exit_code":N}` and
 closes with reason `exit:N` (`N` is `-1` if it was killed), so the UI can
 re-check provider health.
 
+Credential watcher: the server polls the provider's primary credential file
+(antigravity: `~/.gemini/antigravity-cli/antigravity-oauth-token`, in the agent
+home) and, once it appears or its mtime changes versus session start, waits ~2s
+to flush, kills the process and reports exit code `0`. Optional query
+parameter `reauth=1`: without it, for antigravity, if a credential file already
+exists the server immediately sends
+`{"type":"exit","exit_code":0,"already_signed_in":true}` and closes `exit:0`
+without launching agy.
+
 Limits and safety: one session per provider (a second connection reattaches to
 it); hard 10-minute timeout; the process is killed ~30s after the last socket
 closes. It runs as the agent user with the provider's env allowlist in the
@@ -1877,7 +1886,7 @@ reason, duration) is logged, no content.
 | `claude` | `claude auth login` |
 | `codex_cli` | `codex -c check_for_update_on_startup=false login --device-auth` (device flow; the default flow waits on a `localhost:1455` callback the browser can't reach) |
 | `opencode` | `opencode auth login` |
-| `antigravity` | `agy` (interactive sign-in; **unverified**) |
+| `antigravity` | `agy` (shows a sign-in link, then drops into its interactive agent and never exits; the credential watcher below ends it) |
 | `qwen_code` | not supported (`422`): current qwen has no `auth` command; configure an API key |
 
 Unknown providers get `400`.

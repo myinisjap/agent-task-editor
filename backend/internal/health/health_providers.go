@@ -29,10 +29,8 @@ func claudeAuthenticated(d Deps) bool {
 	if d.Getenv("ANTHROPIC_API_KEY") != "" {
 		return true
 	}
-	if home, err := d.CredHome(); err == nil {
-		if d.CredExists(home + "/.claude/.credentials.json") {
-			return true
-		}
+	if credFilesExist(d, "claude") {
+		return true
 	}
 	return false
 }
@@ -66,10 +64,8 @@ func codexAuthenticated(d Deps) bool {
 	if d.Getenv("OPENAI_API_KEY") != "" {
 		return true
 	}
-	if home, err := d.CredHome(); err == nil {
-		if d.CredExists(home + "/.codex/auth.json") {
-			return true
-		}
+	if credFilesExist(d, "codex_cli") {
+		return true
 	}
 	return false
 }
@@ -95,9 +91,9 @@ func mcpCheck(in Input, d Deps) Check {
 }
 
 // antigravityCheck verifies the agy CLI is installed and appears
-// authenticated. UNVERIFIED against a live agy: auth is detected heuristically
-// from the API-key/ADC env vars or known credential files under ~/.gemini in the agent home (oauth_creds.json, google_accounts.json, ...). A sign-in
-// held only in the system keyring cannot be detected, so absence of both is a
+// authenticated. Auth is detected from the API-key/ADC env vars or the files in
+// ProviderCredFiles (the token path ~/.gemini/antigravity-cli/antigravity-oauth-token
+// was verified on agy 1.5.21). A sign-in held only in the system keyring cannot be detected, so absence of both is a
 // warning, not an error.
 func antigravityCheck(d Deps) Check {
 	c := Check{ID: "antigravity", Name: "Antigravity CLI (agy)"}
@@ -124,15 +120,7 @@ func antigravityAuthenticated(d Deps) bool {
 			return true
 		}
 	}
-	if home, err := d.CredHome(); err == nil {
-		// UNVERIFIED which file agy writes, so accept any known candidate.
-		for _, f := range []string{"oauth_creds.json", "google_accounts.json", "credentials.json", "mcp-oauth-tokens.json"} {
-			if d.CredExists(home + "/.gemini/" + f) {
-				return true
-			}
-		}
-	}
-	return false
+	return credFilesExist(d, "antigravity")
 }
 
 // qwenCheck verifies the qwen CLI is installed and appears signed in
@@ -146,7 +134,7 @@ func qwenCheck(d Deps) Check {
 		return c
 	}
 	creds := d.Getenv("OPENAI_API_KEY") != "" || d.Getenv("DASHSCOPE_API_KEY") != ""
-	if home, err := d.CredHome(); err == nil && d.CredExists(home+"/.qwen/oauth_creds.json") {
+	if credFilesExist(d, "qwen_code") {
 		creds = true
 	}
 	if creds {
@@ -175,7 +163,7 @@ func opencodeCheck(d Deps) Check {
 	if x := d.Getenv("XDG_DATA_HOME"); x != "" && d.CredExists(x+"/opencode/auth.json") {
 		found = true
 	}
-	if home, err := d.CredHome(); err == nil && d.CredExists(home+"/.local/share/opencode/auth.json") {
+	if credFilesExist(d, "opencode") {
 		found = true
 	}
 	if found {

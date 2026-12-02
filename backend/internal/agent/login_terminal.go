@@ -47,8 +47,9 @@ func LoginCommand(provider string) (name string, args []string, err error) {
 	case "opencode":
 		return "opencode", []string{"auth", "login"}, nil
 	case "antigravity":
-		// UNVERIFIED: `agy` is assumed to start an interactive sign-in on first
-		// launch; no dedicated login subcommand has been confirmed.
+		// `agy` shows a sign-in link on first launch, then drops into the
+		// interactive agent TUI and never exits. The credential watcher ends the
+		// session once antigravity-oauth-token appears or changes.
 		return "agy", nil, nil
 	case "qwen_code":
 		return "", nil, ErrLoginQwenUnsupported
@@ -77,6 +78,14 @@ type LoginManager struct {
 	// OnSuccess, if set, is called (from the reader goroutine) when a login
 	// process exits 0, so callers can re-check the provider immediately.
 	OnSuccess func(provider string)
+	// CredFiles returns absolute credential paths for a provider (index 0 is
+	// watched for sign-in; all are used by AlreadySignedIn). CredStat returns a
+	// change token and existence. Both optional: unset disables the watcher.
+	CredFiles func(provider string) []string
+	CredStat  func(path string) (time.Time, bool)
+	// WatchInterval / WatchFlush default to 1s / 2s; tests shorten them.
+	WatchInterval time.Duration
+	WatchFlush    time.Duration
 }
 
 type loginSession struct {
@@ -199,6 +208,16 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 	// where the runners read them.
 	agentuser.Apply(cmd)
 
+	var watchFile string
+	var baseMod time.Time
+	var baseExists bool
+	if m.CredFiles != nil && m.CredStat != nil {
+		if files := m.CredFiles(provider); len(files) > 0 {
+			watchFile = files[0]
+			baseMod, baseExists = m.CredStat(watchFile)
+		}
+	}
+
 	tty, err := pty.Start(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("start pty: %w", err)
@@ -212,6 +231,9 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 	}
 	s.timer = time.AfterFunc(timeout, func() { s.kill("timeout") })
 	slog.Info("provider login started", "provider", provider, "actor", actor)
+	if watchFile != "" {
+		go m.watchCreds(s, watchFile, baseMod, baseExists)
+	}
 
 	go func() {
 		// Output pump: PTY -> the attached WS only. No scrollback, no logging.
@@ -234,6 +256,12 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 		code := -1
 		if cmd.ProcessState != nil {
 			code = cmd.ProcessState.ExitCode()
+		}
+		s.mu.Lock()
+		signedIn := s.reason == "signed_in"
+		s.mu.Unlock()
+		if signedIn {
+			code = 0
 		}
 		if code == 0 && m.OnSuccess != nil {
 			m.OnSuccess(provider)
@@ -347,5 +375,56 @@ func (m *LoginManager) Attach(ctx context.Context, provider, actor string, conn 
 		default:
 		}
 		return -1, false, nil
+	}
+}
+
+// loginNeverExits lists providers whose login command stays running after
+// sign-in (agy drops into its interactive agent).
+var loginNeverExits = map[string]bool{"antigravity": true}
+
+// AlreadySignedIn reports whether provider's login would just launch an agent
+// (the CLI never exits) and a credential file already exists. A running
+// session is never "already signed in": the caller should reattach.
+func (m *LoginManager) AlreadySignedIn(provider string) bool {
+	if !loginNeverExits[provider] || m.CredFiles == nil || m.CredStat == nil || m.Running(provider) {
+		return false
+	}
+	for _, f := range m.CredFiles(provider) {
+		if _, ok := m.CredStat(f); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// watchCreds polls the primary credential file; once it appears or changes
+// versus the baseline taken before the session started, it waits for the CLI
+// to flush and then ends the session as signed in.
+func (m *LoginManager) watchCreds(s *loginSession, file string, baseMod time.Time, baseExists bool) {
+	interval, flush := m.WatchInterval, m.WatchFlush
+	if interval <= 0 {
+		interval = time.Second
+	}
+	if flush <= 0 {
+		flush = 2 * time.Second
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+		}
+		mod, ok := m.CredStat(file)
+		if !ok || (baseExists && mod.Equal(baseMod)) {
+			continue
+		}
+		select {
+		case <-s.done:
+		case <-time.After(flush):
+			s.kill("signed_in")
+		}
+		return
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
 )
@@ -488,5 +489,44 @@ func TestAntigravitySettingsOnlyNotAuthed(t *testing.T) {
 		if !antigravityAuthenticated(*d) {
 			t.Fatal(f)
 		}
+	}
+}
+
+func TestAntigravityNewTokenPath(t *testing.T) {
+	in := Input{Providers: map[string]bool{"antigravity": true}}
+	files := map[string]bool{"/home/u/.gemini/antigravity-cli/antigravity-oauth-token": true}
+	d := fakeDeps(map[string]bool{"agy": true}, files, nil, "/home/u", false)
+	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusOK {
+		t.Fatalf("status = %q, want ok", got.Status)
+	}
+	if got := ProviderCredFiles("antigravity")[0]; got != ".gemini/antigravity-cli/antigravity-oauth-token" {
+		t.Fatalf("primary = %q", got)
+	}
+}
+
+func TestCredStat(t *testing.T) {
+	dir := t.TempDir()
+	f := dir + "/x"
+	if _, ok := credStat(f, os.Stat, nil, false, ""); ok {
+		t.Fatal("missing file should not exist")
+	}
+	if err := os.WriteFile(f, []byte("ab"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := credStat(f, os.Stat, nil, false, ""); !ok {
+		t.Fatal("file should exist")
+	}
+	denied := func(string) (os.FileInfo, error) { return nil, fs.ErrPermission }
+	want := time.Unix(100, 5)
+	probe := func(string) (time.Time, bool, error) { return want, true, nil }
+	if got, ok := credStat("/home/agent/a", denied, probe, true, "/home/agent"); !ok || !got.Equal(want) {
+		t.Fatalf("probe: %v %v", got, ok)
+	}
+	fail := func(string) (time.Time, bool, error) { return time.Time{}, false, errors.New("x") }
+	if _, ok := credStat("/home/agent/a", denied, fail, true, "/home/agent"); !ok {
+		t.Fatal("probe failure under agent home should fall back to exists")
+	}
+	if _, ok := credStat("/elsewhere/a", denied, fail, true, "/home/agent"); ok {
+		t.Fatal("outside agent home should not exist")
 	}
 }

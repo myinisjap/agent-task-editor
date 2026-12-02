@@ -7399,7 +7399,7 @@ paths:
         can (re)authenticate it from the browser. Fixed argv, never user input:
         `claude auth login`; `codex login --device-auth` (plus `-c
         check_for_update_on_startup=false`); `opencode auth login`; `agy`
-        (antigravity, unverified: interactive sign-in). qwen_code has no CLI
+        (antigravity: interactive agent that never exits on its own; see the credential watcher below). qwen_code has no CLI
         login (422; configure an API key instead). Authenticated by a
         single-use ?ticket= from POST /ws-ticket that must have been minted by
         an admin caller (full API token, or any caller when no token is
@@ -7411,6 +7411,12 @@ paths:
         reason `exit:N` (N is -1 if killed). One session per provider; a second
         connection reattaches to it (replacing the first). Hard 10-minute
         timeout; the process is killed ~30s after the last socket closes.
+        When the provider's primary credential file appears or changes (for
+        antigravity `~/.gemini/antigravity-cli/antigravity-oauth-token`), the
+        session is killed ~2s later and reported as exit code 0. For antigravity,
+        if a credential file already exists and `reauth` is not set, the server
+        sends `{"type":"exit","exit_code":0,"already_signed_in":true}` at once
+        without launching agy.
         Terminal input and output are never logged, persisted or captured.
       parameters:
         - name: ticket
@@ -7421,6 +7427,15 @@ paths:
           description: >
             Single-use WebSocket auth ticket from POST /ws-ticket, minted by an
             admin caller. Required when API auth is enabled.
+        - name: reauth
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1", "true"]
+          description: >
+            Force a real login even if the provider is already signed in
+            (skips the already-signed-in short-circuit).
       responses:
         "101":
           description: Switching Protocols — WebSocket established

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -223,4 +225,112 @@ func TestLogin_UnsupportedProviderErrors(t *testing.T) {
 	if !errors.Is(err, ErrLoginQwenUnsupported) {
 		t.Fatalf("got %v", err)
 	}
+}
+
+func watchFixture(t *testing.T, file string) (*LoginManager, *int32) {
+	m, _ := loginFixture(t, "sleep 30")
+	m.CredFiles = func(string) []string { return []string{file} }
+	m.CredStat = func(p string) (time.Time, bool) {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return fi.ModTime().Add(time.Duration(fi.Size())), true
+	}
+	m.WatchInterval = 20 * time.Millisecond
+	m.WatchFlush = 50 * time.Millisecond
+	m.DetachGrace = time.Minute
+	var ok int32
+	m.OnSuccess = func(string) { atomic.AddInt32(&ok, 1) }
+	return m, &ok
+}
+
+func TestLogin_WatcherEndsOnFileCreated(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	m, ok := watchFixture(t, f)
+	_, res := dial(t, m, "antigravity")
+	waitFor(t, "running", func() bool { return m.Running("antigravity") })
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-res:
+		if r.err != nil || !r.exited || r.code != 0 {
+			t.Fatalf("got %+v", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+	waitFor(t, "onsuccess", func() bool { return atomic.LoadInt32(ok) == 1 })
+}
+
+func TestLogin_WatcherIgnoresUnchangedFile(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := watchFixture(t, f)
+	_, _ = dial(t, m, "antigravity")
+	waitFor(t, "running", func() bool { return m.Running("antigravity") })
+	time.Sleep(300 * time.Millisecond)
+	if !m.Running("antigravity") || atomic.LoadInt32(ok) != 0 {
+		t.Fatal("session should keep running")
+	}
+	m.Stop("antigravity")
+}
+
+func TestLogin_WatcherEndsOnMtimeChange(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := watchFixture(t, f)
+	_, res := dial(t, m, "antigravity")
+	waitFor(t, "running", func() bool { return m.Running("antigravity") })
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(f, future, future); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-res:
+		if r.err != nil || !r.exited || r.code != 0 {
+			t.Fatalf("got %+v", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestLogin_WatcherNaturalExitUnaffected(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	m, _ := watchFixture(t, f)
+	buildLoginCommand = func(string) (string, []string, error) { return "sh", []string{"-c", "exit 3"}, nil }
+	_, res := dial(t, m, "claude")
+	r := <-res
+	if r.code != 3 || !r.exited {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestLogin_AlreadySignedIn(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	m, _ := watchFixture(t, f)
+	if m.AlreadySignedIn("antigravity") {
+		t.Fatal("absent file")
+	}
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !m.AlreadySignedIn("antigravity") {
+		t.Fatal("file exists")
+	}
+	if m.AlreadySignedIn("claude") {
+		t.Fatal("claude exits on its own")
+	}
+	_, _ = dial(t, m, "antigravity")
+	waitFor(t, "running", func() bool { return m.Running("antigravity") })
+	if m.AlreadySignedIn("antigravity") {
+		t.Fatal("running session should reattach")
+	}
+	m.Stop("antigravity")
 }

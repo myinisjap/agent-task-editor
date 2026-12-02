@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,4 +72,62 @@ func agentTestExists(p string) (bool, error) {
 func defaultCredExists(p string) bool {
 	cfg := agentuser.Current()
 	return credExists(p, os.Stat, agentTestExists, cfg.Enabled, cfg.Home)
+}
+
+// credStat returns a change token for path (mtime, plus size in nanoseconds so
+// a same-second rewrite is noticed) and whether it exists. Like credExists it
+// falls back to an agent-user `stat` on EACCES. If that probe cannot run, the
+// file is reported as existing with a zero time.
+func credStat(p string, stat func(string) (os.FileInfo, error), agentStat func(string) (time.Time, bool, error), enabled bool, agentHome string) (time.Time, bool) {
+	fi, err := stat(p)
+	if err == nil {
+		return fi.ModTime().Add(time.Duration(fi.Size())), true
+	}
+	if !errors.Is(err, fs.ErrPermission) || !enabled {
+		return time.Time{}, false
+	}
+	t, ok, terr := agentStat(p)
+	if terr == nil {
+		return t, ok
+	}
+	if agentHome != "" && strings.HasPrefix(p, strings.TrimRight(agentHome, "/")+"/") {
+		return time.Time{}, true
+	}
+	return time.Time{}, false
+}
+
+func agentStatFile(p string) (time.Time, bool, error) {
+	bin, err := exec.LookPath("stat")
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-c", "%Y:%s", p)
+	cmd.Env = agentuser.Env(os.Environ())
+	agentuser.Apply(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == 1 {
+			return time.Time{}, false, nil
+		}
+		return time.Time{}, false, err
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), ":")
+	if len(parts) != 2 {
+		return time.Time{}, false, errors.New("unexpected stat output")
+	}
+	sec, e1 := strconv.ParseInt(parts[0], 10, 64)
+	size, e2 := strconv.ParseInt(parts[1], 10, 64)
+	if e1 != nil || e2 != nil {
+		return time.Time{}, false, errors.New("unparsable stat output")
+	}
+	return time.Unix(sec, size), true, nil
+}
+
+// CredStat reports a change token and existence for a credential file path.
+func CredStat(path string) (time.Time, bool) {
+	cfg := agentuser.Current()
+	return credStat(path, os.Stat, agentStatFile, cfg.Enabled, cfg.Home)
 }
