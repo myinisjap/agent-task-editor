@@ -25,6 +25,9 @@ type ProviderLogin interface {
 	Attach(ctx context.Context, provider, actor string, conn *websocket.Conn) (exitCode int, exited bool, err error)
 	// Stop kills provider's login session, reporting whether one existed.
 	Stop(provider string) bool
+	// AlreadySignedIn reports whether a never-exiting login CLI is already signed in,
+	// so the session can be skipped (unless the caller asked to re-authenticate).
+	AlreadySignedIn(provider string) bool
 }
 
 var _ ProviderLogin = (*agent.LoginManager)(nil)
@@ -101,6 +104,15 @@ func (h *ProviderLoginHandler) Terminal(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+
+	q := r.URL.Query().Get("reauth")
+	if q != "1" && q != "true" && h.login.AlreadySignedIn(provider) {
+		_ = conn.Write(r.Context(), websocket.MessageBinary, []byte("Already signed in.\r\n"))
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"exit","exit_code":0,"already_signed_in":true}`))
+		_ = conn.Close(websocket.StatusNormalClosure, "exit:0")
+		slog.Info("provider login skipped: already signed in", "provider", provider, "actor", actor)
+		return
+	}
 
 	code, exited, err := h.login.Attach(r.Context(), provider, actor, conn)
 	if err != nil {

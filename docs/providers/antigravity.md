@@ -1,7 +1,7 @@
 # Antigravity (`antigravity`)
 
 
-  **Unverified:** which file agy writes is not known. Health treats `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` or `mcp-oauth-tokens.json` under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
+  Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
 > **UNVERIFIED — experimental.** Nobody has run `agy` live against this provider yet. Everything below comes from the
@@ -119,4 +119,4 @@ ship by default**: add a row for your model under *Settings → Pricing*, otherw
 
 ## Sign in from the UI
 
-An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. **Unverified:** no dedicated login subcommand has been confirmed; this assumes `agy` prompts for sign-in on first launch. In the UI: Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.
+An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. `agy` shows a sign-in link on first launch; the window closes on its own once the token file `~/.gemini/antigravity-cli/antigravity-oauth-token` is written. If already signed in, the modal says "Already signed in" unless you chose **Re-authenticate** (which waits for the token to be rewritten). In the UI: Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.

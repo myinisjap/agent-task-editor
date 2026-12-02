@@ -5,7 +5,7 @@ import { Button } from '../ui'
 import { api } from '../../api/client'
 import { wsTicketParam } from '../../api/ws'
 import { providerLabel } from '../shared/ProviderPausedBanner'
-import { LOGIN_HELP, appendCapped, lastCompleteUrl, parseExitFrame } from '../../lib/providerLogin'
+import { LOGIN_HELP, appendCapped, lastCompleteUrl, parseExitInfo } from '../../lib/providerLogin'
 
 type Phase = 'connecting' | 'running' | 'success' | 'failed' | 'error'
 
@@ -16,15 +16,18 @@ export default function ProviderLoginModal({
   provider,
   onClose,
   onFinished,
+  reauth,
 }: {
   provider: string
   onClose: () => void
   onFinished: () => void
+  reauth?: boolean
 }) {
   const [phase, setPhase] = useState<Phase>('connecting')
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [link, setLink] = useState<string | null>(null)
+  const [already, setAlready] = useState(false)
   const bufRef = useRef('')
   const quietTimer = useRef<number | undefined>(undefined)
   const phaseRef = useRef<Phase>('connecting')
@@ -49,11 +52,12 @@ export default function ProviderLoginModal({
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     const ticket = await wsTicketParam()
-    return `${proto}//${window.location.host}${base}/api/v1/providers/${encodeURIComponent(provider)}/login${ticket}`
-  }, [provider])
+    return `${proto}//${window.location.host}${base}/api/v1/providers/${encodeURIComponent(provider)}/login${ticket}${reauth ? `${ticket ? '&' : '?'}reauth=1` : ''}`
+  }, [provider, reauth])
 
-  const finish = (code: number) => {
+  const finish = (code: number, alreadySignedIn = false) => {
     if (code === 0) {
+      setAlready(alreadySignedIn)
       setPhaseBoth('success')
     } else {
       setPhaseBoth('failed')
@@ -63,9 +67,9 @@ export default function ProviderLoginModal({
   }
 
   const onTextFrame = (s: string) => {
-    const code = parseExitFrame(s)
-    if (code === null) return false
-    finish(code)
+    const info = parseExitInfo(s)
+    if (info === null) return false
+    finish(info.code, info.alreadySignedIn)
     return true
   }
 
@@ -117,7 +121,7 @@ export default function ProviderLoginModal({
 
       {phase === 'success' && (
         <div role="status" className="bg-green-900/30 border border-green-700 text-green-300 text-sm px-3 py-2 rounded-lg">
-          Signed in
+          {already ? 'Already signed in' : 'Signed in'}
         </div>
       )}
       {(phase === 'failed' || phase === 'error') && (

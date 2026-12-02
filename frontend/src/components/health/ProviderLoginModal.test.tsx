@@ -63,6 +63,19 @@ describe('ProviderLoginModal', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('adds reauth=1 to the URL when requested', async () => {
+    render(<ProviderLoginModal provider="antigravity" reauth onClose={vi.fn()} onFinished={vi.fn()} />)
+    await vi.waitFor(() => expect(FakeWS.instances.length).toBe(1))
+    expect(FakeWS.instances[0].url).toContain('/login?ticket=t&reauth=1')
+  })
+
+  it('says Already signed in for the short-circuit exit frame', async () => {
+    const { ws } = await setup()
+    act(() => ws.onopen?.())
+    act(() => ws.onmessage?.({ data: '{"type":"exit","exit_code":0,"already_signed_in":true}' }))
+    expect(await screen.findByText('Already signed in')).toBeInTheDocument()
+  })
+
   it('shows the exit code on failure', async () => {
     const { ws } = await setup()
     act(() => ws.onopen?.())

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ProviderCheck } from '../api/client'
 import {
-  providerForCheck, isInstalled, needsSignIn, parseExitFrame, firstUrl, appendCapped, lastCompleteUrl, mergeEnvKey, signInHref, supportsCliLogin,
+  providerForCheck, isInstalled, needsSignIn, parseExitFrame, parseExitInfo, firstUrl, appendCapped, lastCompleteUrl, mergeEnvKey, signInHref, supportsCliLogin,
 } from './providerLogin'
 
 const check = (over: Partial<ProviderCheck>): ProviderCheck =>
@@ -29,6 +29,8 @@ describe('providerLogin helpers', () => {
     expect(parseExitFrame('{"type":"exit","exit_code":-1}')).toBe(-1)
     expect(parseExitFrame('hello')).toBeNull()
     expect(parseExitFrame('{"type":"other"}')).toBeNull()
+    expect(parseExitInfo('{"type":"exit","exit_code":0,"already_signed_in":true}')).toEqual({ code: 0, alreadySignedIn: true })
+    expect(parseExitInfo('{"type":"exit","exit_code":0}')).toEqual({ code: 0, alreadySignedIn: false })
   })
 
   it('finds the first URL ignoring ANSI escapes', () => {
