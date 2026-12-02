@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- Built-in agent templates now use the prompts and limits the project's own pipeline runs today: the Worker re-checks review feedback before redoing it, records human decisions in the notes and stops retrying blocked feedback; the Tester treats recorded human decisions as authoritative, runs the full suite with limited parallelism and no longer asks a human about expected behaviour; the Reviewer reads each changed file's diff separately, lists every file reviewed and runs at high effort; the Planner asks for doc, changelog and generated-file updates in its plan. New **Triage** (`triage`) and **Lesson distiller** (`distill`) templates. Live config snapshots are in `docs/agent-configs/`.
+
 ### Fixed
 
 - Antigravity sign-in is now detected (`~/.gemini/antigravity-cli/antigravity-oauth-token`), and the Health → Sign in window closes on its own once signed in instead of leaving agy running as an interactive agent. Opening Sign in when agy is already signed in reports "Already signed in".
