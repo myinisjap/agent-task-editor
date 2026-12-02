@@ -22,12 +22,15 @@ The disabled `qwen_code` agents on the board are not recorded here.
 
 `frontend/src/lib/agentTemplates.ts` holds the templates offered under
 Pipeline → Agents → Templates and by the Get started "staff the workflow"
-button. Their prompts are taken from these snapshots, with two differences:
+button. Their prompts match these snapshots word for word. Other differences:
 
-- The Reviewer template adds a final step asking for a `store_info` summary
-  under **Changed**, **Risks**, **Verified** and **Not checked**, which the
-  [review brief](../workflows.md#review-brief) shows (see
-  [mcp-tools.md](../mcp-tools.md#store_info)).
+- The Reviewer template covers only `agent-review`; the live reviewer also
+  takes `pr-review`, which only exists if you set up the review-only PR path.
+- The Lesson distiller template is a plain agent on a `distill` label that
+  writes proposed lessons into its task notes, for running from a weekly
+  schedule. It is separate from the built-in lesson distill feature
+  (`POST /repos/{id}/lessons/distill`, see [lessons.md](../lessons.md)),
+  which stores `proposed` lessons directly.
 - PR-fixer has no template: its prompt names this repo's Go/React gates and
   migration directory.
 

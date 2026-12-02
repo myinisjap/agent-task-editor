@@ -18,24 +18,20 @@ function snapshotPrompt(yaml: string): string {
   return body.map((l) => l.replace(/^ {2}/, '')).join('\n')
 }
 
-// The Reviewer template adds a store_info step the review brief shows.
-const REVIEWER_EXTRA =
-  '\n6. Before signalling, call mcp__task-editor__store_info with exactly four headings: **Changed**, **Risks**, **Verified**, **Not checked** (one or two bullets each).'
-
-const CASES: Array<[string, string, string]> = [
-  ['Planner', planner, ''],
-  ['Worker', worker, ''],
-  ['Tester', tester, ''],
-  ['Reviewer', reviewer, REVIEWER_EXTRA],
-  ['Triage', triage, ''],
-  ['Lesson distiller', distiller, ''],
+const CASES: Array<[string, string]> = [
+  ['Planner', planner],
+  ['Worker', worker],
+  ['Tester', tester],
+  ['Reviewer', reviewer],
+  ['Triage', triage],
+  ['Lesson distiller', distiller],
 ]
 
 describe('agent templates match docs/agent-configs snapshots', () => {
-  it.each(CASES)('%s prompt', (name, yaml, extra) => {
+  it.each(CASES)('%s prompt', (name, yaml) => {
     const t = TEMPLATES.find((x) => x.name === name)
     expect(t).toBeDefined()
-    expect(t!.system_prompt).toBe(snapshotPrompt(yaml) + extra)
+    expect(t!.system_prompt).toBe(snapshotPrompt(yaml))
   })
 
   it('covers every template', () => {
