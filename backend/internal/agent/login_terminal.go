@@ -74,6 +74,9 @@ type LoginManager struct {
 	DetachGrace time.Duration
 	// WorkDir returns the (neutral, non-repo) cwd. Defaults to the agent HOME.
 	WorkDir func() string
+	// OnSuccess, if set, is called (from the reader goroutine) when a login
+	// process exits 0, so callers can re-check the provider immediately.
+	OnSuccess func(provider string)
 }
 
 type loginSession struct {
@@ -231,6 +234,9 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 		code := -1
 		if cmd.ProcessState != nil {
 			code = cmd.ProcessState.ExitCode()
+		}
+		if code == 0 && m.OnSuccess != nil {
+			m.OnSuccess(provider)
 		}
 		s.mu.Lock()
 		s.exitCode = code

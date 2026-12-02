@@ -5,7 +5,7 @@ import { Button } from '../ui'
 import { api } from '../../api/client'
 import { wsTicketParam } from '../../api/ws'
 import { providerLabel } from '../shared/ProviderPausedBanner'
-import { LOGIN_HELP, firstUrl, parseExitFrame } from '../../lib/providerLogin'
+import { LOGIN_HELP, appendCapped, lastCompleteUrl, parseExitFrame } from '../../lib/providerLogin'
 
 type Phase = 'connecting' | 'running' | 'success' | 'failed' | 'error'
 
@@ -25,6 +25,8 @@ export default function ProviderLoginModal({
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [link, setLink] = useState<string | null>(null)
+  const bufRef = useRef('')
+  const quietTimer = useRef<number | undefined>(undefined)
   const phaseRef = useRef<Phase>('connecting')
   const stoppedRef = useRef(false)
   const finishedRef = useRef(onFinished)
@@ -41,7 +43,7 @@ export default function ProviderLoginModal({
   }, [provider])
 
   // Route changes unmount the modal without going through Close.
-  useEffect(() => () => stopIfRunning(), [stopIfRunning])
+  useEffect(() => () => { stopIfRunning(); window.clearTimeout(quietTimer.current) }, [stopIfRunning])
 
   const url = useCallback(async () => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -81,7 +83,11 @@ export default function ProviderLoginModal({
   }
 
   const onOutput = (chunk: string) => {
-    setLink((cur) => cur ?? firstUrl(chunk))
+    bufRef.current = appendCapped(bufRef.current, chunk)
+    const apply = (u: string | null) => { if (u) setLink((prev) => (prev === u ? prev : u)) }
+    apply(lastCompleteUrl(bufRef.current))
+    window.clearTimeout(quietTimer.current)
+    quietTimer.current = window.setTimeout(() => apply(lastCompleteUrl(bufRef.current, true)), 500)
   }
 
   const close = () => {
@@ -118,7 +124,7 @@ export default function ProviderLoginModal({
         <div role="alert" className="bg-red-900/40 border border-red-700 text-red-200 text-sm px-3 py-2 rounded-lg flex items-center justify-between gap-3">
           <span>{message}</span>
           {phase === 'error' && (
-            <Button size="sm" onClick={() => { stoppedRef.current = false; setPhaseBoth('connecting'); setMessage(''); setAttempt((n) => n + 1) }}>
+            <Button size="sm" onClick={() => { stoppedRef.current = false; setPhaseBoth('connecting'); setMessage(''); bufRef.current = ''; setLink(null); window.clearTimeout(quietTimer.current); setAttempt((n) => n + 1) }}>
               Reconnect
             </Button>
           )}

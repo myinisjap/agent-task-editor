@@ -186,11 +186,12 @@ func mustLook(t *testing.T, n string) string {
 // children use exec + agentuser.Apply and are allowlisted by file.
 func TestNoRawExecInServerCode(t *testing.T) {
 	allow := map[string]bool{
-		"internal/agentuser/agentuser.go":   true, // the helpers + the isolation probe (runs through apply)
-		"internal/agent/providers/cli.go":   true, // agent CLI; agentuser.Apply
-		"internal/agent/providers/tools.go": true, // deprecated providers' run_bash/search; agentuser.Apply
-		"internal/agent/terminal.go":        true, // chat terminal CLI; agentuser.Apply
-		"internal/agent/login_terminal.go":  true, // provider login CLI; agentuser.Apply
+		"internal/agentuser/agentuser.go":      true, // the helpers + the isolation probe (runs through apply)
+		"internal/agent/providers/cli.go":      true, // agent CLI; agentuser.Apply
+		"internal/agent/providers/tools.go":    true, // deprecated providers' run_bash/search; agentuser.Apply
+		"internal/agent/terminal.go":           true, // chat terminal CLI; agentuser.Apply
+		"internal/agent/login_terminal.go":     true, // provider login CLI; agentuser.Apply
+		"internal/health/health_credexists.go": true, // `test -e` as the agent user; agentuser.Apply
 	}
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()

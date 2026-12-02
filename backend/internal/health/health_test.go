@@ -2,8 +2,12 @@ package health
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
 )
 
 // fakeDeps builds a Deps whose behaviour is fully driven by the maps/values
@@ -19,6 +23,8 @@ func fakeDeps(onPath map[string]bool, files map[string]bool, env map[string]stri
 		FileExists: func(p string) bool { return files[p] },
 		Getenv:     func(k string) string { return env[k] },
 		HomeDir:    func() (string, error) { return home, nil },
+		CredHome:   func() (string, error) { return home, nil },
+		CredExists: func(p string) bool { return files[p] },
 		GHAuthStatus: func() (bool, string) {
 			if ghAuthed {
 				return true, "gh auth"
@@ -410,5 +416,77 @@ func TestAntigravityCheck(t *testing.T) {
 	d = fakeDeps(map[string]bool{"agy": true}, files, nil, "/home/u", false)
 	if got := find(t, Checks(in, d), "antigravity"); got.Status != StatusOK {
 		t.Fatalf("creds file: status = %q, want ok", got.Status)
+	}
+}
+
+func TestCredHomeFor(t *testing.T) {
+	uh := func() (string, error) { return "/home/node", nil }
+	if h, _ := credHomeFor(agentuser.Config{Enabled: true, Home: "/home/agent"}, uh); h != "/home/agent" {
+		t.Fatalf("got %s", h)
+	}
+	if h, _ := credHomeFor(agentuser.Config{Home: "/home/agent"}, uh); h != "/home/node" {
+		t.Fatalf("got %s", h)
+	}
+}
+
+func TestCredExists(t *testing.T) {
+	ok := func(string) (os.FileInfo, error) { return nil, nil }
+	perm := func(string) (os.FileInfo, error) { return nil, fs.ErrPermission }
+	nf := func(string) (os.FileInfo, error) { return nil, fs.ErrNotExist }
+	yes := func(string) (bool, error) { return true, nil }
+	no := func(string) (bool, error) { return false, nil }
+	bad := func(string) (bool, error) { return false, errors.New("x") }
+	p := "/home/agent/.codex/auth.json"
+	cases := []struct {
+		name    string
+		stat    func(string) (os.FileInfo, error)
+		agent   func(string) (bool, error)
+		enabled bool
+		path    string
+		want    bool
+	}{
+		{"stat ok", ok, no, true, p, true},
+		{"eacces agent yes", perm, yes, true, p, true},
+		{"eacces agent no", perm, no, true, p, false},
+		{"eacces isolation off", perm, yes, false, p, false},
+		{"not exist", nf, yes, true, p, false},
+		{"eacces probe fails under agent home", perm, bad, true, p, true},
+		{"eacces probe fails elsewhere", perm, bad, true, "/etc/x", false},
+	}
+	for _, c := range cases {
+		if got := credExists(c.path, c.stat, c.agent, c.enabled, "/home/agent"); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCredsUnderAgentHomeOnly(t *testing.T) {
+	files := map[string]bool{
+		"/home/agent/.codex/auth.json":                true,
+		"/home/agent/.qwen/oauth_creds.json":          true,
+		"/home/agent/.local/share/opencode/auth.json": true,
+		"/home/agent/.gemini/google_accounts.json":    true,
+	}
+	d := fakeDeps(nil, files, nil, "/home/node", false)
+	d.CredHome = func() (string, error) { return "/home/agent", nil }
+	if !codexAuthenticated(*d) || !antigravityAuthenticated(*d) {
+		t.Fatal("expected creds in agent home")
+	}
+	d.CredHome = func() (string, error) { return "/home/node", nil }
+	if codexAuthenticated(*d) || antigravityAuthenticated(*d) {
+		t.Fatal("server home must not match")
+	}
+}
+
+func TestAntigravitySettingsOnlyNotAuthed(t *testing.T) {
+	d := fakeDeps(nil, map[string]bool{"/home/u/.gemini/settings.json": true}, nil, "/home/u", false)
+	if antigravityAuthenticated(*d) {
+		t.Fatal("settings.json alone must not count")
+	}
+	for _, f := range []string{"oauth_creds.json", "google_accounts.json"} {
+		d := fakeDeps(nil, map[string]bool{"/home/u/.gemini/" + f: true}, nil, "/home/u", false)
+		if !antigravityAuthenticated(*d) {
+			t.Fatal(f)
+		}
 	}
 }

@@ -19,7 +19,7 @@ func claudeCheck(d Deps) Check {
 	}
 	c.Status = StatusWarn
 	c.Detail = "claude CLI installed but no credentials detected"
-	c.Hint = "Run `claude` once to log in, or mount ~/.claude/.credentials.json / set ANTHROPIC_API_KEY. Runs may fail with \"Not logged in\"."
+	c.Hint = "Use the Sign in button on this row, or run `claude` once as the agent user, or mount ~/.claude/.credentials.json / set ANTHROPIC_API_KEY. Runs may fail with \"Not logged in\"."
 	return c
 }
 
@@ -29,8 +29,8 @@ func claudeAuthenticated(d Deps) bool {
 	if d.Getenv("ANTHROPIC_API_KEY") != "" {
 		return true
 	}
-	if home, err := d.HomeDir(); err == nil {
-		if d.FileExists(home + "/.claude/.credentials.json") {
+	if home, err := d.CredHome(); err == nil {
+		if d.CredExists(home + "/.claude/.credentials.json") {
 			return true
 		}
 	}
@@ -55,7 +55,7 @@ func codexCheck(d Deps) Check {
 	}
 	c.Status = StatusWarn
 	c.Detail = "codex CLI installed but no credentials detected"
-	c.Hint = "Run `codex login` to sign in with ChatGPT, or set OPENAI_API_KEY. Runs may fail with a 401 auth error."
+	c.Hint = "Use the Sign in button on this row (or run `codex login` as the agent user), or set OPENAI_API_KEY. Runs may fail with a 401 auth error."
 	return c
 }
 
@@ -66,8 +66,8 @@ func codexAuthenticated(d Deps) bool {
 	if d.Getenv("OPENAI_API_KEY") != "" {
 		return true
 	}
-	if home, err := d.HomeDir(); err == nil {
-		if d.FileExists(home + "/.codex/auth.json") {
+	if home, err := d.CredHome(); err == nil {
+		if d.CredExists(home + "/.codex/auth.json") {
 			return true
 		}
 	}
@@ -96,7 +96,7 @@ func mcpCheck(in Input, d Deps) Check {
 
 // antigravityCheck verifies the agy CLI is installed and appears
 // authenticated. UNVERIFIED against a live agy: auth is detected heuristically
-// from the API-key/ADC env vars or a non-empty ~/.gemini directory. A sign-in
+// from the API-key/ADC env vars or known credential files under ~/.gemini in the agent home (oauth_creds.json, google_accounts.json, ...). A sign-in
 // held only in the system keyring cannot be detected, so absence of both is a
 // warning, not an error.
 func antigravityCheck(d Deps) Check {
@@ -114,7 +114,7 @@ func antigravityCheck(d Deps) Check {
 	}
 	c.Status = StatusWarn
 	c.Detail = "agy CLI installed but no credentials detected"
-	c.Hint = "Sign in with `docker compose exec -u agent backend agy` (prints a URL), or set GEMINI_API_KEY / AGY_ADC_AUTH / GOOGLE_APPLICATION_CREDENTIALS."
+	c.Hint = "Use the Sign in button on this row, or run `docker compose exec -u agent backend agy`, or set GEMINI_API_KEY / AGY_ADC_AUTH / GOOGLE_APPLICATION_CREDENTIALS."
 	return c
 }
 
@@ -124,9 +124,12 @@ func antigravityAuthenticated(d Deps) bool {
 			return true
 		}
 	}
-	if home, err := d.HomeDir(); err == nil {
-		if d.FileExists(home + "/.gemini/oauth_creds.json") {
-			return true
+	if home, err := d.CredHome(); err == nil {
+		// UNVERIFIED which file agy writes, so accept any known candidate.
+		for _, f := range []string{"oauth_creds.json", "google_accounts.json", "credentials.json", "mcp-oauth-tokens.json"} {
+			if d.CredExists(home + "/.gemini/" + f) {
+				return true
+			}
 		}
 	}
 	return false
@@ -143,7 +146,7 @@ func qwenCheck(d Deps) Check {
 		return c
 	}
 	creds := d.Getenv("OPENAI_API_KEY") != "" || d.Getenv("DASHSCOPE_API_KEY") != ""
-	if home, err := d.HomeDir(); err == nil && d.FileExists(home+"/.qwen/oauth_creds.json") {
+	if home, err := d.CredHome(); err == nil && d.CredExists(home+"/.qwen/oauth_creds.json") {
 		creds = true
 	}
 	if creds {
@@ -169,10 +172,10 @@ func opencodeCheck(d Deps) Check {
 		return c
 	}
 	found := false
-	if x := d.Getenv("XDG_DATA_HOME"); x != "" && d.FileExists(x+"/opencode/auth.json") {
+	if x := d.Getenv("XDG_DATA_HOME"); x != "" && d.CredExists(x+"/opencode/auth.json") {
 		found = true
 	}
-	if home, err := d.HomeDir(); err == nil && d.FileExists(home+"/.local/share/opencode/auth.json") {
+	if home, err := d.CredHome(); err == nil && d.CredExists(home+"/.local/share/opencode/auth.json") {
 		found = true
 	}
 	if found {
@@ -182,6 +185,6 @@ func opencodeCheck(d Deps) Check {
 	}
 	c.Status = StatusWarn
 	c.Detail = "opencode CLI installed but no credentials detected"
-	c.Hint = "Run `opencode auth login`, or set the API key env var for the model provider opencode is configured to use."
+	c.Hint = "Use the Sign in button on this row (or run `opencode auth login` as the agent user), or set the API key env var for the model provider opencode is configured to use."
 	return c
 }

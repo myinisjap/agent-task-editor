@@ -1,5 +1,7 @@
 # Antigravity (`antigravity`)
 
+
+  **Unverified:** which file agy writes is not known. Health treats `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` or `mcp-oauth-tokens.json` under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
 > **UNVERIFIED — experimental.** Nobody has run `agy` live against this provider yet. Everything below comes from the
@@ -27,7 +29,7 @@ surprises.
 ## Authentication
 
 - **Primary:** the agent user's Google sign-in (Pro/Ultra plan), stored by agy under `~/.gemini/` and/or the system
-  keyring. Log in inside the container:
+  keyring. Use the Health page **Sign in** button, or log in inside the container:
 
   ```bash
   docker compose exec -u agent backend agy
