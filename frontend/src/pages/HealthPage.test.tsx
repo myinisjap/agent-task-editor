@@ -112,10 +112,10 @@ describe('HealthPage log retention settings', () => {
   it('loads and displays the current retention days and cleanup frequency (in minutes)', async () => {
     render(<HealthPage />)
 
-    const daysInput = await screen.findByLabelText(/Delete logs older than/i)
+    const daysInput = await screen.findByLabelText(/Keep logs in the database for/i)
     await waitFor(() => expect(daysInput).toHaveValue(0))
 
-    const intervalInput = screen.getByLabelText(/Cleanup frequency/i)
+    const intervalInput = screen.getByLabelText(/Check for old logs every/i)
     expect(intervalInput).toHaveValue(60) // 3600s = 60min
   })
 
@@ -123,12 +123,12 @@ describe('HealthPage log retention settings', () => {
     const user = userEvent.setup()
     render(<HealthPage />)
 
-    const intervalInput = await screen.findByLabelText(/Cleanup frequency/i)
+    const intervalInput = await screen.findByLabelText(/Check for old logs every/i)
     await waitFor(() => expect(intervalInput).toHaveValue(60))
 
     await user.clear(intervalInput)
     await user.type(intervalInput, '0')
-    await user.click(screen.getByRole('button', { name: /Save log cleanup settings/i }))
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
 
     expect(await screen.findByText(/at least 1 minute/i)).toBeInTheDocument()
     expect(api.logRetention.updateSettings).not.toHaveBeenCalled()
@@ -138,12 +138,12 @@ describe('HealthPage log retention settings', () => {
     const user = userEvent.setup()
     render(<HealthPage />)
 
-    const daysInput = await screen.findByLabelText(/Delete logs older than/i)
+    const daysInput = await screen.findByLabelText(/Keep logs in the database for/i)
     await waitFor(() => expect(daysInput).toHaveValue(0))
 
     await user.clear(daysInput)
     await user.type(daysInput, '-5')
-    await user.click(screen.getByRole('button', { name: /Save log cleanup settings/i }))
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
 
     expect(await screen.findByText(/0 \(disabled\) or greater/i)).toBeInTheDocument()
     expect(api.logRetention.updateSettings).not.toHaveBeenCalled()
@@ -153,22 +153,22 @@ describe('HealthPage log retention settings', () => {
     const user = userEvent.setup()
     render(<HealthPage />)
 
-    const daysInput = await screen.findByLabelText(/Delete logs older than/i)
+    const daysInput = await screen.findByLabelText(/Keep logs in the database for/i)
     await waitFor(() => expect(daysInput).toHaveValue(0))
 
     await user.clear(daysInput)
     await user.type(daysInput, '30')
-    const intervalInput = screen.getByLabelText(/Cleanup frequency/i)
+    const intervalInput = screen.getByLabelText(/Check for old logs every/i)
     await user.clear(intervalInput)
     await user.type(intervalInput, '120')
-    await user.click(screen.getByRole('button', { name: /Save log cleanup settings/i }))
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
 
     await waitFor(() =>
       expect(api.logRetention.updateSettings).toHaveBeenCalledWith({
         days: 30, interval_seconds: 7200, archive_enabled: false, archive_retention_days: 0,
       })
     )
-    expect(await screen.findByText(/Log cleanup settings saved/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Log retention settings saved/i)).toBeInTheDocument()
   })
 })
 
@@ -180,21 +180,21 @@ describe('HealthPage log archive settings', () => {
       archive_dir_configured: true, updated_at: '2026-01-01T00:00:00Z',
     })
     render(<HealthPage />)
-    const keep = await screen.findByLabelText(/Keep archived logs for N days after archiving \(0 = forever\)/i)
+    const keep = await screen.findByLabelText(/Keep archive files for/i)
     await waitFor(() => expect(keep).toHaveValue(90))
-    expect(screen.getByLabelText(/Archive logs to gzipped files/i)).toBeChecked()
+    expect(screen.getByLabelText(/Archive logs instead of deleting them/i)).toBeChecked()
 
     await user.clear(keep)
     await user.type(keep, '10')
-    await user.click(screen.getByRole('button', { name: /Save log cleanup settings/i }))
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
     await waitFor(() =>
       expect(api.logRetention.updateSettings).toHaveBeenCalledWith({
         days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 10,
       })
     )
 
-    await user.click(screen.getByLabelText(/Archive logs to gzipped files/i))
-    expect(screen.queryByLabelText(/Keep archived logs for N days/i)).toBeNull()
+    await user.click(screen.getByLabelText(/Archive logs instead of deleting them/i))
+    expect(screen.queryByLabelText(/Keep archive files for/i)).toBeNull()
   })
 
   it('rejects a negative archive retention and warns when the dir is not configured', async () => {
@@ -205,10 +205,10 @@ describe('HealthPage log archive settings', () => {
     })
     render(<HealthPage />)
     expect(await screen.findByText(/LOG_ARCHIVE_DIR is not set/i)).toBeInTheDocument()
-    const keep = await screen.findByLabelText(/Keep archived logs for N days/i)
+    const keep = await screen.findByLabelText(/Keep archive files for/i)
     await user.clear(keep)
     await user.type(keep, '-1')
-    await user.click(screen.getByRole('button', { name: /Save log cleanup settings/i }))
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
     expect(await screen.findByText(/Archived log retention must be 0/i)).toBeInTheDocument()
     expect(api.logRetention.updateSettings).not.toHaveBeenCalled()
   })
@@ -236,6 +236,23 @@ describe('HealthPage snooze', () => {
     expect(JSON.parse(localStorage.getItem('ate:health-snoozed') ?? '[]')).toEqual(['auto_backup'])
     expect(screen.getByText('Snoozed')).toBeInTheDocument()
     useHealthStore.setState({ snoozed: [] })
+  })
+
+  it('keeps days=0 visible with archiving on, and toggles helper text', async () => {
+    const user = userEvent.setup()
+    ;(api.logRetention.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      days: 0, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 90,
+      archive_dir_configured: true, updated_at: '2026-01-01T00:00:00Z',
+    })
+    render(<HealthPage />)
+    const days = await screen.findByLabelText(/Keep logs in the database for/i)
+    await waitFor(() => expect(days).toHaveValue(0))
+    expect(screen.getByText(/logs are moved to an archive file/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
+    await waitFor(() => expect(api.logRetention.updateSettings).toHaveBeenCalled())
+    await waitFor(() => expect(days).toHaveValue(0))
+    await user.click(screen.getByLabelText(/Archive logs instead of deleting them/i))
+    expect(screen.getByText(/After this, logs are deleted/i)).toBeInTheDocument()
   })
 })
 
