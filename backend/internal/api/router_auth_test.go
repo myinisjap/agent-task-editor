@@ -78,6 +78,7 @@ var bearerGatedRoutes = []authSmokeRoute{
 	{"pricing settings", http.MethodGet, "/api/v1/settings/pricing", ""},
 	{"cost-warning settings", http.MethodGet, "/api/v1/settings/cost-warning", ""},
 	{"ws-ticket", http.MethodPost, "/api/v1/ws-ticket", `{}`},
+	{"provider login stop", http.MethodDelete, "/api/v1/providers/claude/login", ""},
 	{"dashboard", http.MethodGet, "/api/v1/dashboard", ""},
 	{"dashboard", http.MethodGet, "/api/v1/needs-me", ""},
 }

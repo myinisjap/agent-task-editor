@@ -14,6 +14,7 @@ The agent package owns the agent runtime core: the provider abstraction, the bou
 | `changeset.go` | CHANGE SET prompt section for foreign children and multi-repo parents (`changeSetSection`, `RenderChangeSet`) and the planner's `crossRepoSubtasksSection` (ADR 0041) |
 | (changeset.go, multi-repo) | `crossRepoSubtasksSection` also renders the `MULTI-REPO CHANGE` block for tasks with `task_related_repos`; `CrossRepoSubtasksAllowed` makes providers expose `create_subtask`'s `repo_id` for them (`agent.Task.RelatedRepoIDs`) |
 | `terminal.go` | `TerminalManager`/`NewTerminalManager` — interactive chat session CLI process management |
+| `login_terminal.go` | `LoginManager`/`LoginCommand` — admin-only provider CLI login PTY (one session per provider, timeout/detach kill, no scrollback or logging) |
 | `reviewfanout.go` | Review fan-out: `executeReview` (called by `run()`) splits a large-diff review into 4 focused passes inside one run; `shouldFanOutReview` (threshold), `runReviewPasses`, deterministic `aggregateReviewFindings` / `renderReviewSummary` |
 | `errors.go` | `ErrTransient`; typed non-transient escalation signals `ErrMaxTurns` and `ErrCostBudgetExceeded` (detected via `errors.As` in `pool.go#handleProviderError`, routed to `waiting_human`, never retried) |
 | `errclass.go` | `Classification` + `ClassifyLine` — the single table of patterns that classify provider output (ADR 0010). `providers.is429Line`/`isTransientLine` are thin wrappers |

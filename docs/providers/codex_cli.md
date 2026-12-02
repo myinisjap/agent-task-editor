@@ -125,3 +125,7 @@ Reading the session file is best-effort: if it can't be found or read, pricing f
 2. Authenticate: run `codex login` to sign in with ChatGPT, or set `OPENAI_API_KEY`
 3. Set `MCP_SERVER_PATH` to the path of the built `mcp-server` binary
 4. Create a [Provider Config](../agents.md#provider-configs) with `"provider": "codex_cli"`, then an agent config referencing it via `provider_config_id`
+
+## Sign in from the UI
+
+An admin can run `codex login --device-auth` in a browser terminal via `GET /api/v1/providers/codex_cli/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); the Health page button is coming in a follow-up. The device-auth flow is used because the default flow waits on a `localhost:1455` callback that a browser outside the container can't reach.

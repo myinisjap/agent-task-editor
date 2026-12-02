@@ -8053,7 +8053,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a short-lived WebSocket auth ticket
-         * @description Returns a random, single-use ticket valid for ~30 seconds, used to authenticate the GET /ws upgrade (?ticket=<ticket>) without putting the long-lived API token in the URL. Requires the same Bearer auth as the rest of /api/v1 — minting a ticket already requires holding the token. The ticket is consumed on first use; a replayed or expired ticket is rejected with 401. See docs/websocket.md for the full connection flow. The former ?token= fallback was removed (401).
+         * @description Returns a random, single-use ticket valid for ~30 seconds, used to authenticate the GET /ws upgrade (?ticket=<ticket>) without putting the long-lived API token in the URL. Requires the same Bearer auth as the rest of /api/v1 — minting a ticket already requires holding the token. The ticket is consumed on first use; a replayed or expired ticket is rejected with 401. See docs/websocket.md for the full connection flow. The former ?token= fallback was removed (401). Tickets minted by scoped sidecar tokens or the remote MCP are marked non-admin and cannot open GET /providers/{provider}/login.
          */
         post: {
             parameters: {
@@ -8081,6 +8081,133 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{provider}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "claude" | "codex_cli" | "opencode" | "antigravity" | "qwen_code";
+            };
+            cookie?: never;
+        };
+        /**
+         * Run a provider CLI's login in a terminal (WebSocket upgrade, admin only)
+         * @description Upgrades to a WebSocket carrying the provider CLI's login command running in a PTY (cwd = the agent user's HOME, not a repo), so an admin can (re)authenticate it from the browser. Fixed argv, never user input: `claude auth login`; `codex login --device-auth` (plus `-c check_for_update_on_startup=false`); `opencode auth login`; `agy` (antigravity, unverified: interactive sign-in). qwen_code has no CLI login (422; configure an API key instead). Authenticated by a single-use ?ticket= from POST /ws-ticket that must have been minted by an admin caller (full API token, or any caller when no token is configured); tickets minted by scoped sidecar tokens or the remote MCP are rejected with 401. Protocol: output as binary frames; client sends keystrokes as binary/text frames and window-size changes as a text frame (NUL byte)resize:<cols>,<rows>. When the process exits the server sends a final text frame `{"type":"exit","exit_code":N}` and closes with reason `exit:N` (N is -1 if killed). One session per provider; a second connection reattaches to it (replacing the first). Hard 10-minute timeout; the process is killed ~30s after the last socket closes. Terminal input and output are never logged, persisted or captured.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Single-use WebSocket auth ticket from POST /ws-ticket, minted by an admin caller. Required when API auth is enabled. */
+                    ticket?: string;
+                };
+                header?: never;
+                path: {
+                    provider: "claude" | "codex_cli" | "opencode" | "antigravity" | "qwen_code";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Switching Protocols — WebSocket established */
+                101: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unknown provider */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Missing, invalid, expired or non-admin ticket */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request came through the remote MCP endpoint */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Provider has no CLI login (qwen_code); use an API key */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Provider login not available */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Kill a running provider login session (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    provider: "claude" | "codex_cli" | "opencode" | "antigravity" | "qwen_code";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Session killed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unknown provider */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Caller is not an admin (scoped token or remote MCP) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No login session running for the provider */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Provider has no CLI login (qwen_code) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

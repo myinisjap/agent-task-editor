@@ -1840,6 +1840,49 @@ ticket is rejected with `401`. See [websocket.md](websocket.md) for the full
 connection flow. The former `?token=<API_TOKEN>` query-string fallback has
 been removed; `/ws?token=...` now returns `401`.
 
+Tickets record whether the minting caller was an admin (full API token or open mode); scoped sidecar tokens and the remote MCP mint non-admin tickets, which `/ws` and the chat terminal accept but the provider login terminal rejects.
+
+### Provider CLI login terminal (admin only)
+
+Lets an admin (re)authenticate a provider CLI from the browser instead of
+`docker compose exec -u agent backend <cli> login`. Backend only for now; the
+Health page "Sign in" button comes in a follow-up.
+
+- `GET /api/v1/providers/{provider}/login?ticket=<ticket>` — WebSocket. Mounted
+  outside Bearer auth like the chat terminal; authenticated by a single-use
+  ticket from `POST /ws-ticket` that must have been **minted by an admin
+  caller** (a full `API_TOKEN`/`API_TOKENS` token). Tickets minted by scoped
+  sidecar tokens or the remote MCP are non-admin and get `401`; requests through
+  the remote MCP endpoint get `403`. With no API token configured it is open
+  (consistent with [ADR 0005](adr/0005-repo-base-dir-and-auth-are-warn-only.md); a startup and first-use
+  warning is logged).
+- `DELETE /api/v1/providers/{provider}/login` — Bearer-gated, admin only: kills
+  a running login session (`204`, or `404` if none is running).
+
+Protocol is the chat terminal's: output arrives as binary frames; the client
+sends keystrokes and the `\0resize:<cols>,<rows>` text frame. When the process
+exits the server sends a final text frame `{"type":"exit","exit_code":N}` and
+closes with reason `exit:N` (`N` is `-1` if it was killed), so the UI can
+re-check provider health.
+
+Limits and safety: one session per provider (a second connection reattaches to
+it); hard 10-minute timeout; the process is killed ~30s after the last socket
+closes. It runs as the agent user with the provider's env allowlist in the
+agent HOME (not a repo), so credentials land where the runners read them.
+Terminal input/output is never logged, persisted, added to chat scrollback or
+raw-log captured. An audit line (provider, actor from named tokens, exit code,
+reason, duration) is logged, no content.
+
+| Provider | Command run |
+|---|---|
+| `claude` | `claude auth login` |
+| `codex_cli` | `codex -c check_for_update_on_startup=false login --device-auth` (device flow; the default flow waits on a `localhost:1455` callback the browser can't reach) |
+| `opencode` | `opencode auth login` |
+| `antigravity` | `agy` (interactive sign-in; **unverified**) |
+| `qwen_code` | not supported (`422`): current qwen has no `auth` command; configure an API key |
+
+Unknown providers get `400`.
+
 ---
 
 ## Intake webhooks

@@ -113,3 +113,7 @@ ship by default**: add a row for your model under *Settings → Pricing*, otherw
 - **Skills:** copied into `.agents/skills/<name>/` (unverified directory).
 - **Review fan-out:** passes run sequentially (agy's on-disk conversation store under concurrency is unverified).
 - **Usage pool:** all configs without their own API key/ADC share one `antigravity:login` pool.
+
+## Sign in from the UI
+
+An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. **Unverified:** no dedicated login subcommand has been confirmed; this assumes `agy` prompts for sign-in on first launch.
