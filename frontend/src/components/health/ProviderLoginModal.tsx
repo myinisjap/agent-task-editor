@@ -76,7 +76,7 @@ export default function ProviderLoginModal({
     setMessage(
       opened
         ? 'Connection lost. Reconnect to reattach; the login keeps running for about 30 seconds.'
-        : "Couldn't start the login terminal. It needs an admin API token (scoped tokens are refused); also check the server logs.",
+        : "Couldn't connect to the login terminal (check the admin API token, proxy WebSocket support, and the server logs).",
     )
   }
 
