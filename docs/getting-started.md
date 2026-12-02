@@ -335,6 +335,7 @@ How it works:
 - The server's own children (`git`, `gh`, `mise`, `uv`, ...) are wrapped the same way via `agentuser.ServerCommand`, so a hook or config an agent plants in a repo (`core.fsmonitor`, `core.hooksPath`, ...) never runs with those capabilities; only the server process itself holds them (a source-scanning test rejects raw `exec.Command` elsewhere).
 - `/data` is `0700 node`; the server's `~/.config/gh` is not readable by `agent`;
   the agent has its own `HOME=/home/agent` (own `.gitconfig`).
+  `/home/agent` is the `agent-home` named volume: in-container CLI logins (`codex login`, `opencode auth login`, `agy`) persist across recreates, with `~/.claude*` bind-mounted on top. Reset with `docker volume rm <project>_agent-home`.
 - Shared by group (`PGID`, with `umask 002`): bind-mounted repos and
   `.ate-worktrees/`, the `mise`/`uv`/Go caches, the qwen home, per-run temp dirs
   (MCP config/result). At startup the entrypoint adds the group

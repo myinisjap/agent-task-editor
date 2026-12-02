@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- **Agent CLI logins persist across container recreates:** `/home/agent` is now the `agent-home` named volume in both compose files, so `codex login`, `opencode auth login` and `agy` sign-ins done via `docker compose exec -u agent backend ...` survive `docker compose up --build` / `./run.sh`. The entrypoint no longer recurses its agent-home chown into the bind-mounted `~/.claude`. Reset with `docker volume rm <project>_agent-home`.
+
 ### Added
 
 - **Archive agent logs before retention deletes them:** new `archive_enabled` log-retention setting (Health → Agent log retention, `GET/PUT /api/v1/log-retention/settings`) writes each run's logs to `$LOG_ARCHIVE_DIR/<YYYY-MM>/<run_id>.jsonl.gz` (atomic write, merged on re-archive) before the rows are deleted; if the dir is unset/unwritable nothing is deleted. A separate `archive_retention_days` setting (0 = forever, counted from when the logs were archived) expires old archive files. Archived runs show a "Logs archived" note with a Download button (`GET /api/v1/tasks/{id}/runs/{run_id}/logs/archive`). New env var `LOG_ARCHIVE_DIR` (compose default `/data/log-archive`). See [docs/backup.md](docs/backup.md#agent-log-retention).
