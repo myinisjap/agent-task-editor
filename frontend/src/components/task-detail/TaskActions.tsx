@@ -1,7 +1,10 @@
+import { useEffect } from 'react'
 import { MessageSquare } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { AgentRun } from '../../api/client'
 import { escalationInfo } from '../../lib/escalation'
+import { signInHref } from '../../lib/providerLogin'
+import { useProviderConfigsStore } from '../../stores/providerConfigs'
 import { Button, Field, buttonClasses, controlClasses, Icon } from '../ui'
 
 const MOBILE_TAP = 'max-md:min-h-[44px]'
@@ -62,6 +65,15 @@ export default function TaskActions({
   onJumpToDiffTab: () => void
 }) {
   const esc = escalationInfo(activeRun?.escalation_reason)
+  // For "CLI not logged in" escalations, deep-link to that provider's sign-in
+  // terminal on the Health page (the run only carries a provider config id).
+  const isAuth = activeRun?.escalation_reason === 'auth_required'
+  const configs = useProviderConfigsStore((s) => s.configs)
+  useEffect(() => {
+    if (isAuth && useProviderConfigsStore.getState().configs.length === 0) void useProviderConfigsStore.getState().fetch()
+  }, [isAuth])
+  const authKind = isAuth ? configs.find((c) => c.id === activeRun?.provider_config_id)?.provider : undefined
+  const fix = esc.fix && authKind ? { to: signInHref(authKind), text: 'Sign in' } : esc.fix
   // The stored explanation: the agent's own question lands in feedback, every
   // other escalation reason in notes.
   const message = needsHuman ? (activeRun?.feedback || activeRun?.notes) : activeRun?.feedback
@@ -87,10 +99,10 @@ export default function TaskActions({
         <div className="flex flex-wrap gap-3 items-center mb-3">
           {esc.action === 'fix' && esc.fix && (
             <Link
-              to={esc.fix.to}
+              to={fix!.to}
               className={buttonClasses({ variant: 'primary', size: 'sm', className: MOBILE_TAP })}
             >
-              {esc.fix.text}
+              {fix!.text}
             </Link>
           )}
           {onRetry && (

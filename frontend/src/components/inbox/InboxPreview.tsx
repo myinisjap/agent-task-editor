@@ -8,6 +8,7 @@ import { labelDisplayNameByName } from '../../lib/labelDisplay'
 import { formatRelativeAge } from '../../lib/format'
 import { sideEffectText } from '../shared/SideEffectBadge'
 import { providerLabel } from '../shared/ProviderPausedBanner'
+import { signInHref } from '../../lib/providerLogin'
 import ReviewBriefCard from '../task-detail/ReviewBriefCard'
 import { rejectDisabled, rejectPlaceholder } from '../task-detail/TaskActions'
 import DecisionContext from './DecisionContext'
@@ -351,6 +352,7 @@ export default function InboxPreview(p: InboxPreviewProps) {
           </p>
           <div className="flex gap-2">
             <Button size="sm" variant="primary" disabled={busy} onClick={p.onResume}>Resume</Button>
+            <Link to={signInHref(pv.provider)} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>Sign in</Link>
           </div>
         </>
       )

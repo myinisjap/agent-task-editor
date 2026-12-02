@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { wsClient } from '../../api/ws'
 import { useHealthStore } from '../../stores/health'
+import { signInHref } from '../../lib/providerLogin'
 import { pausedSignature, readBannerDismissed, writeBannerDismissed } from '../../lib/healthTiers'
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -88,6 +89,9 @@ export default function ProviderPausedBanner() {
           >
             {paused.length === 1 ? 'Resume' : 'Resume all'}
           </button>
+          <Link to={signInHref(paused.length === 1 ? paused[0].provider : undefined)} className="underline font-medium whitespace-nowrap">
+            Sign in
+          </Link>
           <Link to="/settings/health" className="underline font-medium whitespace-nowrap">
             View health →
           </Link>

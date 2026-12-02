@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Button, PageFrame } from '../components/ui'
 import { api, authedRawFetch, type ProviderCheck, type ProviderCheckStatus } from '../api/client'
 import HelpModal from '../components/shared/HelpModal'
 import { HealthHelp } from '../components/shared/pageHelp'
 import { useHealthStore } from '../stores/health'
 import { healthTier, isSnoozable, visibleIssues } from '../lib/healthTiers'
+import ProviderLoginModal from '../components/health/ProviderLoginModal'
+import ApiKeyForm from '../components/health/ApiKeyForm'
+import { isInstalled, needsSignIn, providerForCheck, supportsCliLogin } from '../lib/providerLogin'
 
 const STATUS_META: Record<ProviderCheckStatus, { dot: string; label: string; labelCls: string }> = {
   ok: { dot: 'bg-green-500', label: 'Ready', labelCls: 'text-green-400' },
@@ -52,6 +56,25 @@ export default function HealthPage() {
   const [showHelp, setShowHelp] = useState(false)
   const snoozed = useHealthStore((s) => s.snoozed)
   const setSnoozed = useHealthStore((s) => s.setSnoozed)
+  const paused = useHealthStore((s) => s.paused)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const signinParam = searchParams.get('signin')
+  // ?signin=<provider> (links from auth failures) opens that provider's login
+  // terminal, or the API-key form for providers without a CLI login (qwen).
+  const [loginProvider, setLoginProvider] = useState<string | null>(
+    supportsCliLogin(signinParam ?? undefined) ? signinParam : null,
+  )
+  const [keyProvider, setKeyProvider] = useState<string | null>(
+    signinParam && !supportsCliLogin(signinParam) ? signinParam : null,
+  )
+  const closeLogin = () => {
+    setLoginProvider(null)
+    if (searchParams.has('signin')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('signin')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   // Backup schedule settings (interval/retention count) — see docs/backup.md.
   // intervalMinutes is the form's editable unit (minutes); the API works in
@@ -221,6 +244,10 @@ export default function HealthPage() {
       actions={<Button size="sm" loading={loading} onClick={load}>{loading ? 'Checking…' : 'Refresh'}</Button>}
     >
 
+      {loginProvider && (
+        <ProviderLoginModal provider={loginProvider} onClose={closeLogin} onFinished={load} />
+      )}
+
       {showHelp && (
         <HelpModal title="About Provider Health" onClose={() => setShowHelp(false)}>
           <HealthHelp />
@@ -250,6 +277,9 @@ export default function HealthPage() {
           const meta = STATUS_META[c.status]
           const tier = healthTier(c)
           const isSnoozed = isSnoozable(c) && snoozed.includes(c.id)
+          const prov = providerForCheck(c)
+          const canLogin = supportsCliLogin(prov) && isInstalled(c)
+          const primary = canLogin && needsSignIn(c, paused)
           return (
             <div
               key={c.id}
@@ -273,6 +303,30 @@ export default function HealthPage() {
                   <div className="text-xs text-fg-subtle mt-1.5 break-words">
                     <span className="text-fg-muted">Fix:</span> {c.hint}
                   </div>
+                )}
+                {prov && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {canLogin && prov && (
+                      <Button
+                        size="sm"
+                        variant={primary ? 'primary' : 'secondary'}
+                        data-testid={`signin-${prov}`}
+                        onClick={() => setLoginProvider(prov)}
+                      >
+                        {primary ? 'Sign in' : 'Re-authenticate'}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      data-testid={`apikey-${prov}`}
+                      onClick={() => setKeyProvider(keyProvider === prov ? null : prov)}
+                    >
+                      Use API key
+                    </Button>
+                  </div>
+                )}
+                {prov && keyProvider === prov && (
+                  <ApiKeyForm provider={prov} onDone={() => setKeyProvider(null)} />
                 )}
                 {isSnoozable(c) && (
                   <label className="mt-2 flex items-center gap-1.5 text-xs text-fg-muted">
