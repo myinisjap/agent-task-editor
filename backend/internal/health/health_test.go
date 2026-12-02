@@ -86,30 +86,6 @@ func TestClaudeCheck_AuthViaEnv(t *testing.T) {
 	}
 }
 
-func TestProviderChecks_OnlyEmittedWhenUsed(t *testing.T) {
-	d := fakeDeps(nil, nil, nil, "/home/u", false)
-	checks := Checks(Input{}, d)
-	// No providers configured → no qwen/opencode/anthropic/llm/codex rows.
-	for _, id := range []string{"qwen_cli", "opencode_cli", "removed_provider_anthropic", "removed_provider_llm", "codex_cli"} {
-		if hasID(checks, id) {
-			t.Fatalf("did not expect check %q when provider unused", id)
-		}
-	}
-
-	checks = Checks(Input{Providers: map[string]bool{"qwen_code": true, "opencode": true}}, d)
-	if !hasID(checks, "qwen_cli") || !hasID(checks, "opencode_cli") {
-		t.Fatalf("expected qwen/opencode checks when providers in use")
-	}
-	if find(t, checks, "qwen_cli").Status != StatusError {
-		t.Fatalf("qwen missing binary should be error")
-	}
-
-	checks = Checks(Input{Providers: map[string]bool{"codex_cli": true}}, d)
-	if !hasID(checks, "codex_cli") {
-		t.Fatalf("expected codex check when provider in use")
-	}
-}
-
 func TestCodexCheck_MissingBinary(t *testing.T) {
 	d := fakeDeps(nil, nil, nil, "/home/u", false)
 	got := find(t, Checks(Input{Providers: map[string]bool{"codex_cli": true}}, d), "codex_cli")
@@ -148,7 +124,7 @@ func TestCodexCheck_AuthViaCredentialsFile(t *testing.T) {
 }
 
 func TestBinaryCheck_Present(t *testing.T) {
-	d := fakeDeps(map[string]bool{"qwen": true}, nil, nil, "/home/u", false)
+	d := fakeDeps(map[string]bool{"qwen": true}, nil, map[string]string{"OPENAI_API_KEY": "x"}, "/home/u", false)
 	got := find(t, Checks(Input{Providers: map[string]bool{"qwen_code": true}}, d), "qwen_cli")
 	if got.Status != StatusOK {
 		t.Fatalf("status = %q, want ok", got.Status)

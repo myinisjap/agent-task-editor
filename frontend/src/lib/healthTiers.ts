@@ -11,7 +11,7 @@ export const ADVICE_CHECK_IDS = new Set(['auto_backup', 'db_size', 'update_check
 
 /** Tier of a check, or null when it is ok. Unknown ids default to attention so new backend checks are never hidden. */
 export function healthTier(check: ProviderCheck): CheckTier | null {
-  if (check.status === 'ok') return null
+  if (check.status === 'ok' || check.status === 'info') return null
   if (check.id === 'repo_base_dir') return check.status === 'warn' ? 'advice' : 'attention'
   if (check.id && ADVICE_CHECK_IDS.has(check.id)) return 'advice'
   return 'attention'

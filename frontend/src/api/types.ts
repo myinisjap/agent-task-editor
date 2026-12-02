@@ -10372,10 +10372,10 @@ export interface components {
             /** @description Human-readable check name. */
             name: string;
             /**
-             * @description ok = ready (green); warn = optional/degraded or heuristically undetected (yellow); error = required item missing, runs will fail (red).
+             * @description ok = ready (green); info = informational, not blocking (gray; e.g. a provider CLI not used by any enabled agent); warn = optional/degraded or heuristically undetected (yellow); error = required item missing, runs will fail (red).
              * @enum {string}
              */
-            status: "ok" | "warn" | "error";
+            status: "ok" | "info" | "warn" | "error";
             /** @description One-line description of the current state. */
             detail: string;
             /** @description How to fix it; present when status is not ok. */

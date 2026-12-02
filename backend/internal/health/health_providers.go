@@ -74,20 +74,6 @@ func codexAuthenticated(d Deps) bool {
 	return false
 }
 
-// binaryCheck is the shared "is this CLI on PATH" check for qwen/opencode.
-func binaryCheck(d Deps, bin, name, usedBy, hint string) Check {
-	c := Check{ID: bin + "_cli", Name: name}
-	if _, err := d.LookPath(bin); err != nil {
-		c.Status = StatusError
-		c.Detail = bin + " binary not found on PATH (required by " + usedBy + ")"
-		c.Hint = hint
-		return c
-	}
-	c.Status = StatusOK
-	c.Detail = bin + " binary found on PATH"
-	return c
-}
-
 // mcpCheck verifies the MCP sidecar binary is configured and present.
 func mcpCheck(in Input, d Deps) Check {
 	c := Check{ID: "mcp_sidecar", Name: "MCP sidecar"}
@@ -144,4 +130,58 @@ func antigravityAuthenticated(d Deps) bool {
 		}
 	}
 	return false
+}
+
+// qwenCheck verifies the qwen CLI is installed and appears signed in
+// (env API key or ~/.qwen/oauth_creds.json).
+func qwenCheck(d Deps) Check {
+	c := Check{ID: "qwen_cli", Name: "Qwen CLI"}
+	if _, err := d.LookPath("qwen"); err != nil {
+		c.Status = StatusError
+		c.Detail = "qwen binary not found on PATH (required by qwen_code provider)"
+		c.Hint = "Install the qwen CLI and ensure it's on the server's PATH."
+		return c
+	}
+	creds := d.Getenv("OPENAI_API_KEY") != "" || d.Getenv("DASHSCOPE_API_KEY") != ""
+	if home, err := d.HomeDir(); err == nil && d.FileExists(home+"/.qwen/oauth_creds.json") {
+		creds = true
+	}
+	if creds {
+		c.Status = StatusOK
+		c.Detail = "qwen CLI installed and credentials found"
+		return c
+	}
+	c.Status = StatusWarn
+	c.Detail = "qwen CLI installed but no credentials detected"
+	c.Hint = "Run `qwen` once to sign in (Qwen OAuth), or set OPENAI_API_KEY / DASHSCOPE_API_KEY."
+	return c
+}
+
+// opencodeCheck verifies the opencode CLI is installed and appears signed in
+// (auth.json in its data dir). Heuristic only: opencode can also use many
+// provider-specific env keys.
+func opencodeCheck(d Deps) Check {
+	c := Check{ID: "opencode_cli", Name: "opencode CLI"}
+	if _, err := d.LookPath("opencode"); err != nil {
+		c.Status = StatusError
+		c.Detail = "opencode binary not found on PATH (required by opencode provider)"
+		c.Hint = "Install the opencode CLI and ensure it's on the server's PATH."
+		return c
+	}
+	found := false
+	if x := d.Getenv("XDG_DATA_HOME"); x != "" && d.FileExists(x+"/opencode/auth.json") {
+		found = true
+	}
+	if home, err := d.HomeDir(); err == nil && d.FileExists(home+"/.local/share/opencode/auth.json") {
+		found = true
+	}
+	if found {
+		c.Status = StatusOK
+		c.Detail = "opencode CLI installed and credentials found"
+		return c
+	}
+	c.Status = StatusWarn
+	c.Detail = "opencode CLI installed but no credentials detected"
+	c.Hint = "Run `opencode auth login`, or set the API key env var for the model provider opencode is configured to use."
+	return c
 }

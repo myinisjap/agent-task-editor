@@ -60,6 +60,15 @@ func getProviders(t *testing.T, router http.Handler) providersResp {
 	return resp
 }
 
+func (r providersResp) status(id string) string {
+	for _, c := range r.Checks {
+		if c.ID == id {
+			return c.Status
+		}
+	}
+	return ""
+}
+
 func (r providersResp) has(id string) bool {
 	for _, c := range r.Checks {
 		if c.ID == id {
@@ -75,12 +84,12 @@ func TestProvidersEndpoint_NoConfigs(t *testing.T) {
 	router, _ := setupHealthRouter(t, "", "")
 	resp := getProviders(t, router)
 
-	for _, id := range []string{"claude_cli", "mcp_sidecar", "gh_auth", "repo_base_dir", "auto_backup", "db_size"} {
+	for _, id := range []string{"claude_cli", "codex_cli", "qwen_cli", "opencode_cli", "antigravity", "mcp_sidecar", "gh_auth", "repo_base_dir", "auto_backup", "db_size"} {
 		if !resp.has(id) {
 			t.Errorf("expected always-present check %q", id)
 		}
 	}
-	for _, id := range []string{"qwen_cli", "opencode_cli", "anthropic_api", "llm_api"} {
+	for _, id := range []string{"anthropic_api", "llm_api"} {
 		if resp.has(id) {
 			t.Errorf("did not expect provider check %q with no configs", id)
 		}
@@ -144,8 +153,8 @@ func TestProvidersEndpoint_EmitsChecksForConfiguredProviders(t *testing.T) {
 	// A provider config that exists but isn't referenced by anything yet
 	// should not produce a check.
 	resp := getProviders(t, router)
-	if resp.has("qwen_cli") {
-		t.Errorf("did not expect qwen_cli check for an unreferenced provider config")
+	if resp.status("qwen_cli") == "error" || resp.status("qwen_cli") == "warn" {
+		t.Errorf("unreferenced qwen_cli must be non-blocking, got %q", resp.status("qwen_cli"))
 	}
 
 	// Once an enabled agent config references it, the check should appear.
@@ -164,11 +173,11 @@ func TestProvidersEndpoint_EmitsChecksForConfiguredProviders(t *testing.T) {
 	}
 
 	resp = getProviders(t, router)
-	if !resp.has("qwen_cli") {
-		t.Errorf("expected qwen_cli check once an enabled agent config references it")
+	if resp.status("qwen_cli") == "info" || resp.status("qwen_cli") == "" {
+		t.Errorf("expected qwen_cli severity once an enabled agent config references it, got %q", resp.status("qwen_cli"))
 	}
-	if resp.has("opencode_cli") {
-		t.Errorf("did not expect opencode_cli check")
+	if resp.status("opencode_cli") == "error" || resp.status("opencode_cli") == "warn" {
+		t.Errorf("unused opencode_cli must be non-blocking")
 	}
 
 	// Disabling the only agent config that references the provider should
@@ -178,8 +187,8 @@ func TestProvidersEndpoint_EmitsChecksForConfiguredProviders(t *testing.T) {
 		t.Fatalf("disable agent config: %d %s", w.Code, w.Body.String())
 	}
 	resp = getProviders(t, router)
-	if resp.has("qwen_cli") {
-		t.Errorf("did not expect qwen_cli check once its only referencing agent config is disabled")
+	if s := resp.status("qwen_cli"); s == "error" || s == "warn" {
+		t.Errorf("qwen_cli must be non-blocking once its only referencing agent config is disabled")
 	}
 }
 
