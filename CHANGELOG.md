@@ -21,7 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
-- **Archive agent logs before retention deletes them:** new `archive_enabled` log-retention setting (Health → Agent log cleanup, `GET/PUT /api/v1/log-retention/settings`) writes each run's logs to `$LOG_ARCHIVE_DIR/<YYYY-MM>/<run_id>.jsonl.gz` (atomic write, merged on re-archive) before the rows are deleted; if the dir is unset/unwritable nothing is deleted. A separate `archive_retention_days` setting (0 = forever, counted from when the logs were archived) expires old archive files. Archived runs show a "Logs archived" note with a Download button (`GET /api/v1/tasks/{id}/runs/{run_id}/logs/archive`). New env var `LOG_ARCHIVE_DIR` (compose default `/data/log-archive`). See [docs/backup.md](docs/backup.md#agent-log-retention).
+- **Archive agent logs before retention deletes them:** new `archive_enabled` log-retention setting (Health → Agent log retention, `GET/PUT /api/v1/log-retention/settings`) writes each run's logs to `$LOG_ARCHIVE_DIR/<YYYY-MM>/<run_id>.jsonl.gz` (atomic write, merged on re-archive) before the rows are deleted; if the dir is unset/unwritable nothing is deleted. A separate `archive_retention_days` setting (0 = forever, counted from when the logs were archived) expires old archive files. Archived runs show a "Logs archived" note with a Download button (`GET /api/v1/tasks/{id}/runs/{run_id}/logs/archive`). New env var `LOG_ARCHIVE_DIR` (compose default `/data/log-archive`). See [docs/backup.md](docs/backup.md#agent-log-retention).
 
 - **Antigravity (`agy`) provider `antigravity`** (experimental, unverified against a live CLI): runs Google's Antigravity CLI headless with `--output-format stream-json`. Google sign-in or `GEMINI_API_KEY`/ADC auth, `--settings` allow/deny rules and task MCP sidecar, `--conversation` resume with cold-start fallback, runner-side `max_turns`, token-based cost estimation (add Gemini rows under Settings → Pricing), quota errors feed the provider pause. Build with `INSTALL_AGY_CLI=true`. Docs: [providers/antigravity.md](docs/providers/antigravity.md).
 
@@ -35,7 +35,11 @@ triggers the "Release" workflow the same way.
 - Bumped the pinned Claude Code CLI in the backend image from 2.1.301 to 2.1.325 (the npm `stable` tag). Every flag the runner passes was re-checked against the new version.
 - Frontend dependency updates (lockfile): `@tanstack/react-virtual` 3.14.30→3.14.31, `oxlint` 1.95.0→1.96.0. No direct backend module updates were available.
 
+### Changed
+- Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
+
 ### Fixed
+- Corrected the misleading backup settings read-failure log message (it falls back to config defaults, not skipping the prune). The log-retention days field now defaults to 0 if the API omits it.
 - **Red PRs on done tasks get fixed instead of stalling auto-merge.** When a task on a terminal label has an open PR whose auto-merge (`when_green`) is blocked by failed checks or a merge conflict, ghsync now routes it to the `pr_feedback_label` of the label that opened the PR (e.g. `pr-fix`), bounded to once per head commit and 3 times per task.
 
 ## [1.1.0] - 2026-11-18

@@ -198,8 +198,7 @@ path (which reads the live run's logs) are always unaffected.
 
 ### Archiving logs before deletion
 
-Set **archive_enabled** (Health → Agent log cleanup → "Archive logs to gzipped
-files before deleting", or `PUT /api/v1/log-retention/settings`) to dump each
+Set **archive_enabled** (Health → Agent log retention → "Archive logs instead of deleting them", or `PUT /api/v1/log-retention/settings`) to dump each
 run's logs to a file before the pruner deletes its `agent_logs` rows. Default
 off; when off, behaviour is exactly the plain delete described above.
 
@@ -243,7 +242,7 @@ keeps applying after archiving is switched off, so existing files still age out.
 values (seeded into the database on first migration). Once the app is
 running, both are editable without a restart via
 `GET`/`PUT /api/v1/log-retention/settings` — the **Health** page has an
-"Agent log cleanup" form that calls these endpoints:
+"Agent log retention" form that calls these endpoints:
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8080/api/v1/log-retention/settings

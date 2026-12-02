@@ -659,7 +659,7 @@ func main() {
 		backupScheduler = backup.NewWithSettingsFunc(db, cfg.BackupDir, func() (time.Duration, int) {
 			row, err := termQ.GetBackupSettings(context.Background())
 			if err != nil {
-				slog.Warn("backup: failed to load settings from DB; skipping this prune", "err", err)
+				slog.Warn("backup: failed to load settings from DB; falling back to config defaults", "err", err)
 				return cfg.BackupInterval, cfg.BackupKeep
 			}
 			return time.Duration(row.IntervalSeconds) * time.Second, int(row.Keep)
