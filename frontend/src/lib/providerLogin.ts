@@ -61,8 +61,64 @@ export function parseExitFrame(data: string): number | null {
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 
+export function stripAnsi(s: string): string {
+  return s.replace(ANSI_RE, '').replace(/\r\n/g, '\n').replace(/\r/g, '')
+}
+
+export const LOGIN_BUF_MAX = 64 * 1024
+
+// appendCapped adds an ANSI-stripped output chunk to buf, keeping the last max chars.
+export function appendCapped(buf: string, chunk: string, max = LOGIN_BUF_MAX): string {
+  return (buf + stripAnsi(chunk)).slice(-max)
+}
+
+const URL_CONT_RE = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/
+
+// unwrapUrls joins hard-wrapped URLs. Heuristic: a line holding a URL that runs
+// to end of line (no whitespace after the URL start) absorbs the following lines
+// while the previous segment looks full-width (>= WRAP_MIN chars, since terminals
+// wrap at the column limit) and the next is non-empty, whitespace-free, URL-charset
+// only and not itself a new URL.
+const WRAP_MIN = 40
+function unwrapUrls(text: string): string {
+  const lines = text.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]
+    const at = line.search(/https?:\/\//)
+    if (at >= 0 && !/\s/.test(line.slice(at))) {
+      let seg = line
+      while (
+        seg.length >= WRAP_MIN &&
+        i + 1 < lines.length &&
+        URL_CONT_RE.test(lines[i + 1]) &&
+        !/^https?:\/\//.test(lines[i + 1])
+      ) {
+        seg = lines[++i]
+        line += seg
+      }
+    }
+    out.push(line)
+  }
+  return out.join('\n')
+}
+
+// lastCompleteUrl returns the most recent URL in text that is terminated by
+// whitespace; a URL at the very end of text only counts when quiet is true.
+export function lastCompleteUrl(text: string, quiet = false): string | null {
+  const t = unwrapUrls(text)
+  const re = /https?:\/\/[^\s"'<>]+/g
+  let last: string | null = null
+  let m: RegExpExecArray | null
+  while ((m = re.exec(t))) {
+    if (m.index + m[0].length >= t.length && !quiet) continue
+    last = m[0]
+  }
+  return last
+}
+
 export function firstUrl(text: string): string | null {
-  const m = /https?:\/\/[^\s"'<>]+/.exec(text.replace(ANSI_RE, ''))
+  const m = /https?:\/\/[^\s"'<>]+/.exec(stripAnsi(text))
   return m ? m[0] : null
 }
 

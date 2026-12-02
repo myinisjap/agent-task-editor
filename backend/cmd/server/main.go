@@ -488,6 +488,11 @@ func main() {
 	// WebSocket.
 	login := agent.NewLoginManager()
 	login.EnvAllowlist = providers.EnvAllowlistFor
+	login.OnSuccess = func(p string) {
+		if health.ProviderReady(p, health.Input{}, nil) {
+			providerPauses.Resume(p)
+		}
+	}
 	defer login.StopAll()
 	terminal := agent.NewTerminalManager()
 	// Scope each chat session's CLI subprocess env to that provider's

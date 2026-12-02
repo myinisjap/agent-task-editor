@@ -30,7 +30,7 @@ codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandb
 
 The `codex` binary authenticates via **"Sign in with ChatGPT"** (`codex login`, interactively, once — writes `~/.codex/auth.json`) for Plus/Pro/Business/Edu/Enterprise ChatGPT plans, or the `OPENAI_API_KEY` environment variable for direct API billing. No server-side wiring beyond making sure the binary/credentials are available to the backend process (or container).
 
-In Docker, log in inside the container (`docker compose exec -u agent backend codex login`); the credentials live in the `agent-home` named volume (mounted at `/home/agent`) and survive rebuilds/recreates. Reset: `docker compose down`, then `docker volume rm <project>_agent-home` (find it with `docker volume ls`).
+In Docker, use the Health page **Sign in** button, or log in inside the container (`docker compose exec -u agent backend codex login`); the credentials live in the `agent-home` named volume (mounted at `/home/agent`) and survive rebuilds/recreates. Reset: `docker compose down`, then `docker volume rm <project>_agent-home` (find it with `docker volume ls`).
 
 **Subprocess environment:** the `codex` subprocess does not inherit the
 backend's full environment (see [providers/README.md § Subprocess
@@ -124,7 +124,7 @@ Reading the session file is best-effort: if it can't be found or read, pricing f
 ## Setup Checklist
 
 1. Install the `codex` CLI (`npm i -g @openai/codex`) and add it to `PATH` (or mount it into the container; see the backend `Dockerfile`'s `INSTALL_CODEX_CLI` build arg)
-2. Authenticate: run `codex login` (in Docker: `docker compose exec -u agent backend codex login`; persists in `agent-home`) to sign in with ChatGPT, or set `OPENAI_API_KEY`
+2. Authenticate: use the Health page **Sign in** button, or run `codex login` (in Docker: `docker compose exec -u agent backend codex login`; persists in `agent-home`) to sign in with ChatGPT, or set `OPENAI_API_KEY`
 3. Set `MCP_SERVER_PATH` to the path of the built `mcp-server` binary
 4. Create a [Provider Config](../agents.md#provider-configs) with `"provider": "codex_cli"`, then an agent config referencing it via `provider_config_id`
 

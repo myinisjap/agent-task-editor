@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ProviderCheck } from '../api/client'
 import {
-  providerForCheck, isInstalled, needsSignIn, parseExitFrame, firstUrl, mergeEnvKey, signInHref, supportsCliLogin,
+  providerForCheck, isInstalled, needsSignIn, parseExitFrame, firstUrl, appendCapped, lastCompleteUrl, mergeEnvKey, signInHref, supportsCliLogin,
 } from './providerLogin'
 
 const check = (over: Partial<ProviderCheck>): ProviderCheck =>
@@ -45,5 +45,32 @@ describe('providerLogin helpers', () => {
   it('builds sign-in hrefs', () => {
     expect(signInHref()).toBe('/settings/health')
     expect(signInHref('codex_cli')).toBe('/settings/health?signin=codex_cli')
+  })
+})
+
+describe('lastCompleteUrl', () => {
+  const feed = (...chunks: string[]) => chunks.reduce((b, c) => appendCapped(b, c), '')
+  it('joins a URL split over chunks', () => {
+    expect(lastCompleteUrl(feed('visit https://a.com/o?x=1&re', 'sponse_type=co', 'de&y=2\nthen go'))).toBe('https://a.com/o?x=1&response_type=code&y=2')
+  })
+  it('ignores unterminated URL unless quiet', () => {
+    const b = feed('visit https://a.com/o?x=1')
+    expect(lastCompleteUrl(b)).toBeNull()
+    expect(lastCompleteUrl(b, true)).toBe('https://a.com/o?x=1')
+  })
+  it('later URL replaces earlier', () => {
+    expect(lastCompleteUrl(feed('https://a.com/1\n', 'https://b.com/2\n'))).toBe('https://b.com/2')
+  })
+  it('handles ANSI', () => {
+    expect(lastCompleteUrl(feed('\x1b[4mhttps://a.com/x\x1b[0m\r\n'))).toBe('https://a.com/x')
+  })
+  it('unwraps hard-wrapped URLs', () => {
+    expect(lastCompleteUrl('open https://a.com/o?a=1&b=aaaaaaaaaaaaaaaaaaaaaa\n2222&c=3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nddd&e=4\n\nnext')).toBe('https://a.com/o?a=1&b=aaaaaaaaaaaaaaaaaaaaaa2222&c=3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddd&e=4')
+  })
+  it('does not join following prose', () => {
+    expect(lastCompleteUrl('open https://a.com/x\nPaste the code here\n')).toBe('https://a.com/x')
+  })
+  it('caps the buffer', () => {
+    expect(appendCapped('abc', 'defgh', 4)).toBe('efgh')
   })
 })

@@ -101,10 +101,16 @@ type Input struct {
 // Deps are the environment interactions the checks depend on, injectable so the
 // logic can be unit-tested without touching the real filesystem, PATH, or gh.
 type Deps struct {
-	LookPath     func(string) (string, error)
-	FileExists   func(string) bool
-	Getenv       func(string) string
-	HomeDir      func() (string, error)
+	LookPath   func(string) (string, error)
+	FileExists func(string) bool
+	Getenv     func(string) string
+	HomeDir    func() (string, error)
+
+	// CredHome is the home the provider CLIs use (the agent home when isolation
+	// is active); CredExists is an existence check that works across the
+	// agent/server permission boundary.
+	CredHome     func() (string, error)
+	CredExists   func(string) bool
 	GHAuthStatus func() (bool, string)
 
 	// LatestGitHubRelease returns the latest published release's tag name
@@ -129,6 +135,8 @@ func DefaultDeps() Deps {
 		},
 		Getenv:              os.Getenv,
 		HomeDir:             os.UserHomeDir,
+		CredHome:            defaultCredHome,
+		CredExists:          defaultCredExists,
 		GHAuthStatus:        (ghclient.GitHub{}).AuthStatus,
 		LatestGitHubRelease: latestGitHubReleaseViaGH,
 		CLIVersion:          cachedCLIVersion,
