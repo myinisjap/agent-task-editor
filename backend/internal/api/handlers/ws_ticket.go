@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"net/http"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/ws"
@@ -24,7 +25,7 @@ func NewWSTicketHandler(hub *ws.Hub) *WSTicketHandler {
 //
 // POST /api/v1/ws-ticket
 func (h *WSTicketHandler) IssueTicket(w http.ResponseWriter, r *http.Request) {
-	ticket, err := h.hub.IssueTicket()
+	ticket, err := h.hub.IssueTicketFor(middleware.IsAdmin(r.Context()), middleware.ActorFromContext(r.Context()))
 	if err != nil {
 		Err(w, http.StatusInternalServerError, "failed to issue ticket")
 		return

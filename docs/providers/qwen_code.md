@@ -211,3 +211,7 @@ Token usage is parsed from the CLI's `result` stream-json message (`usage`) via 
 2. Configure Qwen Code's auth via its own config
 3. Set `MCP_SERVER_PATH` to the path of the built `mcp-server` binary
 4. Create a [Provider Config](../agents.md#provider-configs) with `"provider": "qwen_code"`, then an agent config referencing it via `provider_config_id`
+
+## Sign in from the UI
+
+Not supported: current `qwen` has no `auth` command, so the login terminal endpoint returns `422` for `qwen_code`. Configure an API key instead (see the setup checklist above).

@@ -14,6 +14,7 @@ POST /api/v1/intake/{endpoint_id}  IntakeEndpointsHandler.Receive (outside Beare
 /api/v1/
   POST body limit: 1 MB (50 MB for POST /tasks, which handles image uploads via multipart)
   POST /ws-ticket             WSTicketHandler (mints single-use WS auth ticket; bearer-gated)
+GET  /api/v1/providers/{provider}/login   ProviderLoginHandler.Terminal (admin-ticket WS, outside BearerAuth); DELETE same path = Stop (bearer-gated, admin only)
   GET  /backup                 BackupHandler (point-in-time DB snapshot; see docs/backup.md)
   tasks/*                     TasksHandler
   tasks/{id}/runs/*            TasksHandler (list/get/logs/cancel/reply)

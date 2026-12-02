@@ -346,3 +346,7 @@ The `env` field on the referenced [Provider Config](../agents.md#provider-config
 3. Set `MCP_SERVER_PATH` to the path of the built `mcp-server` binary
 4. Mount `~/.claude` and the `claude` binary into Docker (if using Docker)
 5. Create a [Provider Config](../agents.md#provider-configs) with `"provider": "claude"`, then an agent config referencing it via `provider_config_id`
+
+## Sign in from the UI
+
+An admin (full API token, or any caller in open mode) can run `claude auth login` in a browser terminal via `GET /api/v1/providers/claude/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); the Health page button is coming in a follow-up. Credentials are written to the agent user's HOME.

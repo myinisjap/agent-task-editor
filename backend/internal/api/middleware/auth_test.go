@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
+	"github.com/myinisjap/agent-task-editor/backend/internal/scopedtoken"
 )
 
 func okHandler(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
@@ -253,5 +254,64 @@ func TestBearerAuth_PlainIgnoresTrustedActor(t *testing.T) {
 	open.ServeHTTP(httptest.NewRecorder(), req)
 	if got != "" {
 		t.Fatalf("plain open chain adopted actor %q", got)
+	}
+}
+
+func adminProbe(got *[2]bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got[0] = middleware.IsAdmin(r.Context())
+		got[1] = middleware.IsTrusted(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+func TestBearerAuth_IsAdmin(t *testing.T) {
+	scoped := scopedtoken.NewRegistry()
+	tok, err := scoped.Issue(scopedtoken.Grant{Kind: scopedtoken.KindChat, Chat: "c1", Profile: "readonly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name      string
+		bearer    string
+		named     map[string]string
+		header    string
+		trusted   bool
+		wantAdmin bool
+		wantCode  int
+	}{
+		{"named token", "", map[string]string{"alice": "tok-a"}, "Bearer tok-a", false, true, 200},
+		{"legacy token", "legacy", nil, "Bearer legacy", false, true, 200},
+		{"scoped token", "legacy", nil, "Bearer " + tok, false, false, 200},
+		{"trusted in auth mode", "legacy", nil, "", true, false, 200},
+		{"trusted in open mode", "", nil, "", true, false, 200},
+		{"open mode", "", nil, "", false, true, 200},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got [2]bool
+			h := middleware.BearerAuthScoped(c.bearer, c.named, scoped)
+			if c.trusted {
+				h = middleware.BearerAuthTrusted(c.bearer, c.named)
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+			if c.header != "" {
+				req.Header.Set("Authorization", c.header)
+			}
+			if c.trusted {
+				req = req.WithContext(middleware.WithTrustedActor(req.Context(), "mcp"))
+			}
+			w := httptest.NewRecorder()
+			h(adminProbe(&got)).ServeHTTP(w, req)
+			if w.Code != c.wantCode {
+				t.Fatalf("code=%d", w.Code)
+			}
+			if got[0] != c.wantAdmin {
+				t.Errorf("IsAdmin=%v want %v", got[0], c.wantAdmin)
+			}
+			if got[1] != c.trusted {
+				t.Errorf("IsTrusted=%v want %v", got[1], c.trusted)
+			}
+		})
 	}
 }

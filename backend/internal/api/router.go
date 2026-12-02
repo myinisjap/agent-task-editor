@@ -93,6 +93,8 @@ type RouterDeps struct {
 	BlockReasons       handlers.BlockReasonResolver
 	// Terminal backs the chat terminal WebSocket; nil makes it return 503.
 	Terminal handlers.Terminal
+	// ProviderLogin backs the admin-only provider CLI login terminal; nil makes it return 503.
+	ProviderLogin handlers.ProviderLogin
 	// EventPublisher is the full fan-out (hub + notifier + policy), used for
 	// autonomy hold/undo events. Optional.
 	EventPublisher handlers.TaskEventPublisher
@@ -204,6 +206,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	modelPricingH := handlers.NewModelPricingHandler(q, db.SQL())
 	wsTicketH := handlers.NewWSTicketHandler(hub)
 	chatH := handlers.NewChatHandler(q, hub, deps.Terminal, bearerToken != "" || len(namedTokens) > 0, corsOrigins)
+	loginH := handlers.NewProviderLoginHandler(hub, deps.ProviderLogin, bearerToken != "" || len(namedTokens) > 0, corsOrigins)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
@@ -235,6 +238,16 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// browsers can't send an Authorization header on a WS upgrade, so the
 	// handler enforces the single-use ?ticket= itself.
 	r.Get("/api/v1/chat/sessions/{id}/terminal", chatH.Terminal)
+
+	// Provider CLI login terminal WebSocket — outside BearerAuth like the chat
+	// terminal (browsers can't send Authorization on a WS upgrade). The handler
+	// enforces a single-use ticket minted by an *admin* (full API token) caller.
+	r.Get("/api/v1/providers/{provider}/login", loginH.Terminal)
+	// DELETE is registered at top level too: a top-level GET pattern would make
+	// chi answer 405 for DELETE instead of falling through to the /api/v1 mount.
+	// Bearer-gated; the handler additionally requires an admin caller (scoped
+	// tokens are never allowlisted for it; the remote MCP is refused).
+	r.With(middleware.BearerAuthTrusted(bearerToken, namedTokens)).Delete("/api/v1/providers/{provider}/login", loginH.Stop)
 
 	// GitHub webhook receiver — outside BearerAuth because GitHub cannot send
 	// our token; authenticated by the HMAC-SHA256 X-Hub-Signature-256 header

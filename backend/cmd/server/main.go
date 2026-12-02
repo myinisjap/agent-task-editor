@@ -85,6 +85,9 @@ func main() {
 	} else {
 		slog.Warn("API is unauthenticated (API_TOKEN not set); anyone who can reach this port can register repos, create agent configs, and trigger shell-executing agent runs. Set API_TOKEN before exposing this beyond a trusted single-user machine; see README.md#security")
 	}
+	if cfg.APIToken == "" && len(cfg.APITokens) == 0 {
+		slog.Warn("provider CLI login from the UI (/api/v1/providers/{provider}/login) is open to anyone who can reach this port because no API token is configured (ADR 0005); set API_TOKEN to restrict it to admins")
+	}
 	{
 		hp := middleware.NewHostPolicy(cfg.AllowedHosts, cfg.CORSOrigins, cfg.APIToken != "" || len(cfg.APITokens) > 0)
 		if hp.Enforced {
@@ -483,6 +486,9 @@ func main() {
 	// live process per session (no shared concurrency budget; a session is a
 	// single interactive process). Streamed over the /chat/sessions/{id}/terminal
 	// WebSocket.
+	login := agent.NewLoginManager()
+	login.EnvAllowlist = providers.EnvAllowlistFor
+	defer login.StopAll()
 	terminal := agent.NewTerminalManager()
 	// Scope each chat session's CLI subprocess env to that provider's
 	// allowlist instead of the backend's full environment — the interactive
@@ -575,6 +581,7 @@ func main() {
 		DispatcherLiveness:  dispatcher,
 		BlockReasons:        blockReasons,
 		Terminal:            terminal,
+		ProviderLogin:       login,
 	})
 
 	// Remote MCP endpoint (claude.ai custom connectors etc.): board tools over

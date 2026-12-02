@@ -282,3 +282,7 @@ set of accepted values was not enumerated live — it is model/provider
 dependent and opencode does not validate it CLI-side. If you have the CLI
 installed, it's worth spot-checking `opencode run --help` against this doc
 after an opencode CLI version bump.
+
+## Sign in from the UI
+
+An admin can run `opencode auth login` in a browser terminal via `GET /api/v1/providers/opencode/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); the Health page button is coming in a follow-up.

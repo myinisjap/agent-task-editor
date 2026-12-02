@@ -24,6 +24,7 @@ hub.Publish(eventType string, payload map[string]any)
 
 ```go
 hub.IssueTicket() (string, error)   // called by POST /api/v1/ws-ticket
+hub.IssueTicketFor(admin, actor) / hub.ConsumeAdminTicket(t) (actor, ok)  // admin-flagged tickets for the provider login terminal
 hub.ConsumeTicket(ticket string) bool
 ```
 

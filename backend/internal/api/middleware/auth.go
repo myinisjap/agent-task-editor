@@ -14,6 +14,7 @@ type ctxKey int
 const (
 	actorKey ctxKey = iota
 	trustedKey
+	adminKey
 )
 
 // WithTrustedActor marks ctx as an in-process call that has already been
@@ -25,6 +26,24 @@ const (
 // process.
 func WithTrustedActor(ctx context.Context, actor string) context.Context {
 	return context.WithValue(ctx, trustedKey, actor)
+}
+
+// IsAdmin reports whether the request was authenticated with a full API token
+// (named or legacy), or arrived in open mode (no tokens configured; ADR 0005).
+// Scoped sidecar tokens and the trusted remote MCP are never admin.
+func IsAdmin(ctx context.Context) bool {
+	if IsTrusted(ctx) {
+		return false
+	}
+	v, _ := ctx.Value(adminKey).(bool)
+	return v
+}
+
+// IsTrusted reports whether the request came through the trusted remote-MCP
+// path (WithTrustedActor).
+func IsTrusted(ctx context.Context) bool {
+	_, ok := ctx.Value(trustedKey).(string)
+	return ok
 }
 
 // ActorFromContext returns the resolved actor name for the request's bearer
@@ -77,6 +96,8 @@ func bearerAuth(bearerToken string, namedTokens map[string]string, scoped *scope
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if actor, ok := r.Context().Value(trustedKey).(string); ok && allowTrusted {
 					r = r.WithContext(context.WithValue(r.Context(), actorKey, actor))
+				} else {
+					r = r.WithContext(context.WithValue(r.Context(), adminKey, true))
 				}
 				next.ServeHTTP(w, r)
 			})
@@ -141,6 +162,7 @@ func bearerAuth(bearerToken string, namedTokens map[string]string, scoped *scope
 			}
 
 			ctx := context.WithValue(r.Context(), actorKey, actor)
+			ctx = context.WithValue(ctx, adminKey, true)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

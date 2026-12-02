@@ -204,17 +204,7 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 		workDir = wtPath
 	}
 
-	var originPatterns []string
-	if h.corsOrigins == "*" || h.corsOrigins == "" {
-		originPatterns = []string{"*"}
-	} else {
-		for _, o := range strings.Split(h.corsOrigins, ",") {
-			if s := strings.TrimSpace(o); s != "" {
-				originPatterns = append(originPatterns, s)
-			}
-		}
-	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: originPatterns})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: wsOriginPatterns(h.corsOrigins)})
 	if err != nil {
 		return
 	}
@@ -227,3 +217,19 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 
 // ensure the TerminalManager satisfies Terminal at compile time.
 var _ Terminal = (*agent.TerminalManager)(nil)
+
+// wsOriginPatterns converts the CORS_ORIGINS setting into websocket
+// OriginPatterns: "*" (or empty) allows any origin, otherwise the
+// comma-separated list.
+func wsOriginPatterns(corsOrigins string) []string {
+	if corsOrigins == "*" || corsOrigins == "" {
+		return []string{"*"}
+	}
+	var out []string
+	for _, o := range strings.Split(corsOrigins, ",") {
+		if s := strings.TrimSpace(o); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}

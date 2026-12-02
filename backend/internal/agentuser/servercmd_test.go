@@ -190,6 +190,7 @@ func TestNoRawExecInServerCode(t *testing.T) {
 		"internal/agent/providers/cli.go":   true, // agent CLI; agentuser.Apply
 		"internal/agent/providers/tools.go": true, // deprecated providers' run_bash/search; agentuser.Apply
 		"internal/agent/terminal.go":        true, // chat terminal CLI; agentuser.Apply
+		"internal/agent/login_terminal.go":  true, // provider login CLI; agentuser.Apply
 	}
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
