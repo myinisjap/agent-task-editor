@@ -107,7 +107,7 @@ export default function HealthPage() {
     setLogRetentionError('')
     api.logRetention.getSettings()
       .then((s) => {
-        setLogRetentionDays(String(s.days))
+        setLogRetentionDays(String(s.days ?? 0))
         setLogRetentionIntervalMinutes(String(Math.round(s.interval_seconds / 60)))
         setLogArchiveEnabled(!!s.archive_enabled)
         setLogArchiveRetentionDays(String(s.archive_retention_days ?? 0))
@@ -171,7 +171,7 @@ export default function HealthPage() {
         archive_enabled: logArchiveEnabled,
         archive_retention_days: Math.round(archiveDays),
       })
-      setLogRetentionDays(String(updated.days))
+      setLogRetentionDays(String(updated.days ?? 0))
       setLogRetentionIntervalMinutes(String(Math.round(updated.interval_seconds / 60)))
       setLogArchiveEnabled(!!updated.archive_enabled)
       setLogArchiveRetentionDays(String(updated.archive_retention_days ?? 0))
@@ -373,13 +373,9 @@ export default function HealthPage() {
       </div>
 
       <div className="mt-8 pt-6 border-t border-border">
-        <h2 className="text-base font-semibold text-fg mb-1">Agent log cleanup</h2>
+        <h2 className="text-base font-semibold text-fg mb-1">Agent log retention</h2>
         <p className="text-sm text-fg-muted mb-3">
-          Automatically deletes stored logs for completed, failed, and waiting-on-human runs
-          once they're older than the configured number of days, bounding database growth on
-          long-lived boards. Logs for still-running runs are never touched. Set retention days
-          to 0 to disable cleanup and keep logs forever. Changes take effect without a
-          restart — see <code className="text-fg-muted">docs/backup.md</code>.
+          Logs from finished runs are kept in the database for a set number of days. After that they are deleted, or, if archiving is on, moved into a compressed file that you can still download from the run. Logs for running tasks are never touched. Changes apply on the next cleanup, with no restart.
         </p>
 
         {logRetentionError && (
@@ -389,7 +385,7 @@ export default function HealthPage() {
         )}
         {logRetentionSaved && !logRetentionError && (
           <div className="mb-3 bg-green-900/30 border border-green-700 text-green-300 text-sm px-3 py-2 rounded-lg">
-            Log cleanup settings saved.
+            Log retention settings saved.
           </div>
         )}
 
@@ -399,9 +395,9 @@ export default function HealthPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-end gap-4 mb-3">
+        <div className="flex flex-wrap items-start gap-4 mb-3">
           <label className="flex flex-col gap-1 text-sm text-fg-muted">
-            Delete logs older than (days)
+            Keep logs in the database for (days)
             <input
               type="number"
               min={0}
@@ -411,11 +407,46 @@ export default function HealthPage() {
               disabled={logRetentionLoading || logRetentionSaving}
               className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
             />
-            <span className="text-xs text-fg-subtle">0 disables cleanup — logs are kept forever.</span>
+            <span className="text-xs text-fg-subtle max-w-xs">
+              {logArchiveEnabled
+                ? 'After this, logs are moved to an archive file. 0 keeps them in the database forever.'
+                : 'After this, logs are deleted. 0 keeps them forever.'}
+            </span>
           </label>
 
+          <div className="flex flex-col gap-1 max-w-sm">
+            <label className="flex items-center gap-2 text-sm text-fg-muted">
+              <input
+                type="checkbox"
+                checked={logArchiveEnabled}
+                onChange={(e) => setLogArchiveEnabled(e.target.checked)}
+                disabled={logRetentionLoading || logRetentionSaving}
+              />
+              Archive logs instead of deleting them
+            </label>
+            <span className="text-xs text-fg-subtle">
+              Each run's logs are saved as a .jsonl.gz file in the archive folder (LOG_ARCHIVE_DIR, default /data/log-archive) before being removed from the database.
+            </span>
+          </div>
+
+          {logArchiveEnabled && (
+            <label className="flex flex-col gap-1 text-sm text-fg-muted">
+              Keep archive files for (days)
+              <input
+              type="number"
+              min={0}
+              step={1}
+              value={logArchiveRetentionDays}
+              onChange={(e) => setLogArchiveRetentionDays(e.target.value)}
+              disabled={logRetentionLoading || logRetentionSaving}
+              className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
+            />
+              <span className="text-xs text-fg-subtle max-w-xs">Counted from the day a log is archived. 0 keeps archive files forever.</span>
+            </label>
+          )}
+
           <label className="flex flex-col gap-1 text-sm text-fg-muted">
-            Cleanup frequency (minutes)
+            Check for old logs every (minutes)
             <input
               type="number"
               min={1}
@@ -425,40 +456,15 @@ export default function HealthPage() {
               disabled={logRetentionLoading || logRetentionSaving}
               className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
             />
-            <span className="text-xs text-fg-subtle">Minimum 1 minute.</span>
+            <span className="text-xs text-fg-subtle">Minimum 1.</span>
           </label>
-
-          <label className="flex items-center gap-2 text-sm text-fg-muted pb-2">
-            <input
-              type="checkbox"
-              checked={logArchiveEnabled}
-              onChange={(e) => setLogArchiveEnabled(e.target.checked)}
-              disabled={logRetentionLoading || logRetentionSaving}
-            />
-            Archive logs to gzipped files before deleting
-          </label>
-
-          {logArchiveEnabled && (
-            <label className="flex flex-col gap-1 text-sm text-fg-muted">
-              Keep archived logs for N days after archiving (0 = forever)
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={logArchiveRetentionDays}
-                onChange={(e) => setLogArchiveRetentionDays(e.target.value)}
-                disabled={logRetentionLoading || logRetentionSaving}
-                className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
-              />
-            </label>
-          )}
 
           <button
             onClick={saveLogRetentionSettings}
             disabled={logRetentionLoading || logRetentionSaving}
             className="px-3 py-1.5 text-sm bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors"
           >
-            {logRetentionSaving ? 'Saving…' : 'Save log cleanup settings'}
+            {logRetentionSaving ? 'Saving…' : 'Save log retention settings'}
           </button>
         </div>
       </div>
