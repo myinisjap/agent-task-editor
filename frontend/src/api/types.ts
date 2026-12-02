@@ -3271,6 +3271,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/runs/{run_id}/logs/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the gzipped JSONL log archive for a run
+         * @description Streams the run's archived logs (one JSON object per line with id, agent_run_id, timestamp, type, content), gzip-compressed. Available only when the log-retention pruner archived the run's logs (logs_archived_at set) and the file still exists; otherwise 404. The file path is derived server-side from the run id only.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The gzip archive (attachment). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/gzip": string;
+                    };
+                };
+                /** @description Run not found, logs not archived, or archive file missing */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/templates": {
         parameters: {
             query?: never;
@@ -7791,6 +7840,10 @@ export interface paths {
                         days: number;
                         /** @description Minimum 60 (1 minute). */
                         interval_seconds: number;
+                        /** @description Optional; omitted keeps the stored value. */
+                        archive_enabled?: boolean;
+                        /** @description Optional; 0 = keep archives forever. Omitted keeps the stored value. */
+                        archive_retention_days?: number;
                     };
                 };
             };
@@ -7803,7 +7856,7 @@ export interface paths {
                         "application/json": components["schemas"]["LogRetentionSettings"];
                     };
                 };
-                /** @description days below 0, or interval_seconds below 60 */
+                /** @description days below 0, archive_retention_days below 0, or interval_seconds below 60 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -9457,12 +9510,24 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description DB-backed settings for the automatic agent-log retention pruner (see docs/backup.md#agent-log-retention). It deletes agent_logs rows belonging to runs in a terminal status (completed/failed/ waiting_human) whose completed_at is older than `days` days ago. Changes take effect on the pruner's next scheduled run without a restart. Unlike backup, there is no separate deploy-time enable gate — days=0 fully disables cleanup via this settings row alone. */
+        /** @description DB-backed settings for the automatic agent-log retention pruner (see docs/backup.md#agent-log-retention). It deletes agent_logs rows belonging to runs in a terminal status (completed/failed/ waiting_human) whose completed_at is older than `days` days ago. Changes take effect on the pruner's next scheduled run without a restart. Unlike backup, there is no separate deploy-time enable gate — days=0 fully disables cleanup via this settings row alone. With archive_enabled, logs are first archived to gzipped JSONL files (see archive_retention_days for how long the files are kept). */
         LogRetentionSettings: {
             /** @description Delete terminal-run logs older than this many days. 0 disables cleanup (logs are kept forever). Minimum 0. Default 30 on fresh installs (existing installs keep their stored value). */
             days: number;
             /** @description How often the pruner checks for logs to delete, in seconds. Minimum 60 (1 minute). Default 3600 (once an hour). */
             interval_seconds: number;
+            /**
+             * @description When true, each run's logs are written to <LOG_ARCHIVE_DIR>/<YYYY-MM>/<run_id>.jsonl.gz before the rows are deleted. If LOG_ARCHIVE_DIR is unset/unwritable nothing is deleted.
+             * @default false
+             */
+            archive_enabled: boolean;
+            /**
+             * @description Delete archive files this many days after the logs were archived (logs_archived_at). 0 keeps archives forever. Independent of days.
+             * @default 0
+             */
+            archive_retention_days: number;
+            /** @description Whether the server has LOG_ARCHIVE_DIR set. */
+            readonly archive_dir_configured: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -10002,6 +10067,13 @@ export interface components {
             started_at?: string | null;
             /** Format: date-time */
             completed_at?: string | null;
+            /**
+             * Format: date-time
+             * @description Set when the run's logs were archived to a gzipped JSONL file and deleted from the DB; download via /tasks/{id}/runs/{run_id}/logs/archive.
+             */
+            logs_archived_at?: string | null;
+            /** @description Archive file path relative to LOG_ARCHIVE_DIR (informational). */
+            logs_archive_path?: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description Total input/prompt tokens consumed across the run (summed across all turns of a multi-turn agentic loop). */

@@ -172,7 +172,7 @@ the table most likely to bloat the SQLite file, which in turn slows down
 `VACUUM INTO` backups (see above) and log-list queries.
 
 A built-in pruner periodically deletes `agent_logs` rows belonging to runs
-in a **terminal status** (`completed`, `failed`, or `waiting_human`) whose
+in a **terminal status** (`completed`, `failed`, `waiting_human`, or `interrupted`) whose
 run `completed_at` is older than a configurable number of days. Retention
 days and how often the pruner runs are **DB-backed and editable at runtime**
 from the **Health** page (or the API directly) — no restart required. The
@@ -196,6 +196,47 @@ delete predicate requires both a terminal status and a non-null
 `completed_at`, so the currently-active run's logs and the WebSocket replay
 path (which reads the live run's logs) are always unaffected.
 
+### Archiving logs before deletion
+
+Set **archive_enabled** (Health → Agent log cleanup → "Archive logs to gzipped
+files before deleting", or `PUT /api/v1/log-retention/settings`) to dump each
+run's logs to a file before the pruner deletes its `agent_logs` rows. Default
+off; when off, behaviour is exactly the plain delete described above.
+
+- **`LOG_ARCHIVE_DIR`** — where archives go (compose default
+  `/data/log-archive`, on the `db_data` volume; unset by default outside
+  compose). The server creates it if needed.
+- **Never loses data:** if archiving is enabled but the dir is unset or
+  unwritable, the pruner logs a loud error and **skips deleting anything**.
+  A failure archiving one run is logged and that run's rows are kept; other
+  runs continue.
+- **Layout:** `<LOG_ARCHIVE_DIR>/<YYYY-MM>/<run_id>.jsonl.gz`, the month taken
+  from the run's `completed_at`. Files are written to a temp file, fsynced and
+  atomically renamed; rows are deleted only afterwards. Runs are processed in
+  bounded batches, and logs are streamed page by page.
+- **Record format:** one JSON object per line with `id`, `agent_run_id`,
+  `timestamp` (RFC 3339), `type`, `content`.
+- **Re-archiving merges:** if a file already exists for a run (e.g. a
+  `waiting_human` run got more logs), its records are merged with the new rows
+  (deduplicated by id). An unreadable existing file is never overwritten; the
+  rows stay in the DB.
+- **Reading a file:** `zcat <run_id>.jsonl.gz | jq .`
+- **Downloading:** archived runs show "Logs archived" with a Download button in
+  the run log view, backed by
+  `GET /api/v1/tasks/{id}/runs/{run_id}/logs/archive`.
+- **Backups:** the archive dir is **not** included in `VACUUM INTO` backups;
+  back it up separately.
+
+### Archive retention
+
+`archive_retention_days` controls how long archive files are kept, counted from
+when the logs were **archived** (the run's `logs_archived_at`), independent of
+`days` (which is how long raw rows stay in the DB). `0` (default) keeps archives
+forever; any value `>= 0` is accepted. On each pruner run, archive files older
+than that are deleted, the run's archived marker is cleared (so the UI no
+longer offers a download), and empty month directories are removed. Expiry
+keeps applying after archiving is switched off, so existing files still age out.
+
 ### Changing retention days/interval at runtime
 
 `LOG_RETENTION_DAYS`/`LOG_RETENTION_INTERVAL` above only set the *initial*
@@ -207,7 +248,7 @@ running, both are editable without a restart via
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8080/api/v1/log-retention/settings
 curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
-  -d '{"days": 30, "interval_seconds": 3600}' \
+  -d '{"days": 30, "interval_seconds": 3600, "archive_enabled": true, "archive_retention_days": 365}' \
   http://localhost:8080/api/v1/log-retention/settings
 ```
 
@@ -215,6 +256,8 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 |---|---|---|---|
 | `days` | `0` | `30` (fresh installs) | Delete terminal-run logs older than this many days. `0` disables cleanup (logs are kept forever). |
 | `interval_seconds` | `60` (1 minute) | `3600` (once an hour) | How often the pruner checks for logs to delete. |
+| `archive_enabled` | - | `false` | Archive logs to `LOG_ARCHIVE_DIR` before deleting (optional on PUT; omitted keeps the stored value). |
+| `archive_retention_days` | `0` | `0` | Delete archive files this many days after archiving; `0` = forever (optional on PUT). |
 
 The pruner re-reads these on its own timer, so a change here takes effect on
 the very next scheduled run — no restart needed. This is the only control

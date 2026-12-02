@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+const clearAgentRunLogsArchived = `-- name: ClearAgentRunLogsArchived :exec
+UPDATE agent_runs SET logs_archived_at = NULL, logs_archive_path = NULL WHERE id = ?1
+`
+
+func (q *Queries) ClearAgentRunLogsArchived(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearAgentRunLogsArchived, id)
+	return err
+}
+
 const countAgentLogs = `-- name: CountAgentLogs :one
 SELECT COUNT(*) FROM agent_logs WHERE agent_run_id = ?
 `
@@ -91,7 +100,7 @@ func (q *Queries) CreateAgentLog(ctx context.Context, arg CreateAgentLogParams) 
 const createAgentRun = `-- name: CreateAgentRun :one
 INSERT INTO agent_runs (id, task_id, agent_config_id, status, feedback)
 VALUES (?, ?, ?, 'pending', ?)
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path
 `
 
 type CreateAgentRunParams struct {
@@ -133,6 +142,8 @@ func (q *Queries) CreateAgentRun(ctx context.Context, arg CreateAgentRunParams) 
 		&i.AgentConfigVersion,
 		&i.ExperimentID,
 		&i.ExperimentArm,
+		&i.LogsArchivedAt,
+		&i.LogsArchivePath,
 	)
 	return i, err
 }
@@ -165,6 +176,18 @@ func (q *Queries) CreateTaskLabelHistory(ctx context.Context, arg CreateTaskLabe
 	return err
 }
 
+const deleteAgentLogsForRun = `-- name: DeleteAgentLogsForRun :execrows
+DELETE FROM agent_logs WHERE agent_run_id = ?1
+`
+
+func (q *Queries) DeleteAgentLogsForRun(ctx context.Context, agentRunID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAgentLogsForRun, agentRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteOldAgentLogs = `-- name: DeleteOldAgentLogs :execrows
 DELETE FROM agent_logs
 WHERE agent_run_id IN (
@@ -192,7 +215,7 @@ func (q *Queries) DeleteOldAgentLogs(ctx context.Context, completedAt *time.Time
 }
 
 const getAgentRun = `-- name: GetAgentRun :one
-SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm FROM agent_runs WHERE id = ?
+SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path FROM agent_runs WHERE id = ?
 `
 
 func (q *Queries) GetAgentRun(ctx context.Context, id string) (AgentRun, error) {
@@ -222,6 +245,8 @@ func (q *Queries) GetAgentRun(ctx context.Context, id string) (AgentRun, error) 
 		&i.AgentConfigVersion,
 		&i.ExperimentID,
 		&i.ExperimentArm,
+		&i.LogsArchivedAt,
+		&i.LogsArchivePath,
 	)
 	return i, err
 }
@@ -299,7 +324,7 @@ func (q *Queries) GetSessionCostBaseline(ctx context.Context, arg GetSessionCost
 }
 
 const listActiveAgentRuns = `-- name: ListActiveAgentRuns :many
-SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, t.title as task_title, ac.name as agent_name
+SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, t.title as task_title, ac.name as agent_name
 FROM agent_runs ar
 JOIN tasks t ON t.id = ar.task_id
 JOIN agent_configs ac ON ac.id = ar.agent_config_id
@@ -331,6 +356,8 @@ type ListActiveAgentRunsRow struct {
 	AgentConfigVersion *int64     `json:"agent_config_version"`
 	ExperimentID       *string    `json:"experiment_id"`
 	ExperimentArm      *string    `json:"experiment_arm"`
+	LogsArchivedAt     *time.Time `json:"logs_archived_at"`
+	LogsArchivePath    *string    `json:"logs_archive_path"`
 	TaskTitle          string     `json:"task_title"`
 	AgentName          string     `json:"agent_name"`
 }
@@ -368,6 +395,8 @@ func (q *Queries) ListActiveAgentRuns(ctx context.Context) ([]ListActiveAgentRun
 			&i.AgentConfigVersion,
 			&i.ExperimentID,
 			&i.ExperimentArm,
+			&i.LogsArchivedAt,
+			&i.LogsArchivePath,
 			&i.TaskTitle,
 			&i.AgentName,
 		); err != nil {
@@ -404,6 +433,57 @@ func (q *Queries) ListAgentLogs(ctx context.Context, agentRunID string) ([]Agent
 			&i.Type,
 			&i.Content,
 			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAgentLogsForArchive = `-- name: ListAgentLogsForArchive :many
+SELECT id, agent_run_id, timestamp, type, content FROM agent_logs
+WHERE agent_run_id = ?1 AND id > ?2
+ORDER BY id
+LIMIT ?3
+`
+
+type ListAgentLogsForArchiveParams struct {
+	AgentRunID string `json:"agent_run_id"`
+	ID         string `json:"id"`
+	Limit      int64  `json:"limit"`
+}
+
+type ListAgentLogsForArchiveRow struct {
+	ID         string    `json:"id"`
+	AgentRunID string    `json:"agent_run_id"`
+	Timestamp  time.Time `json:"timestamp"`
+	Type       string    `json:"type"`
+	Content    string    `json:"content"`
+}
+
+// Id-keyset paged dump of one run's logs so a huge run is never fully loaded.
+func (q *Queries) ListAgentLogsForArchive(ctx context.Context, arg ListAgentLogsForArchiveParams) ([]ListAgentLogsForArchiveRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAgentLogsForArchive, arg.AgentRunID, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentLogsForArchiveRow
+	for rows.Next() {
+		var i ListAgentLogsForArchiveRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentRunID,
+			&i.Timestamp,
+			&i.Type,
+			&i.Content,
 		); err != nil {
 			return nil, err
 		}
@@ -487,7 +567,7 @@ func (q *Queries) ListAgentLogsPage(ctx context.Context, arg ListAgentLogsPagePa
 }
 
 const listAgentRuns = `-- name: ListAgentRuns :many
-SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC
+SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun, error) {
@@ -523,6 +603,8 @@ func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun,
 			&i.AgentConfigVersion,
 			&i.ExperimentID,
 			&i.ExperimentArm,
+			&i.LogsArchivedAt,
+			&i.LogsArchivePath,
 		); err != nil {
 			return nil, err
 		}
@@ -538,7 +620,7 @@ func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun,
 }
 
 const listAgentRunsPage = `-- name: ListAgentRunsPage :many
-SELECT r.id, r.task_id, r.agent_config_id, r.status, r.feedback, r.stored_info, r.started_at, r.completed_at, r.created_at, r.notes, r.input_tokens, r.output_tokens, r.cost_usd, r.session_id, r.cost_unknown, r.turns_used, r.escalation_reason, r.provider_config_id, r.session_cost_usd, r.ladder_rung, r.agent_config_version, r.experiment_id, r.experiment_arm FROM agent_runs r
+SELECT r.id, r.task_id, r.agent_config_id, r.status, r.feedback, r.stored_info, r.started_at, r.completed_at, r.created_at, r.notes, r.input_tokens, r.output_tokens, r.cost_usd, r.session_id, r.cost_unknown, r.turns_used, r.escalation_reason, r.provider_config_id, r.session_cost_usd, r.ladder_rung, r.agent_config_version, r.experiment_id, r.experiment_arm, r.logs_archived_at, r.logs_archive_path FROM agent_runs r
 WHERE r.task_id = ?1
   AND (
     ?2 = ''
@@ -593,7 +675,102 @@ func (q *Queries) ListAgentRunsPage(ctx context.Context, arg ListAgentRunsPagePa
 			&i.AgentConfigVersion,
 			&i.ExperimentID,
 			&i.ExperimentArm,
+			&i.LogsArchivedAt,
+			&i.LogsArchivePath,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivableRuns = `-- name: ListArchivableRuns :many
+SELECT agent_runs.id, agent_runs.completed_at FROM agent_runs
+WHERE status IN ('completed','failed','waiting_human','interrupted')
+  AND completed_at IS NOT NULL
+  AND completed_at < ?1
+  AND agent_runs.id > ?2
+  AND EXISTS (SELECT 1 FROM agent_logs l WHERE l.agent_run_id = agent_runs.id)
+ORDER BY agent_runs.id
+LIMIT ?3
+`
+
+type ListArchivableRunsParams struct {
+	CompletedAt *time.Time `json:"completed_at"`
+	ID          string     `json:"id"`
+	Limit       int64      `json:"limit"`
+}
+
+type ListArchivableRunsRow struct {
+	ID          string     `json:"id"`
+	CompletedAt *time.Time `json:"completed_at"`
+}
+
+// Terminal runs that still have log rows and whose completed_at is older than
+// the cutoff, keyset-paged by id (?2 is the last id seen, empty for the
+// first page). The status/completed_at predicate MUST stay in sync with
+// DeleteOldAgentLogs below.
+func (q *Queries) ListArchivableRuns(ctx context.Context, arg ListArchivableRunsParams) ([]ListArchivableRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArchivableRuns, arg.CompletedAt, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivableRunsRow
+	for rows.Next() {
+		var i ListArchivableRunsRow
+		if err := rows.Scan(&i.ID, &i.CompletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredLogArchives = `-- name: ListExpiredLogArchives :many
+SELECT id, completed_at, logs_archive_path FROM agent_runs
+WHERE logs_archived_at IS NOT NULL AND logs_archived_at < ?1 AND id > ?2
+ORDER BY id
+LIMIT ?3
+`
+
+type ListExpiredLogArchivesParams struct {
+	LogsArchivedAt *time.Time `json:"logs_archived_at"`
+	ID             string     `json:"id"`
+	Limit          int64      `json:"limit"`
+}
+
+type ListExpiredLogArchivesRow struct {
+	ID              string     `json:"id"`
+	CompletedAt     *time.Time `json:"completed_at"`
+	LogsArchivePath *string    `json:"logs_archive_path"`
+}
+
+// Runs whose archive file is older than the cutoff (counted from
+// logs_archived_at), keyset-paged by id (?2 last id seen, empty at start).
+func (q *Queries) ListExpiredLogArchives(ctx context.Context, arg ListExpiredLogArchivesParams) ([]ListExpiredLogArchivesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredLogArchives, arg.LogsArchivedAt, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiredLogArchivesRow
+	for rows.Next() {
+		var i ListExpiredLogArchivesRow
+		if err := rows.Scan(&i.ID, &i.CompletedAt, &i.LogsArchivePath); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -829,7 +1006,7 @@ func (q *Queries) ListTaskRunCountsByAgentConfig(ctx context.Context) ([]ListTas
 }
 
 const listWaitingHumanRuns = `-- name: ListWaitingHumanRuns :many
-SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, t.title as task_title, t.label as task_label, t.workflow_id as task_workflow_id
+SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, t.title as task_title, t.label as task_label, t.workflow_id as task_workflow_id
 FROM agent_runs ar
 JOIN tasks t ON t.id = ar.task_id
 WHERE ar.status = 'waiting_human'
@@ -861,6 +1038,8 @@ type ListWaitingHumanRunsRow struct {
 	AgentConfigVersion *int64     `json:"agent_config_version"`
 	ExperimentID       *string    `json:"experiment_id"`
 	ExperimentArm      *string    `json:"experiment_arm"`
+	LogsArchivedAt     *time.Time `json:"logs_archived_at"`
+	LogsArchivePath    *string    `json:"logs_archive_path"`
 	TaskTitle          string     `json:"task_title"`
 	TaskLabel          string     `json:"task_label"`
 	TaskWorkflowID     string     `json:"task_workflow_id"`
@@ -906,6 +1085,8 @@ func (q *Queries) ListWaitingHumanRuns(ctx context.Context) ([]ListWaitingHumanR
 			&i.AgentConfigVersion,
 			&i.ExperimentID,
 			&i.ExperimentArm,
+			&i.LogsArchivedAt,
+			&i.LogsArchivePath,
 			&i.TaskTitle,
 			&i.TaskLabel,
 			&i.TaskWorkflowID,
@@ -1039,7 +1220,7 @@ const setAgentRunCompleted = `-- name: SetAgentRunCompleted :one
 UPDATE agent_runs
 SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, turns_used = ?, escalation_reason = ?, completed_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path
 `
 
 type SetAgentRunCompletedParams struct {
@@ -1093,6 +1274,8 @@ func (q *Queries) SetAgentRunCompleted(ctx context.Context, arg SetAgentRunCompl
 		&i.AgentConfigVersion,
 		&i.ExperimentID,
 		&i.ExperimentArm,
+		&i.LogsArchivedAt,
+		&i.LogsArchivePath,
 	)
 	return i, err
 }
@@ -1155,6 +1338,20 @@ func (q *Queries) SetAgentRunLadderRung(ctx context.Context, arg SetAgentRunLadd
 	return err
 }
 
+const setAgentRunLogsArchived = `-- name: SetAgentRunLogsArchived :exec
+UPDATE agent_runs SET logs_archived_at = CURRENT_TIMESTAMP, logs_archive_path = ?2 WHERE id = ?1
+`
+
+type SetAgentRunLogsArchivedParams struct {
+	ID              string  `json:"id"`
+	LogsArchivePath *string `json:"logs_archive_path"`
+}
+
+func (q *Queries) SetAgentRunLogsArchived(ctx context.Context, arg SetAgentRunLogsArchivedParams) error {
+	_, err := q.db.ExecContext(ctx, setAgentRunLogsArchived, arg.ID, arg.LogsArchivePath)
+	return err
+}
+
 const setAgentRunProviderConfig = `-- name: SetAgentRunProviderConfig :exec
 UPDATE agent_runs SET provider_config_id = ? WHERE id = ?
 `
@@ -1203,7 +1400,7 @@ const setAgentRunStarted = `-- name: SetAgentRunStarted :one
 UPDATE agent_runs
 SET status = 'running', started_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path
 `
 
 func (q *Queries) SetAgentRunStarted(ctx context.Context, id string) (AgentRun, error) {
@@ -1233,6 +1430,8 @@ func (q *Queries) SetAgentRunStarted(ctx context.Context, id string) (AgentRun, 
 		&i.AgentConfigVersion,
 		&i.ExperimentID,
 		&i.ExperimentArm,
+		&i.LogsArchivedAt,
+		&i.LogsArchivePath,
 	)
 	return i, err
 }
@@ -1551,7 +1750,7 @@ const updateAgentRunStatus = `-- name: UpdateAgentRunStatus :one
 UPDATE agent_runs
 SET status = ?
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path
 `
 
 type UpdateAgentRunStatusParams struct {
@@ -1586,6 +1785,8 @@ func (q *Queries) UpdateAgentRunStatus(ctx context.Context, arg UpdateAgentRunSt
 		&i.AgentConfigVersion,
 		&i.ExperimentID,
 		&i.ExperimentArm,
+		&i.LogsArchivedAt,
+		&i.LogsArchivePath,
 	)
 	return i, err
 }

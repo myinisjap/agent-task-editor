@@ -563,6 +563,7 @@ func main() {
 		SkillsDir:           skillsDir,
 		MCPBinary:           cfg.MCPBinary,
 		BackupDir:           cfg.BackupDir,
+		LogArchiveDir:       cfg.LogArchiveDir,
 		BackupInterval:      cfg.BackupInterval,
 		BackupKeep:          cfg.BackupKeep,
 		Version:             Version,
@@ -658,7 +659,7 @@ func main() {
 		backupScheduler = backup.NewWithSettingsFunc(db, cfg.BackupDir, func() (time.Duration, int) {
 			row, err := termQ.GetBackupSettings(context.Background())
 			if err != nil {
-				slog.Warn("backup: failed to load settings from DB; using config defaults", "err", err)
+				slog.Warn("backup: failed to load settings from DB; skipping this prune", "err", err)
 				return cfg.BackupInterval, cfg.BackupKeep
 			}
 			return time.Duration(row.IntervalSeconds) * time.Second, int(row.Keep)
@@ -681,15 +682,22 @@ func main() {
 	// before every run (see logretention.NewWithSettingsFunc). Unlike
 	// backup (gated by BACKUP_DIR), there's no deploy-time enable gate here:
 	// the pruner always runs and simply no-ops while days=0.
-	logPruner := logretention.NewWithSettingsFunc(termQ, func() (int, time.Duration) {
+	logPruner := logretention.NewWithSettingsFunc(termQ, cfg.LogArchiveDir, func() logretention.Settings {
 		row, err := termQ.GetLogRetentionSettings(context.Background())
 		if err != nil {
-			slog.Warn("logretention: failed to load settings from DB; using config defaults", "err", err)
-			return cfg.LogRetentionDays, cfg.LogRetentionInterval
+			// The archive setting is unknown, so skip deletion this tick (days=0)
+			// rather than risk a plain delete of logs the operator wanted archived.
+			slog.Warn("logretention: failed to load settings from DB; skipping this prune", "err", err)
+			return logretention.Settings{Days: 0, Interval: cfg.LogRetentionInterval}
 		}
-		return int(row.Days), time.Duration(row.IntervalSeconds) * time.Second
+		return logretention.Settings{
+			Days:                 int(row.Days),
+			Interval:             time.Duration(row.IntervalSeconds) * time.Second,
+			ArchiveEnabled:       row.ArchiveEnabled != 0,
+			ArchiveRetentionDays: int(row.ArchiveRetentionDays),
+		}
 	})
-	slog.Info("agent log retention pruner starting; effective settings are DB-backed and editable via PUT /api/v1/log-retention/settings (see docs/backup.md#agent-log-retention)", "seed_default_days", cfg.LogRetentionDays)
+	slog.Info("agent log retention pruner starting; effective settings are DB-backed and editable via PUT /api/v1/log-retention/settings (see docs/backup.md#agent-log-retention)", "seed_default_days", cfg.LogRetentionDays, "log_archive_dir", cfg.LogArchiveDir)
 
 	// Orphaned-worktree sweeper: reconciles every repo's .ate-worktrees/<id>
 	// directories against live (non-archived) task/chat-session ids on an

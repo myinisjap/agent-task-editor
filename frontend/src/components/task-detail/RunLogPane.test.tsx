@@ -7,9 +7,14 @@ import fixtures from '../../lib/__fixtures__/run-timeline-runs.json'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const F = fixtures as any
 const runLogsMock = vi.fn()
+const rawFetchMock = vi.fn()
 
 vi.mock('../../api/client', () => ({
-  api: { tasks: { runLogs: (...a: unknown[]) => runLogsMock(...a) } },
+  api: {
+    tasks: { runLogs: (...a: unknown[]) => runLogsMock(...a) },
+    runs: { logArchiveUrl: (t: string, r: string) => `/api/v1/tasks/${t}/runs/${r}/logs/archive` },
+  },
+  authedRawFetch: (...a: unknown[]) => rawFetchMock(...a),
 }))
 vi.mock('../../api/ws', () => ({
   wsClient: { on: () => () => {} },
@@ -35,6 +40,41 @@ function mount(name: string, extra: Record<string, unknown> = {}) {
     </MemoryRouter>,
   )
 }
+
+describe('RunLogPane archived logs', () => {
+  beforeEach(() => { runLogsMock.mockReset(); rawFetchMock.mockReset() })
+
+  it('shows a Logs archived note with a Download button that fetches the archive', async () => {
+    runLogsMock.mockResolvedValue({ items: [], hasMore: false })
+    rawFetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(['x']) })
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const run = { ...F.success.run, logs_archived_at: '2026-01-01T00:00:00Z' }
+    render(
+      <MemoryRouter>
+        <RunLogPane taskId="t1" runId={run.id} isRunning={false} run={run} />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Logs archived')).toBeInTheDocument()
+    expect(screen.queryByText('No log entries')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+    await waitFor(() =>
+      expect(rawFetchMock).toHaveBeenCalledWith("/api/v1/tasks/t1/runs/" + run.id + "/logs/archive"),
+    )
+  })
+
+  it('still shows No log entries for a non-archived empty run', async () => {
+    runLogsMock.mockResolvedValue({ items: [], hasMore: false })
+    const run = { ...F.success.run, logs_archived_at: null }
+    render(
+      <MemoryRouter>
+        <RunLogPane taskId="t1" runId={run.id} isRunning={false} run={run} />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('No log entries')).toBeInTheDocument()
+    expect(screen.queryByText('Logs archived')).toBeNull()
+  })
+})
 
 describe('RunLogPane timeline', () => {
   beforeEach(() => runLogsMock.mockReset())

@@ -198,8 +198,8 @@ func TestRunOnce_WithSettingsFunc_UsesLatestDays(t *testing.T) {
 	oldTerminalRun := seedRun(t, db, q, wfID, "completed", &old)
 
 	days := 0
-	p := logretention.NewWithSettingsFunc(q, func() (int, time.Duration) {
-		return days, time.Hour
+	p := logretention.NewWithSettingsFunc(q, "", func() logretention.Settings {
+		return logretention.Settings{Days: days, Interval: time.Hour}
 	})
 
 	// Disabled (days=0): no-op.

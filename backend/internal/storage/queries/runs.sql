@@ -144,6 +144,44 @@ SELECT COUNT(*) FROM agent_logs;
 INSERT INTO agent_logs (id, agent_run_id, timestamp, type, content, seq)
 VALUES (?, ?, ?, ?, ?, ?);
 
+-- name: ListArchivableRuns :many
+-- Terminal runs that still have log rows and whose completed_at is older than
+-- the cutoff, keyset-paged by id (?2 is the last id seen, empty for the
+-- first page). The status/completed_at predicate MUST stay in sync with
+-- DeleteOldAgentLogs below.
+SELECT agent_runs.id, agent_runs.completed_at FROM agent_runs
+WHERE status IN ('completed','failed','waiting_human','interrupted')
+  AND completed_at IS NOT NULL
+  AND completed_at < ?1
+  AND agent_runs.id > ?2
+  AND EXISTS (SELECT 1 FROM agent_logs l WHERE l.agent_run_id = agent_runs.id)
+ORDER BY agent_runs.id
+LIMIT ?3;
+
+-- name: ListAgentLogsForArchive :many
+-- Id-keyset paged dump of one run's logs so a huge run is never fully loaded.
+SELECT id, agent_run_id, timestamp, type, content FROM agent_logs
+WHERE agent_run_id = ?1 AND id > ?2
+ORDER BY id
+LIMIT ?3;
+
+-- name: DeleteAgentLogsForRun :execrows
+DELETE FROM agent_logs WHERE agent_run_id = ?1;
+
+-- name: SetAgentRunLogsArchived :exec
+UPDATE agent_runs SET logs_archived_at = CURRENT_TIMESTAMP, logs_archive_path = ?2 WHERE id = ?1;
+
+-- name: ListExpiredLogArchives :many
+-- Runs whose archive file is older than the cutoff (counted from
+-- logs_archived_at), keyset-paged by id (?2 last id seen, empty at start).
+SELECT id, completed_at, logs_archive_path FROM agent_runs
+WHERE logs_archived_at IS NOT NULL AND logs_archived_at < ?1 AND id > ?2
+ORDER BY id
+LIMIT ?3;
+
+-- name: ClearAgentRunLogsArchived :exec
+UPDATE agent_runs SET logs_archived_at = NULL, logs_archive_path = NULL WHERE id = ?1;
+
 -- name: DeleteOldAgentLogs :execrows
 -- Deletes agent_logs rows belonging to runs in a terminal status
 -- (completed/failed/waiting_human/interrupted) whose run completed_at is older than the

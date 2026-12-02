@@ -701,6 +701,10 @@ export const api = {
     get: (id: string) => request<{ session: ChatSession; provider_config?: ProviderConfig }>(`/chat/sessions/${id}`),
     delete: (id: string) => request<void>(`/chat/sessions/${id}`, { method: 'DELETE' }),
   },
+  runs: {
+    // Raw gzip download; fetch via authedRawFetch (see backup.url).
+    logArchiveUrl: (taskId: string, runId: string) => `${BASE}/tasks/${taskId}/runs/${runId}/logs/archive`,
+  },
   backup: {
     // Raw binary download — not a JSON request<T>() call, mirrors
     // workflows.exportYaml. Callers must fetch() this URL themselves via
@@ -713,7 +717,7 @@ export const api = {
   },
   logRetention: {
     getSettings: () => request<LogRetentionSettings>('/log-retention/settings'),
-    updateSettings: (body: { days: number; interval_seconds: number }) =>
+    updateSettings: (body: { days: number; interval_seconds: number; archive_enabled?: boolean; archive_retention_days?: number }) =>
       request<LogRetentionSettings>('/log-retention/settings', { method: 'PUT', body: JSON.stringify(body) }),
   },
   modelPricing: {

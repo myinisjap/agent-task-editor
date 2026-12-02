@@ -111,6 +111,10 @@ type TasksHandler struct {
 	// intake backs possible_duplicates and the intake verdict (SetIntake); nil
 	// leaves both empty.
 	intake *intakecheck.Service
+
+	// logArchiveDir is LOG_ARCHIVE_DIR (SetLogArchiveDir); empty disables the
+	// log archive download endpoint.
+	logArchiveDir string
 }
 
 // DispatchWaker requests an immediate dispatcher sweep (the dispatcher).
@@ -119,6 +123,9 @@ type DispatchWaker interface{ Wake() }
 // SetDispatchWaker wires the dispatcher wake used after create, rerun and
 // unpause. Nil-safe: without it the 5s sweep tick picks tasks up.
 func (h *TasksHandler) SetDispatchWaker(w DispatchWaker) { h.waker = w }
+
+// SetLogArchiveDir sets the directory holding gzipped log archives.
+func (h *TasksHandler) SetLogArchiveDir(dir string) { h.logArchiveDir = dir }
 
 func (h *TasksHandler) wakeDispatcher() {
 	if h.waker != nil {

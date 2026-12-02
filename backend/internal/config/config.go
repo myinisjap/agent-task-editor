@@ -69,6 +69,12 @@ type Config struct {
 	// directory (see internal/backup.Scheduler). Empty disables it — this
 	// is separate from the always-available GET /api/v1/backup endpoint.
 	BackupDir string `yaml:"backup_dir"`
+
+	// LogArchiveDir is where the log-retention pruner writes gzipped JSONL
+	// archives of agent logs (<dir>/<YYYY-MM>/<run_id>.jsonl.gz) before
+	// deleting rows, when archiving is enabled in the log retention settings.
+	// Empty means unset; with archiving enabled that skips deletion.
+	LogArchiveDir string `yaml:"log_archive_dir"`
 	// BackupInterval is how often the scheduler writes a new snapshot.
 	// Only meaningful when BackupDir is set.
 	BackupInterval time.Duration `yaml:"backup_interval"`
@@ -346,6 +352,9 @@ func Load(path string) (Config, error) {
 		} else {
 			slog.Warn("invalid SCHEDULE_INTERVAL; using default", "value", v, "default", cfg.ScheduleInterval)
 		}
+	}
+	if v := os.Getenv("LOG_ARCHIVE_DIR"); v != "" {
+		cfg.LogArchiveDir = v
 	}
 	if v := os.Getenv("BACKUP_DIR"); v != "" {
 		cfg.BackupDir = v
