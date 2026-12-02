@@ -171,7 +171,7 @@ func mergeExisting(f *os.File, enc *json.Encoder, seen map[string]struct{}) erro
 	if err != nil {
 		return err
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	dec := json.NewDecoder(zr)
 	for {
 		var rec archiveRecord

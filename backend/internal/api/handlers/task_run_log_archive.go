@@ -41,7 +41,7 @@ func (h *TasksHandler) GetRunLogArchive(w http.ResponseWriter, r *http.Request) 
 		}
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
 		Err(w, http.StatusInternalServerError, "failed to open log archive")

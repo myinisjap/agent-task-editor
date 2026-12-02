@@ -49,7 +49,7 @@ func readArchive(t *testing.T, path string) []map[string]any {
 	if err != nil {
 		t.Fatalf("open archive: %v", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	zr, err := gzip.NewReader(f)
 	if err != nil {
 		t.Fatalf("gunzip: %v", err)
