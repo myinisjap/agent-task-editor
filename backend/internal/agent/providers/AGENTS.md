@@ -26,7 +26,7 @@ Concrete agent backends (claude, opencode, qwen_code, codex_cli, antigravity) an
 | `parse_claude.go` | `isResumeErrorLine` (shared text-match for a missing `--resume`/`--session` target — used by `claude.go`, `qwen.go` and `opencode.go`; codex has its own distinct wording, matched separately in `codex.go`) and claude-specific result handling |
 | `parse_qwen.go` | `classifyQwenJSON` — thin delegation to `classifyStreamJSON`; home for future qwen divergence |
 | `parse_codex.go` | `classifyCodexJSON`, `classifyCodexItem` — codex JSONL schema; its `parsedJSON` return scopes sniffing like `Parsed` |
-| `parse_opencode.go` | `classifyOpencodeJSON` — opencode NDJSON schema (no typed `Classification`); `parsedJSON` guards its raw sniff |
+| `parse_opencode.go` | `classifyOpencodeJSON` — opencode NDJSON schema incl. typed `error` events (`opencodeError`: 429 → rate limit + `ResetAt` from headers, auth, 5xx → transient, else genuine; applied in `Run` even on exit 0); `tool_use` with `state.status=="error"` → `LogToolResult`; `parsedJSON` guards the raw sniff. `prompt.go` rewrites `mcp__task-editor__*` to opencode's `task-editor_*` tool names |
 
 ## Rules
 

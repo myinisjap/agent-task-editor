@@ -775,3 +775,74 @@ func TestOpencodeConfigContent_PermissionOrder(t *testing.T) {
 		t.Errorf("denylist only: %v", got)
 	}
 }
+
+func runOpencodeHelper(t *testing.T, mode string, maxTurns int) (agent.Result, error) {
+	t.Helper()
+	runner := &OpencodeRunner{BinaryPath: os.Args[0]}
+	input := opencodeHelperInput(mode)
+	input.AgentConfig.MaxTurns = int64(maxTurns)
+	logCh := make(chan agent.LogEntry, 256)
+	wait := collectLogs(logCh)
+	result, err := runner.Run(context.Background(), input, logCh)
+	close(logCh)
+	wait()
+	return result, err
+}
+
+func TestOpencodeRunner_Run_ErrorEvent429Exit0(t *testing.T) {
+	_, err := runOpencodeHelper(t, "err_429_exit0", 50)
+	var rl *agent.ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("err = %v, want *agent.ErrRateLimit", err)
+	}
+	if d := time.Until(rl.ResetAt); d < 100*time.Second || d > 125*time.Second {
+		t.Errorf("ResetAt in %v, want ~120s", d)
+	}
+}
+
+func TestOpencodeRunner_Run_ErrorEventAuthExit0(t *testing.T) {
+	result, err := runOpencodeHelper(t, "err_auth_exit0", 50)
+	if err != nil || result.Status != "failed" {
+		t.Fatalf("got status=%q err=%v, want failed/nil", result.Status, err)
+	}
+}
+
+func TestOpencodeRunner_Run_ErrorEvent503Exit0(t *testing.T) {
+	_, err := runOpencodeHelper(t, "err_503_exit0", 50)
+	var tr *agent.ErrTransient
+	if !errors.As(err, &tr) {
+		t.Fatalf("err = %v, want *agent.ErrTransient", err)
+	}
+}
+
+func TestOpencodeRunner_Run_GenuineErrorOverridesOutcome(t *testing.T) {
+	result, err := runOpencodeHelper(t, "err_genuine_after_success", 50)
+	if err != nil || result.Status != "failed" {
+		t.Fatalf("got status=%q err=%v, want failed/nil", result.Status, err)
+	}
+}
+
+func TestOpencodeRunner_Run_StepsReachedMaxTurnsNoOutcome(t *testing.T) {
+	result, err := runOpencodeHelper(t, "two_steps_no_outcome", 2)
+	var mt *agent.ErrMaxTurns
+	if !errors.As(err, &mt) || mt.MaxTurns != 2 {
+		t.Fatalf("err = %v, want *agent.ErrMaxTurns{2}", err)
+	}
+	if result.Status != "failed" {
+		t.Errorf("Status = %q, want failed", result.Status)
+	}
+}
+
+func TestOpencodeRunner_Run_StepsReachedMaxTurnsWithOutcomeCompletes(t *testing.T) {
+	result, err := runOpencodeHelper(t, "two_steps_with_outcome", 2)
+	if err != nil || result.Status != "completed" {
+		t.Fatalf("got status=%q err=%v, want completed/nil", result.Status, err)
+	}
+}
+
+func TestOpencodeRunner_Run_StepsBelowMaxTurnsNoOutcomeCompletes(t *testing.T) {
+	result, err := runOpencodeHelper(t, "two_steps_no_outcome", 5)
+	if err != nil || result.Status != "completed" {
+		t.Fatalf("got status=%q err=%v, want completed/nil", result.Status, err)
+	}
+}

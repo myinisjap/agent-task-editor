@@ -415,3 +415,35 @@ func TestBuildPrompt_ReviewPass(t *testing.T) {
 		t.Error("section present without ReviewPass")
 	}
 }
+
+func TestPrompt_MCPToolNamesProviderAware(t *testing.T) {
+	in := agent.RunInput{AgentConfig: agent.AgentConfig{Provider: "opencode", SystemPrompt: "call mcp__task-editor__signal_complete"}}
+	sys := buildSystemPrompt(in)
+	if strings.Contains(sys, "mcp__") {
+		t.Errorf("opencode system prompt still has mcp__ names: %s", sys)
+	}
+	for _, n := range []string{"task-editor_signal_complete", "task-editor_resolve_comment", "task-editor_update_task_notes"} {
+		if !strings.Contains(sys, n) {
+			t.Errorf("opencode system prompt missing %s", n)
+		}
+	}
+	in.AgentConfig.Provider = "claude"
+	if sys := buildSystemPrompt(in); !strings.Contains(sys, "mcp__task-editor__signal_complete") {
+		t.Errorf("claude system prompt lost mcp__ names")
+	}
+	if got := mcpToolName("opencode", "x"); got != "task-editor_x" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestBuildPrompt_OpencodePRReviewToolName(t *testing.T) {
+	in := agent.RunInput{AgentConfig: agent.AgentConfig{Provider: "opencode"}, PRReview: &agent.PRReviewInput{Title: "t"}}
+	p := buildPrompt(in)
+	if !strings.Contains(p, "task-editor_submit_pr_review") || strings.Contains(p, "mcp__") {
+		t.Errorf("opencode PR review prompt tool names wrong: %s", p)
+	}
+	in.AgentConfig.Provider = "claude"
+	if p := buildPrompt(in); !strings.Contains(p, "mcp__task-editor__submit_pr_review") {
+		t.Errorf("claude PR review prompt lost mcp__ name")
+	}
+}

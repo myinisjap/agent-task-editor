@@ -195,7 +195,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
   opencode: {
     taskEditorTools: {
       support: 'full',
-      note: 'All 6 task-editor tools via the MCP sidecar (7 with create_subtask when subtasks are enabled), delivered through OPENCODE_CONFIG_CONTENT\'s inline "mcp" config since opencode has no --mcp-config flag. The text OUTCOME: success/failure marker is kept as a fallback in case the MCP tool call does not land; opencode\'s own tool-naming has not been verified live, which is exactly why that fallback still matters.',
+      note: 'All 6 task-editor tools via the MCP sidecar (7 with create_subtask when subtasks are enabled), delivered through OPENCODE_CONFIG_CONTENT\'s inline "mcp" config since opencode has no --mcp-config flag. The text OUTCOME: success/failure marker is kept as a fallback in case the MCP tool call does not land; opencode exposes the tools as task-editor_<tool> and the system prompt uses those names.',
     },
     labelTransitions: { support: 'full' },
     mcpServers: {
@@ -212,7 +212,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     costTracking: {
       support: 'full',
-      note: 'Authoritative cost and token counts, summed across every step_finish event in the run (cost + tokens.input/output, plus cache read/write into input tokens) — not estimated via a pricing table.',
+      note: 'Authoritative cost and token counts, summed across every step_finish event in the run (cost + tokens.input/output, cache read/write folded into input tokens, cache reads also reported as cached input tokens) — not estimated via a pricing table.',
     },
     costWatchdog: {
       support: 'none',
@@ -224,7 +224,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     maxTurns: {
       support: 'full',
-      note: 'Enforced via agent.<name>.steps in OPENCODE_CONFIG_CONTENT, with the runner also counting step_finish events as a backstop in case the installed opencode version ignores the config key. Hitting the cap escalates the run to waiting_human instead of retrying.',
+      note: 'Enforced via agent.<name>.steps in OPENCODE_CONFIG_CONTENT, with the runner also counting step_finish events as a backstop in case the installed opencode version ignores the config key. A run that uses all its steps without an outcome is also treated as hitting the cap (opencode never prints its max-steps message). Hitting the cap escalates the run to waiting_human instead of retrying.',
     },
     sessionResume: { support: 'full', note: 'sessionID + --session.' },
     subtasks: { support: 'full', note: 'create_subtask MCP tool available.' },

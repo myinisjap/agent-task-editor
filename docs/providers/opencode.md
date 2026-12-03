@@ -2,7 +2,7 @@
 
 The `opencode` provider runs the [opencode](https://opencode.ai) CLI. opencode has no `--mcp-config` flag or `--system-prompt` flag like `claude`/`qwen_code`, and no `-c` config-override flag like `codex_cli`, so all of the task-editor MCP tools, the system prompt, the `max_turns` cap, and the command allowlist/denylist are delivered together via the `OPENCODE_CONFIG_CONTENT` environment variable (supported in opencode-ai v1.19.1) — see [How It Works](#how-it-works). Agents can signal completion via the `signal_complete` MCP tool; a text `OUTCOME: success`/`OUTCOME: failure` marker is still honored as a fallback in case the MCP tool call doesn't land.
 
-**Status: at parity** with `claude`/`qwen_code`/`codex_cli` for task-editor tools, `max_turns`, and command allowlist/denylist — see the [capability matrix in agents.md](../agents.md#capability-matrix). opencode's own MCP tool-naming convention has not been verified against a live `opencode` binary; the text `OUTCOME:` fallback is kept specifically because of the tool-naming uncertainty. User-level MCP servers/plugins (as opposed to the task-editor sidecar) and image attachments remain unsupported.
+**Status: at parity** with `claude`/`qwen_code`/`codex_cli` for task-editor tools, `max_turns`, and command allowlist/denylist — see the [capability matrix in agents.md](../agents.md#capability-matrix). opencode exposes MCP tools as `task-editor_<tool>` and the prompt uses those names; the text `OUTCOME:` fallback is kept as a safety net. User-level MCP servers/plugins (as opposed to the task-editor sidecar) and image attachments remain unsupported.
 
 ## Provider String
 
@@ -91,14 +91,14 @@ as documented in ADR 0004. This means:
 - `resolve_comment` — **available**
 - `create_subtask` — **available** when the agent config has subtasks enabled; an optional `repo_id` (another repo, own PR) is added when `cross_repo_subtasks_enabled` is also on
 
-opencode's own tool-naming convention for MCP tools (e.g. whether it exposes
-`mcp__task-editor__signal_complete` verbatim, like `claude`/`qwen_code`, or
-something else) has **not been verified live** against the `opencode`
-binary. `buildSystemPrompt`'s `mcp__task-editor__*` names are passed through
-unchanged.
+opencode registers MCP tools as `<server>_<tool>` (e.g.
+`task-editor_signal_complete`). The system prompt is provider-aware
+(`mcpToolName` in `prompt.go`): for opencode, tool names in the built-in
+instructions and in the agent config's own system prompt
+(`mcp__task-editor__*` is rewritten) use the `task-editor_<tool>` form.
 
-**Fallback completion signalling:** because of the tool-naming uncertainty
-above, the agent can still output `OUTCOME: success` or `OUTCOME: failure`
+**Fallback completion signalling:** in case the MCP tool call does not land,
+the agent can still output `OUTCOME: success` or `OUTCOME: failure`
 somewhere in its final text response, and the runner scans the output for
 this marker if no `signal_complete` MCP call landed. The runner always
 appends this instruction to the system prompt it sends via
@@ -164,10 +164,14 @@ turn-limit flag equivalent to `claude`'s `--max-turns`:
 - **Config-side:** `max_turns` (default 50, same as the other providers when
   left at 0) is set on `agent.build.steps` in `OPENCODE_CONFIG_CONTENT` (the
   `maxSteps` key is deprecated as of opencode-ai v1.19.1; only `steps` is
-  emitted). When opencode's own agent loop hits this cap it stops and prints
-  `"maximum steps for this agent have been reached"`; the runner watches
-  stdout/stderr for that text and treats it as a cap hit even on a clean
-  exit 0.
+  emitted). opencode stops at this cap and exits 0 — it injects a
+  "maximum steps for this agent have been reached" prompt into the *model* on
+  its final step (tools disabled); the CLI never prints that text, so the
+  runner's text sniff of stderr/non-JSON stdout is best-effort only.
+  The real detection: a run that exits cleanly having seen at least `max_turns`
+  `step_finish` events and **no outcome** is returned as `agent.ErrMaxTurns`.
+  (A run that calls `signal_complete` on its last allowed step has an outcome
+  and completes normally.)
 - **Runner-side backstop:** the runner also counts `step_finish` events as
   they stream in and stops the process once the count exceeds `max_turns`,
   in case the installed opencode version ignores the `steps` config key or
@@ -257,8 +261,10 @@ which is now effective since `cost_usd` is recorded. See
 | `request_human` | ✅ Available |
 | `max_turns` | ✅ Enforced via `agent.build.steps` plus a runner-side `step_finish` counter backstop — see above |
 | Image attachments | ✅ Passed as one `-f <path>` per task attachment (worktree copies under `.task_attachments/`, de-duplicated, missing copies skipped) — see above |
-| Outcome signalling | ✅ MCP `signal_complete`, with a text `OUTCOME: success/failure` fallback in case the tool call doesn't land (opencode's own MCP tool-naming is unverified — see [MCP Tools](#mcp-tools)) |
-| Rate limit detection | ✅ Implemented — stderr, and stdout lines that aren't structured JSON events, are scanned for 429 / rate-limit signals and surfaced as `ErrRateLimit`. opencode has no typed error classification, so a rate limit reported only inside a structured event body's text isn't caught on stdout (it still surfaces via stderr or a non-zero exit) — see issue #335 |
+| Outcome signalling | ✅ MCP `signal_complete`, with a text `OUTCOME: success/failure` fallback in case the tool call doesn't land |
+| Rate limit detection | ✅ Implemented — `--format json` `error` events are classified by their typed payload: `statusCode` 429 → `ErrRateLimit`, with `ResetAt` taken from `retry-after` / rate-limit reset headers in `responseHeaders` when present. This applies even when opencode exits 0 after the event. stderr and stdout lines that are not JSON events are also sniffed for 429 signals (a non-zero exit is required for those). |
+| Auth errors | ✅ `ProviderAuthError`, or HTTP 401/403, on an `error` event is logged with a not-logged-in message and the run fails; the pool then escalates to `waiting_human` and pauses the provider, as for the other providers. |
+| Transient errors | ✅ `error` events with a 5xx status (or retryable with no status) → `ErrTransient` (retry). Any other `error` event fails the run, overriding a recorded outcome. |
 | Cost & usage reporting | ✅ Recorded from the CLI's `step_finish` event (cost + tokens), summed across every step, authoritative — see above |
 | Command allowlist/denylist | ✅ Enforced via `permission.bash`, emitted in last-match-wins order (deny last) — see above |
 | Session resume | ✅ `sessionID` + `--session` (see above) |
