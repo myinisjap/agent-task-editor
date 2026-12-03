@@ -135,21 +135,20 @@ func TestBuildCodexArgs_ResumeSendsOnlyResumePrompt(t *testing.T) {
 		ResumeSessionID: "sess-123",
 	}
 	args := buildCodexArgs(input)
-	last := args[len(args)-1]
+	last := codexPrompt(input)
 	if last != buildResumePrompt(input) {
-		t.Fatalf("last arg = %q, want resume prompt", last)
+		t.Fatalf("stdin prompt = %q, want resume prompt", last)
 	}
 	for _, bad := range []string{"UNIQUE-DESC-XYZ", "UNIQUE-SYSPROMPT-XYZ"} {
 		if strings.Contains(last, bad) {
 			t.Errorf("resume prompt contains %q", bad)
 		}
 	}
-	if ri := slices.Index(args, "resume"); ri < 0 || args[ri+1] != "sess-123" || ri+2 != len(args)-1 {
+	if ri := slices.Index(args, "resume"); ri < 0 || args[ri+1] != "sess-123" || ri+2 != len(args)-1 || args[len(args)-1] != "-" {
 		t.Errorf("unexpected argv order: %v", args)
 	}
 	input.ResumeSessionID = ""
-	cold := buildCodexArgs(input)
-	if !strings.Contains(cold[len(cold)-1], "UNIQUE-DESC-XYZ") {
+	if !strings.Contains(codexPrompt(input), "UNIQUE-DESC-XYZ") {
 		t.Errorf("cold start prompt missing description")
 	}
 }

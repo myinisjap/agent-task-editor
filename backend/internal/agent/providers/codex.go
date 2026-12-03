@@ -184,13 +184,7 @@ func buildCodexArgs(input agent.RunInput, configArgs ...string) []string {
 	for _, img := range codexImagePaths(input) {
 		args = append(args, "--image="+img)
 	}
-	prompt := buildPrompt(input) + "\n\n" + buildSystemPrompt(input)
-	if input.ResumeSessionID != "" {
-		// The resumed thread already holds the full task prompt and system
-		// prompt from the first turn; send only the new information.
-		prompt = buildResumePrompt(input)
-	}
-	args = append(args, prompt)
+	args = append(args, "-") // prompt is read from stdin (see codexPrompt)
 	return args
 }
 
@@ -297,11 +291,15 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 		env = dropInheritedEnv(env, input.AgentConfig.Env, "OPENAI_API_KEY")
 	}
 
+	if err := checkArgvLimits("codex", args); err != nil {
+		return agent.Result{Status: "failed"}, resumeMissing, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, resumeMissing, err
 	}
 	cmd := newCLICommand(procCtx, runBinary, runArgs...)
+	cmd.Stdin = stdinPrompt(codexPrompt(input))
 	cmd.Dir = input.RepoPath
 	cmd.Env = agentuser.Env(env) // HOME etc. of the agent account when isolated
 
@@ -602,4 +600,14 @@ func mcpSidecarEnv(input agent.RunInput, backendURL, apiToken, resultFile string
 		env["REVIEW_PASS"] = "1"
 	}
 	return env
+}
+
+// codexPrompt is sent on stdin (`codex exec -`) to avoid the argv size limit.
+func codexPrompt(input agent.RunInput) string {
+	if input.ResumeSessionID != "" {
+		// The resumed thread already holds the full task and system prompt;
+		// send only the new information.
+		return buildResumePrompt(input)
+	}
+	return buildPrompt(input) + "\n\n" + buildSystemPrompt(input)
 }

@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
+- **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
 - Codex resumed runs now send only the resume prompt (human reply, steering, feedback, review comments) instead of re-sending the full task prompt, lessons, repo map and system prompt.
 - Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
 
@@ -41,6 +43,8 @@ triggers the "Release" workflow the same way.
 - Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
 
 ### Fixed
+
+- Large prompts (e.g. PR reviews with big diffs) no longer fail with "argument list too long": codex, opencode and qwen now receive the prompt on stdin; claude and antigravity fail early with a clear size error, and the embedded PR diff cap was lowered from 150 KiB to 96 KiB.
 
 - Antigravity sign-in is now detected (`~/.gemini/antigravity-cli/antigravity-oauth-token`), and the Health → Sign in window closes on its own once signed in instead of leaving agy running as an interactive agent. Opening Sign in when agy is already signed in reports "Already signed in".
 - "Open sign-in link" no longer opens a URL truncated at a terminal chunk boundary: the link is taken from the accumulated output (most recent complete URL, hard-wrapped URLs joined).

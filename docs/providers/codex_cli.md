@@ -15,7 +15,7 @@ Everything in this document was verified against a live install of `@openai/code
 Runs:
 
 ```
-codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] "<prompt + system prompt>"  # on resume the prompt is only the resume prompt (new information)  # on resume, the prompt is only the resume prompt (new information)
+codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] -   # prompt + system prompt are piped on stdin (`-`); on resume only the resume prompt (new information) is sent
 ```
 
 - `codex exec` is the dedicated non-interactive/scriptable subcommand (as opposed to bare `codex`, which launches the interactive TUI).
@@ -24,7 +24,7 @@ codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandb
 - `--dangerously-bypass-approvals-and-sandbox` skips **all** confirmation prompts and disables Codex's sandbox for the run. This is required for a headless run — without it, Codex pauses for interactive approval on every shell command the model wants to run. See "Command Allowlist / Denylist" below for the tradeoffs of this flag.
 - `-c model_reasoning_effort="<level>"` is only appended when the agent config's `effort` field is set — see [Effort](#effort) below.
 - There is no `--max-turns`-equivalent flag for `codex exec` (re-checked against 0.163.0), so the runner enforces `max_turns` itself; see [Max Turns](#max-turns).
-- There is no separate `--system-prompt` flag; the system prompt is appended to the same trailing prompt argument as the task prompt.
+- There is no separate `--system-prompt` flag; the system prompt is appended to the same prompt as the task prompt. The prompt is sent on stdin (`-`), not argv, to avoid the Linux 128 KiB per-argument limit.
 
 ## Credentials
 
