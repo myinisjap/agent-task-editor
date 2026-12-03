@@ -155,13 +155,11 @@ RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${O
 # Antigravity CLI (antigravity provider; `agy`) is also gated behind a build
 # arg (default false) so CI builds don't need antigravity.google:
 #   INSTALL_AGY_CLI=true docker compose build
-# UNVERIFIED: the official installer is `curl -fsSL
-# https://antigravity.google/cli/install.sh | bash`; whether it honours a
-# version env var is unknown, so AGY_VERSION is passed as a best effort and
-# the installed binary is moved to /usr/local/bin so the unprivileged agent
-# user can run it. The pinned version (1.5.21) is what the provider was
-# written against; agy also runs a background auto-updater with no documented
-# off switch, so the running version may drift (see docs/providers/antigravity.md).
+# The official installer is `curl -fsSL https://antigravity.google/cli/install.sh | bash`.
+# install.sh ignores AGY_VERSION and installs the latest (1.5.22 at time of
+# writing); AGY_VERSION is passed anyway. The binary is moved to /usr/local/bin
+# so the unprivileged agent user can run it. agy's auto-updater is disabled at
+# runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true (see docs/providers/antigravity.md).
 ARG INSTALL_AGY_CLI=false
 ARG AGY_CLI_VERSION=1.5.21
 RUN if [ "$INSTALL_AGY_CLI" = "true" ]; then \

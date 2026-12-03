@@ -64,11 +64,16 @@ func antigravityPermissionRule(pattern string) string {
 }
 
 // antigravitySettingsContent renders the per-run `--settings` JSON:
-// permission allow/deny rules from the agent's command lists, plus (when MCP
-// is on) the task-editor sidecar and an `mcp(task-editor/*)` allow rule.
-// UNVERIFIED: whether --settings accepts an mcpServers block; the runner also
-// writes the same block to mcp_config.json beside the settings file.
-func antigravitySettingsContent(allowlist, denylist []string, mcpEnv map[string]string, serverBinary string) ([]byte, error) {
+// permission allow/deny rules from the agent's command lists, plus (when
+// withMCP) an `mcp(task-editor/*)` allow rule.
+//
+// agy 1.5.22 treats unknown --settings keys as fatal (`Error: --settings:
+// unknown setting "mcpServers"`). Accepted keys: permissions, model,
+// modelProvider, orchestrator, agentMode, enableTerminalSandbox,
+// allowNonWorkspaceAccess, toolPermission, artifactReviewPolicy. MCP servers
+// are read only from ~/.gemini/config/mcp_config.json or a plugin's
+// mcp_config.json, so the sidecar is not wired; only `permissions` is emitted.
+func antigravitySettingsContent(allowlist, denylist []string, withMCP bool) ([]byte, error) {
 	perms := map[string]any{}
 	allow := []string{}
 	for _, p := range allowlist {
@@ -82,7 +87,7 @@ func antigravitySettingsContent(allowlist, denylist []string, mcpEnv map[string]
 			deny = append(deny, antigravityPermissionRule(p))
 		}
 	}
-	if mcpEnv != nil {
+	if withMCP {
 		allow = append(allow, "mcp("+antigravityMCPServerName+"/*)")
 	}
 	if len(allow) > 0 {
@@ -94,11 +99,6 @@ func antigravitySettingsContent(allowlist, denylist []string, mcpEnv map[string]
 	payload := map[string]any{}
 	if len(perms) > 0 {
 		payload["permissions"] = perms
-	}
-	if mcpEnv != nil {
-		payload["mcpServers"] = map[string]mcpServerEntry{
-			antigravityMCPServerName: {Type: "stdio", Command: serverBinary, Args: []string{}, Env: mcpEnv},
-		}
 	}
 	return json.Marshal(payload)
 }
@@ -147,6 +147,8 @@ func (r *AntigravityRunner) Run(ctx context.Context, input agent.RunInput, logCh
 
 func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, bool, error) {
 	var resumeMissing bool
+	// mcpCfg is prepared for future wiring: agy cannot load the sidecar per
+	// run, so the outcome comes from the OUTCOME text marker.
 	var mcpCfg *MCPRunConfig
 	if r.MCP != nil && r.MCP.ServerBinary != "" {
 		var err error
@@ -168,13 +170,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	// Per-run settings dir (private; embeds the scoped sidecar token).
 	settingsPath := ""
 	if mcpCfg != nil || len(input.AgentConfig.CommandAllowlist) > 0 || len(input.AgentConfig.CommandDenylist) > 0 {
-		var mcpEnv map[string]string
-		serverBinary := ""
-		if mcpCfg != nil {
-			mcpEnv = mcpSidecarEnv(input, r.BackendURL, mcpCfg.Token, mcpCfg.ResultFile)
-			serverBinary = r.MCP.ServerBinary
-		}
-		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpEnv, serverBinary)
+		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpCfg != nil)
 		if err != nil {
 			return agent.Result{Status: "failed"}, false, fmt.Errorf("build agy settings: %w", err)
 		}
@@ -186,22 +182,12 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		if err := agentuser.ShareDir(dir, false); err != nil {
 			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings dir: %w", err)
 		}
-		files := map[string][]byte{"settings.json": content}
-		if mcpEnv != nil {
-			// UNVERIFIED fallback copy for agy's mcp_config.json format.
-			mcpJSON, _ := json.Marshal(mcpConfig{MCPServers: map[string]mcpServerEntry{
-				antigravityMCPServerName: {Type: "stdio", Command: serverBinary, Args: []string{}, Env: mcpEnv},
-			}})
-			files["mcp_config.json"] = mcpJSON
+		p := filepath.Join(dir, "settings.json")
+		if err := os.WriteFile(p, content, 0600); err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("write agy settings.json: %w", err)
 		}
-		for name, data := range files {
-			p := filepath.Join(dir, name)
-			if err := os.WriteFile(p, data, 0600); err != nil {
-				return agent.Result{Status: "failed"}, false, fmt.Errorf("write agy %s: %w", name, err)
-			}
-			if err := agentuser.ShareFile(p); err != nil {
-				return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy %s: %w", name, err)
-			}
+		if err := agentuser.ShareFile(p); err != nil {
+			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings.json: %w", err)
 		}
 		settingsPath = filepath.Join(dir, "settings.json")
 	}
@@ -222,8 +208,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	}
 
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
-	// Auto-updater: agy runs a background updater and no disable switch is
-	// documented (searched the CHANGELOG), so the pinned version can drift.
+	// Auto-updater off switch; must be exactly "true" ("1" still updates).
+	// Appended last so it wins over operator env.
+	env = append(env, antigravityDisableAutoUpdateEnv)
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, false, err
@@ -448,3 +435,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 // antigravityMCPServerName is the sidecar's server name, matching the
 // "task-editor" entry MCPManager.Prepare writes for claude/qwen.
 const antigravityMCPServerName = "task-editor"
+
+// antigravityDisableAutoUpdateEnv turns off agy's background updater. The value
+// must be exactly "true"; "1" still starts the updater.
+const antigravityDisableAutoUpdateEnv = "AGY_CLI_DISABLE_AUTO_UPDATE=true"

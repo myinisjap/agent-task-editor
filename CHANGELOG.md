@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity (agy 1.5.22): runs no longer fail at startup on the rejected `mcpServers` setting (the MCP sidecar is not wired for agy; the outcome comes from the `OUTCOME:` marker). Nested `result`/`step_update` events are now parsed (resume session id, ERROR status, outcome, token usage including thinking/cache tokens, max_turns), the models list uses `agy --output-format json models`, and the agy auto-updater is disabled via `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed

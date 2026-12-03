@@ -10,14 +10,13 @@ import (
 
 // agyEvent is one parsed line of `agy -p --output-format stream-json`.
 //
-// UNVERIFIED: nobody has run agy live against this parser. The shapes below
-// come from the agy CHANGELOG (1.0.0–1.5.21): NDJSON with a typed `init`, a
-// `step_update` event carrying a closed-vocabulary `step_type`, and a terminal
-// `result` with `status` (SUCCESS|ERROR), `finished_reason`
-// (print_timeout|interrupted|error) and a usage object (input/output/
-// cache_read tokens). Field names beyond those are guesses, so the parser
-// probes several spellings and never fails: unknown event types, unknown
-// fields, bad JSON and non-JSON lines are all kept as stdout log entries.
+// The result event shape (nested under "result") was seen in agy 1.5.22 pre-auth
+// runs; step_update nesting is inferred from the binary, so both flat and
+// nested forms are accepted. Shapes come from the agy CHANGELOG: NDJSON with a
+// typed `init`, `step_update` with a closed-vocabulary `step_type`, and a
+// terminal `result` with `status` (SUCCESS|ERROR), `finished_reason` and a
+// usage object. The parser probes several spellings and never fails: unknown
+// event types, fields, bad JSON and non-JSON lines are kept as stdout entries.
 type agyEvent struct {
 	Entry agent.LogEntry
 	// IsJSON is true when the line parsed as a JSON object (any type).
@@ -87,6 +86,26 @@ func agyInt(raw json.RawMessage) int64 {
 	return 0
 }
 
+// agyPayload returns the inner object when m[typ] (or, for step_update, a
+// "step"/"stepUpdate" fallback) is a JSON object; otherwise the flat map m.
+func agyPayload(m map[string]json.RawMessage, typ string) map[string]json.RawMessage {
+	keys := []string{typ}
+	if typ == "step_update" {
+		keys = append(keys, "stepUpdate", "step")
+	}
+	for _, k := range keys {
+		raw, ok := m[k]
+		if !ok {
+			continue
+		}
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(raw, &inner) == nil && inner != nil {
+			return inner
+		}
+	}
+	return m
+}
+
 func agyUsage(m map[string]json.RawMessage) *runUsage {
 	var um map[string]json.RawMessage
 	for _, k := range []string{"usage", "token_usage", "tokenUsage"} {
@@ -112,6 +131,9 @@ func agyUsage(m map[string]json.RawMessage) *runUsage {
 		OutputTokens:      pick("output_tokens", "outputTokens", "completion_tokens"),
 		CachedInputTokens: pick("cache_read_tokens", "cacheReadTokens", "cached_tokens"),
 	}
+	// Thinking tokens are billed as output. UNVERIFIED: whether input_tokens
+	// already includes cache reads (treated as a subset, like other providers).
+	u.OutputTokens += pick("thinking_tokens", "thinkingTokens")
 	if u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedInputTokens == 0 {
 		return nil
 	}
@@ -119,6 +141,18 @@ func agyUsage(m map[string]json.RawMessage) *runUsage {
 }
 
 // classifyAgyJSON parses one stdout line. It never fails.
+func agyErrorText(m map[string]json.RawMessage) string {
+	raw, ok := m["error"]
+	if !ok {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
+}
+
 func classifyAgyJSON(line string) agyEvent {
 	now := time.Now()
 	raw := agyEvent{Entry: agent.LogEntry{Type: agent.LogStdout, Content: line, At: now}}
@@ -129,6 +163,9 @@ func classifyAgyJSON(line string) agyEvent {
 	raw.IsJSON = true
 
 	typ := strings.ToLower(agyString(m, "type", "event"))
+	if typ != "error" {
+		m = agyPayload(m, typ)
+	}
 	switch typ {
 	case "init":
 		raw.Entry.Type = agent.LogSystem
@@ -181,7 +218,7 @@ func classifyAgyJSON(line string) agyEvent {
 		raw.Usage = agyUsage(m)
 		raw.Outcome = extractOutcome(agyString(m, agyTextKeys...))
 		if raw.Status == "ERROR" || (raw.FinishedReason != "" && raw.FinishedReason != "stop" && raw.FinishedReason != "completed") {
-			raw.Class = agent.ClassifyLine(line)
+			raw.Class = agent.ClassifyLine(agyString(m, agyTextKeys...) + " " + agyErrorText(m))
 		}
 	case "error":
 		raw.Entry.Type = agent.LogSystem

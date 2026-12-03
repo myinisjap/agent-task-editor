@@ -31,7 +31,7 @@ var (
 	antigravityModelsCache = map[string]antigravityModelsEntry{}
 )
 
-// ListAntigravityModels runs `agy models --output-format json` as the agent
+// ListAntigravityModels runs `agy --output-format json models` as the agent
 // user with the antigravity env allowlist. Only successful results are cached.
 func ListAntigravityModels(ctx context.Context, binary string) ([]string, string, error) {
 	if binary == "" {
@@ -46,8 +46,8 @@ func ListAntigravityModels(ctx context.Context, binary string) ([]string, string
 
 	ctx, cancel := context.WithTimeout(ctx, antigravityModelsTimeout)
 	defer cancel()
-	cmd := newCLICommand(ctx, binary, "models", "--output-format", "json")
-	cmd.Env = agentuser.Env(providerBaseEnv(antigravityEnvAllowlist))
+	cmd := newCLICommand(ctx, binary, "--output-format", "json", "models")
+	cmd.Env = agentuser.Env(append(providerBaseEnv(antigravityEnvAllowlist), antigravityDisableAutoUpdateEnv))
 	cmd.Dir = os.TempDir()
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedBuffer{buf: &stderr, max: 4096}
@@ -92,7 +92,7 @@ var (
 	agyDefaultStr  = []string{"default", "default_model", "defaultModel", "current"}
 )
 
-// parseAntigravityModels parses `agy models --output-format json` output.
+// parseAntigravityModels parses `agy --output-format json models` output.
 // UNVERIFIED: the real JSON shape has not been seen live, so this accepts
 // several plausible shapes.
 func parseAntigravityModels(data []byte) ([]string, string, error) {

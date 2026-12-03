@@ -332,6 +332,9 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 		cmd.Env = append(cmd.Env, "NO_UPDATE_NOTIFIER=1")
 	case "opencode":
 		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1")
+	case "antigravity":
+		// Must be exactly "true"; "1" still starts agy's updater.
+		cmd.Env = append(cmd.Env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	}
 	cmd.Env = append(cmd.Env, extraEnv...)
 	cmd.Env = append(cmd.Env, runtimeEnv...)

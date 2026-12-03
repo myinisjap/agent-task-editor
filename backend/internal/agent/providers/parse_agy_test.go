@@ -88,3 +88,42 @@ func TestClassifyAgyJSON_StepRules(t *testing.T) {
 		t.Errorf("thinking counted: %+v", ev)
 	}
 }
+
+func TestClassifyAgyNestedResult(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"done\nOUTCOME: success","duration_seconds":3,"num_turns":2,"usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":5,"cache_read_tokens":40,"total_tokens":165},"finished_reason":"stop"}}`)
+	if !ev.IsResult || ev.SessionID != "c1" || ev.Status != "SUCCESS" || ev.Outcome != "success" {
+		t.Fatalf("got %+v", ev)
+	}
+	if ev.Usage == nil || ev.Usage.InputTokens != 100 || ev.Usage.OutputTokens != 25 || ev.Usage.CachedInputTokens != 40 {
+		t.Fatalf("usage = %+v", ev.Usage)
+	}
+}
+
+func TestClassifyAgyNestedResultError(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"result","result":{"status":"ERROR","error":"boom","finished_reason":"error"}}`)
+	if ev.Status != "ERROR" {
+		t.Fatalf("got %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"result","result":{"status":"ERROR","error":{"message":"x"}}}`)
+	if ev.Status != "ERROR" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestClassifyAgyNestedStepUpdate(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"step_update","step_update":{"step_type":"run_command","status":"DONE","step_index":3}}`)
+	if !ev.ToolStep || ev.StepKey != "3" {
+		t.Fatalf("got %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","step_update":{"step_type":"planner_response","status":"DONE","text":"ok OUTCOME: success"}}`)
+	if ev.ToolStep || ev.Outcome != "success" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestClassifyAgyFlatResultStringKey(t *testing.T) {
+	ev := classifyAgyJSON(`{"type":"result","result":"hello OUTCOME: failure","status":"SUCCESS"}`)
+	if !ev.IsResult || ev.Status != "SUCCESS" {
+		t.Fatalf("got %+v", ev)
+	}
+}

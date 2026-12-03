@@ -154,8 +154,8 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
   },
   antigravity: {
     taskEditorTools: {
-      support: 'partial',
-      note: 'UNVERIFIED against a live agy. The task-editor MCP sidecar is written into the per-run --settings file (and a mcp_config.json beside it) with an mcp(task-editor/*) allow rule; whether agy loads MCP servers from --settings is unconfirmed, so the text OUTCOME: success/failure fallback is kept.',
+      support: 'none',
+      note: 'The task-editor sidecar is not wired for agy: agy 1.5.22 rejects mcpServers in --settings and only reads MCP servers from the global ~/.gemini/config/mcp_config.json or a plugin. The outcome comes from the text OUTCOME: success/failure marker; task tools are unavailable.',
     },
     labelTransitions: { support: 'full' },
     mcpServers: { support: 'none', note: 'Only the task-editor sidecar is wired; user-level MCP servers are not passed through.' },
