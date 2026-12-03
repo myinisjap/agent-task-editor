@@ -153,23 +153,37 @@ RUN if [ "$INSTALL_CODEX_CLI" = "true" ]; then npm install -g @openai/codex@${CO
 RUN if [ "$INSTALL_QWEN_CLI" = "true" ]; then npm install -g @qwen-code/qwen-code@${QWEN_CLI_VERSION}; fi
 RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${OPENCODE_CLI_VERSION}; fi
 # Antigravity CLI (antigravity provider; `agy`) is also gated behind a build
-# arg (default false) so CI builds don't need antigravity.google:
+# arg (default false):
 #   INSTALL_AGY_CLI=true docker compose build
-# UNVERIFIED: the official installer is `curl -fsSL
-# https://antigravity.google/cli/install.sh | bash`; whether it honours a
-# version env var is unknown, so AGY_VERSION is passed as a best effort and
-# the installed binary is moved to /usr/local/bin so the unprivileged agent
-# user can run it. The pinned version (1.5.21) is what the provider was
-# written against; agy also runs a background auto-updater with no documented
-# off switch, so the running version may drift (see docs/providers/antigravity.md).
+# The official install.sh ignores version env vars and always installs the
+# latest build from its manifest, so it is NOT used: this pins the tarball URL
+# and sha512 per arch (checked with sha512sum) and verifies `agy --version`.
+# To bump: fetch
+#   https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+#   .../manifests/linux_arm64.json
+# and copy version, url and sha512 from each into the ARGs below. Builds need
+# storage.googleapis.com (plus the run.app manifest host only when bumping).
+# agy's background auto-updater can still drift the running version (see
+# docs/providers/antigravity.md).
 ARG INSTALL_AGY_CLI=false
-ARG AGY_CLI_VERSION=1.5.21
+ARG AGY_CLI_VERSION=1.5.22
+ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_CLI_SHA512_AMD64=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
+ARG AGY_CLI_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-arm/cli_linux_arm64.tar.gz
+ARG AGY_CLI_SHA512_ARM64=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
 RUN if [ "$INSTALL_AGY_CLI" = "true" ]; then \
-      export HOME=/tmp/agy-install && mkdir -p "$HOME" && \
-      curl -fsSL https://antigravity.google/cli/install.sh | AGY_VERSION="${AGY_CLI_VERSION}" bash && \
-      AGY_BIN="$(find "$HOME" -type f -name agy -perm -u+x | head -n1)" && \
-      test -n "$AGY_BIN" && install -m 0755 "$AGY_BIN" /usr/local/bin/agy && \
-      rm -rf "$HOME"; \
+      case "$TARGETARCH" in \
+        amd64) AGY_URL="$AGY_CLI_URL_AMD64"; AGY_SHA="$AGY_CLI_SHA512_AMD64" ;; \
+        arm64) AGY_URL="$AGY_CLI_URL_ARM64"; AGY_SHA="$AGY_CLI_SHA512_ARM64" ;; \
+        *) echo "unsupported TARGETARCH for agy: $TARGETARCH" >&2; exit 1 ;; \
+      esac && \
+      curl -fsSL -o /tmp/agy.tar.gz "$AGY_URL" && \
+      echo "$AGY_SHA  /tmp/agy.tar.gz" | sha512sum -c - && \
+      mkdir -p /tmp/agy-x && tar -xzf /tmp/agy.tar.gz -C /tmp/agy-x antigravity && \
+      install -m 0755 /tmp/agy-x/antigravity /usr/local/bin/agy && \
+      v="$(HOME=/tmp/agy-home timeout 30 agy --version | tr -d '[:space:]')" && \
+      { [ "$v" = "$AGY_CLI_VERSION" ] || { echo "agy version mismatch: got $v want $AGY_CLI_VERSION" >&2; exit 1; }; } && \
+      rm -rf /tmp/agy.tar.gz /tmp/agy-x /tmp/agy-home; \
     fi
 ENV SHELL=/bin/sh
 

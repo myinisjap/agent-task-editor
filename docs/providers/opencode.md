@@ -12,7 +12,7 @@ The `opencode` provider runs the [opencode](https://opencode.ai) CLI. opencode h
 
 ## How It Works
 
-Runs: `opencode run --format json [-m <model>] [--session <id>] [--variant <effort>] [-f <file> ...] -- <prompt>`
+Runs: `opencode run --format json [-m <model>] [--session <id>] [--variant <effort>] [-f <file> ...] -- "<short stub>"` with the real prompt piped on stdin (opencode appends stdin to the message; avoids the Linux 128 KiB argv limit)
 
 Output is parsed as NDJSON. The `--` separator prevents the prompt content from being interpreted as CLI flags. The `-f <file>` arguments (one per task attachment, see [Image Attachments](#image-attachments)) are always placed *before* the `--` separator — `-f`/`--file` is a variadic (array-type) option in opencode's yargs-based CLI, so a bare `-f a.png "<prompt>"` would swallow the prompt as a second file; repeating `-f` per path and keeping `--` immediately before the prompt guards against that.
 

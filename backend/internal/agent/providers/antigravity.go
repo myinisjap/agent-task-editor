@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -54,13 +55,43 @@ func antigravityResumeMissing(line string) bool {
 	return strings.Contains(l, `conversation "`) && strings.Contains(l, "not found")
 }
 
-// antigravityPermissionRule renders a shared "*"-glob command pattern as an
-// agy `command(<pattern>)` permission rule. The shared allow/deny lists are
-// globs only (there is no regex pattern convention in this codebase), so the
-// `regex:` form agy also supports is never emitted. UNVERIFIED: agy's matching
-// semantics changed between builds, so what a glob matches may differ.
+// antigravityPermissionRule translates a shared "*"-glob command pattern into
+// an agy permission rule. agy matches `command(<prefix>)` by strict prefix and
+// `command(regex:<re>)` by regex, so globs are not usable verbatim:
+//   - "regex:<re>" passes through as command(regex:<re>) (native agy rule).
+//   - no "*": command(<pattern>); under agy this is a prefix match, so it is
+//     broader than an exact match.
+//   - a single trailing "*": the star and preceding whitespace are stripped
+//     (as for qwen), giving a prefix rule: "git status*" -> command(git status).
+//     A bare "*" becomes command(regex:^.*$).
+//   - any other "*": an anchored regex, segments QuoteMeta'd and joined by
+//     ".*": "git push * --force" -> command(regex:^git push .* --force$).
+//
+// Returns "" for empty input; callers skip those.
 func antigravityPermissionRule(pattern string) string {
-	return "command(" + pattern + ")"
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return ""
+	}
+	if strings.HasPrefix(pattern, "regex:") {
+		return "command(" + pattern + ")"
+	}
+	n := strings.Count(pattern, "*")
+	if n == 0 {
+		return "command(" + pattern + ")"
+	}
+	if n == 1 && strings.HasSuffix(pattern, "*") {
+		prefix := strings.TrimRight(strings.TrimSuffix(pattern, "*"), " \t")
+		if prefix == "" {
+			return "command(regex:^.*$)"
+		}
+		return "command(" + prefix + ")"
+	}
+	parts := strings.Split(pattern, "*")
+	for i, seg := range parts {
+		parts[i] = regexp.QuoteMeta(seg)
+	}
+	return "command(regex:^" + strings.Join(parts, ".*") + "$)"
 }
 
 // antigravitySettingsContent renders the per-run `--settings` JSON:
@@ -72,14 +103,14 @@ func antigravitySettingsContent(allowlist, denylist []string, mcpEnv map[string]
 	perms := map[string]any{}
 	allow := []string{}
 	for _, p := range allowlist {
-		if p != "" {
-			allow = append(allow, antigravityPermissionRule(p))
+		if r := antigravityPermissionRule(p); r != "" {
+			allow = append(allow, r)
 		}
 	}
 	deny := []string{}
 	for _, p := range denylist {
-		if p != "" {
-			deny = append(deny, antigravityPermissionRule(p))
+		if r := antigravityPermissionRule(p); r != "" {
+			deny = append(deny, r)
 		}
 	}
 	if mcpEnv != nil {
@@ -224,6 +255,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
 	// Auto-updater: agy runs a background updater and no disable switch is
 	// documented (searched the CHANGELOG), so the pinned version can drift.
+	if err := checkArgvLimits("antigravity", args); err != nil {
+		return agent.Result{Status: "failed"}, false, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, false, err
