@@ -63,7 +63,7 @@ func writeModelsAgy(t *testing.T, body string) string {
 
 func TestListAntigravityModels_FakeBinary(t *testing.T) {
 	counter := filepath.Join(t.TempDir(), "count")
-	bin := writeModelsAgy(t, `[ "$*" = "models --output-format json" ] || exit 2
+	bin := writeModelsAgy(t, `[ "$*" = "--output-format json models" ] || exit 2
 echo x >> `+counter+`
 echo '{"models":[{"id":"m1"},{"id":"m2","default":true}]}'
 `)

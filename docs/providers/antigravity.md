@@ -4,12 +4,12 @@
   Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
-The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error.
+> **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21). `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
+>
+> Notes: `agy --version` prints a bare version (`agy version` is invalid). A run with no sign-in waits ~60s for
+> sign-in before failing.
 
-> **UNVERIFIED — experimental.** Nobody has run `agy` live against this provider yet. Everything below comes from the
-> agy CHANGELOG (1.0.0 – 1.5.21) and its GitHub issues, not from a live run. The parser is defensive (unknown events
-> and fields are logged as stdout, never fatal), and every assumption is marked *unverified* in the code and in the
-> capability matrix. A human should do the first live run and update this page.
+The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error.
 
 ## Install
 
@@ -23,9 +23,8 @@ INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
 
 **Permission rules:** the shared allow/deny command lists are translated to agy rules: a trailing `*` becomes a prefix (`rm -rf*` → `command(rm -rf)`), an inner `*` becomes an anchored regex (`git push * --force` → `command(regex:^git push .* --force$)`), and a `regex:<re>` pattern passes through. Deny rules apply even under `--dangerously-skip-permissions`.
 
-**Auto-updater:** agy runs a background auto-updater and no disable switch is documented (none found in the
-CHANGELOG). The running version can therefore drift from the pinned one; if the stream format changes, expect parser
-surprises.
+**Auto-updater:** the task runner, chat terminal, login terminal and models call set `AGY_CLI_DISABLE_AUTO_UPDATE=true`
+(the value must be exactly `true`; `1` still starts the updater).
 
 ## Authentication
 
@@ -61,11 +60,11 @@ agy -p "<prompt + system prompt>" --output-format stream-json --dangerously-skip
   OS sandbox (user namespaces) that Docker usually lacks, so it is not used.
 - `--model`: an unknown model exits non-zero (no silent fallback). `--effort low|medium|high|xhigh|max` comes from the
   agent config's effort.
-- **Model list (UI):** the model field is a dropdown filled from `agy models --output-format json`, run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. **Unverified:** the JSON shape; the parser accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
+- **Model list (UI):** the model field is a dropdown filled from `agy --output-format json models` (global flags must precede the subcommand), run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. **Unverified:** the JSON shape; the parser accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
 
 ## Permissions (`command_allowlist` / `command_denylist`)
 
-Written to a per-run settings file (private temp dir, mode 0600, removed after the run) passed with `--settings`:
+Written to a per-run settings file (agy accepts only the keys `permissions`, `model`, `modelProvider`, `orchestrator`, `agentMode`, `enableTerminalSandbox`, `allowNonWorkspaceAccess`, `toolPermission`, `artifactReviewPolicy`; unknown keys are fatal) (private temp dir, mode 0600, removed after the run) passed with `--settings`:
 
 ```json
 {"permissions": {"allow": ["command(git status*)", "mcp(task-editor/*)"], "deny": ["command(rm -rf*)"]}}
@@ -77,12 +76,17 @@ generated). **Unverified:** agy's matching semantics changed between builds, so 
 
 ## MCP task tools
 
-The task-editor sidecar (`signal_complete`, `request_human`, `update_task_notes`, `store_info`, `resolve_comment`,
-`create_subtask`) is written as an `mcpServers` block into the per-run settings file **and** into
-`mcp_config.json` in the same temp dir (agy's global location is `~/.gemini/config/mcp_config.json`). **Unverified:**
-whether `--settings` accepts MCP servers, and no per-run config-dir flag is documented. If agy does not load the
-sidecar, the runner still falls back to parsing `OUTCOME: success|failure` from the agent's text, as `opencode` does.
-The interactive chat terminal has no board MCP for this provider.
+The task-editor sidecar is **not wired** for agy. agy 1.5.22 rejects an `mcpServers` key in `--settings`
+(`Error: --settings: unknown setting "mcpServers"`) and reads MCP servers only from the global
+`~/.gemini/config/mcp_config.json` or a plugin's `mcp_config.json`. ate does not write the global file because parallel
+runs would race on it. The run outcome comes from the `OUTCOME: success|failure` text marker; the task tools
+(`update_task_notes`, `request_human`, subtasks, `resolve_comment`) are unavailable. The `mcp(task-editor/*)` allow
+rule is still emitted and harmless. The interactive chat terminal has no board MCP either.
+
+## Stream shape
+
+The terminal event is nested: `{"event":"result","result":{"conversation_id","status","response","error","num_turns","usage":{"input_tokens","output_tokens","thinking_tokens","cache_read_tokens","total_tokens"},"finished_reason"}}`.
+The parser also accepts the flat form and a nested `step_update` (`{"event":"step_update","step_update":{...}}`). Thinking tokens are priced as output and `cache_read_tokens` as cached input (unverified whether `input_tokens` already includes cache reads).
 
 ## Resume
 

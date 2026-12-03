@@ -91,16 +91,19 @@ func TestAntigravityEffort(t *testing.T) {
 }
 
 func TestAntigravitySettingsContent(t *testing.T) {
-	data, err := antigravitySettingsContent([]string{"git status*"}, []string{"rm -rf*", ""}, map[string]string{"RUN_ID": "r"}, "/bin/mcp")
+	data, err := antigravitySettingsContent([]string{"git status*"}, []string{"rm -rf*", ""}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, bad := top["mcpServers"]; bad || len(top) != 1 {
+		t.Errorf("settings keys must be only permissions, got %s", data)
+	}
 	var got struct {
 		Permissions struct{ Allow, Deny []string }
-		MCPServers  map[string]struct {
-			Command string
-			Env     map[string]string
-		} `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
@@ -111,11 +114,8 @@ func TestAntigravitySettingsContent(t *testing.T) {
 	if len(got.Permissions.Allow) != 2 || got.Permissions.Allow[0] != "command(git status)" || got.Permissions.Allow[1] != "mcp(task-editor/*)" {
 		t.Errorf("allow = %v", got.Permissions.Allow)
 	}
-	if s := got.MCPServers["task-editor"]; s.Command != "/bin/mcp" || s.Env["RUN_ID"] != "r" {
-		t.Errorf("mcpServers = %+v", got.MCPServers)
-	}
 
-	data, _ = antigravitySettingsContent(nil, nil, nil, "")
+	data, _ = antigravitySettingsContent(nil, nil, false)
 	if string(data) != "{}" {
 		t.Errorf("empty settings = %s", data)
 	}

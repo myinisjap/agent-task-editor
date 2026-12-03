@@ -13,7 +13,7 @@ Each provider file describes the credentials, MCP support, limitations, and setu
 | `opencode` | [opencode.md](opencode.md) | ✅ All 5 | `opencode` | MCP via inline `OPENCODE_CONFIG_CONTENT` (no `--mcp-config` flag); text OUTCOME marker kept as a fallback |
 | `qwen_code` | [qwen_code.md](qwen_code.md) | ✅ All 5 | `qwen` | Same MCP support as `claude` |
 | `codex_cli` | [codex_cli.md](codex_cli.md) | ✅ All 5 | `codex` | Per-run isolated `CODEX_HOME`; native sandbox/approval system |
-| `antigravity` | [antigravity.md](antigravity.md) | ✅ (unverified) | `agy` | Google sign-in or `GEMINI_API_KEY`; MCP via per-run `--settings`, OUTCOME text fallback; **unverified against a live CLI** |
+| `antigravity` | [antigravity.md](antigravity.md) | ✅ (unverified) | `agy` | Google sign-in or `GEMINI_API_KEY`; no MCP sidecar (OUTCOME text marker); **unverified against a live CLI** |
 
 ## MCP Tool Availability by Provider
 

@@ -88,3 +88,100 @@ func TestClassifyAgyJSON_StepRules(t *testing.T) {
 		t.Errorf("thinking counted: %+v", ev)
 	}
 }
+
+func TestClassifyAgyNestedResult(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"done\nOUTCOME: success","duration_seconds":3,"num_turns":2,"usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":5,"cache_read_tokens":40,"total_tokens":165},"finished_reason":"stop"}}`)
+	if !ev.IsResult || ev.SessionID != "c1" || ev.Status != "SUCCESS" || ev.Outcome != "success" {
+		t.Fatalf("got %+v", ev)
+	}
+	if ev.Usage == nil || ev.Usage.InputTokens != 100 || ev.Usage.OutputTokens != 25 || ev.Usage.CachedInputTokens != 40 {
+		t.Fatalf("usage = %+v", ev.Usage)
+	}
+}
+
+func TestClassifyAgyNestedResultError(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"result","result":{"status":"ERROR","error":"boom","finished_reason":"error"}}`)
+	if ev.Status != "ERROR" {
+		t.Fatalf("got %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"result","result":{"status":"ERROR","error":{"message":"x"}}}`)
+	if ev.Status != "ERROR" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestClassifyAgyNestedStepUpdate(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"step_update","step_update":{"step_type":"run_command","status":"DONE","step_index":3}}`)
+	if !ev.ToolStep || ev.StepKey != "3" {
+		t.Fatalf("got %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","step_update":{"step_type":"planner_response","status":"DONE","text":"ok OUTCOME: success"}}`)
+	if ev.ToolStep || ev.Outcome != "success" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestClassifyAgyFlatResultStringKey(t *testing.T) {
+	ev := classifyAgyJSON(`{"type":"result","result":"hello OUTCOME: failure","status":"SUCCESS"}`)
+	if !ev.IsResult || ev.Status != "SUCCESS" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestClassifyAgyJSON_LiveCapture(t *testing.T) {
+	f, err := os.Open("testdata/agy_live.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var (
+		sid, outcome string
+		steps        int
+		seen         = map[string]bool{}
+		stepUsage    agyStepUsage
+		result       agyEvent
+	)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		ev := classifyAgyJSON(sc.Text())
+		if ev.SessionID != "" {
+			sid = ev.SessionID
+		}
+		if ev.ToolStep && !seen[ev.StepKey] {
+			seen[ev.StepKey] = true
+			steps++
+		}
+		if ev.StepUsage != nil {
+			stepUsage.add(ev.StepUsage)
+		}
+		if ev.Outcome != "" {
+			outcome = ev.Outcome
+		}
+		if ev.IsResult {
+			result = ev
+		}
+	}
+	if sid != "4517886c-2b2a-4a75-ae55-1dfc7a689bb9" || outcome != "success" {
+		t.Errorf("sid=%q outcome=%q", sid, outcome)
+	}
+	// Only the DONE tool step counts: not user_input, agent_response,
+	// system_message, nor the ACTIVE tool update.
+	if steps != 1 {
+		t.Errorf("steps = %d, want 1", steps)
+	}
+	// Per-step usage: thinking counted as output, cache_read as cached.
+	if !stepUsage.seen || stepUsage.sum.InputTokens != 12225 || stepUsage.sum.OutputTokens != 120+75+149+147 || stepUsage.sum.CachedInputTokens != 7934 {
+		t.Errorf("stepUsage = %+v", stepUsage)
+	}
+	if result.Status != "SUCCESS" || result.Usage == nil || result.Usage.OutputTokens != 269+222 {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+func TestParseAntigravityModels_Live(t *testing.T) {
+	data := `{"conversation_id":"","status":"SUCCESS","response":"a\tA\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0},"command":{"name":"models","data":{"models":[{"id":"gemini-4-hydrogen-high","label":"Gemini 4 Hydrogen (High)"},{"id":"gemini-4-hydrogen-xhigh","label":"Gemini 4 Hydrogen (XHigh)"},{"id":"gemini-4-hydrogen-medium","label":"M"},{"id":"gemini-4-hydrogen-low","label":"L"}]}}}`
+	models, def, err := parseAntigravityModels([]byte(data))
+	if err != nil || len(models) != 4 || def != "gemini-4-hydrogen-high" || models[3] != "gemini-4-hydrogen-low" {
+		t.Errorf("models=%v def=%q err=%v", models, def, err)
+	}
+}

@@ -199,6 +199,9 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 		cmd.Env = append(cmd.Env, "DISABLE_AUTOUPDATER=1")
 	case "opencode":
 		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1")
+	case "antigravity":
+		// Must be exactly "true"; "1" still starts agy's updater.
+		cmd.Env = append(cmd.Env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	}
 	if provider == "claude" {
 		home, _ := os.UserHomeDir()

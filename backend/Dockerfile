@@ -163,8 +163,8 @@ RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${O
 #   .../manifests/linux_arm64.json
 # and copy version, url and sha512 from each into the ARGs below. Builds need
 # storage.googleapis.com (plus the run.app manifest host only when bumping).
-# agy's background auto-updater can still drift the running version (see
-# docs/providers/antigravity.md).
+# agy auto-updater is disabled at runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true
+# (see docs/providers/antigravity.md).
 ARG INSTALL_AGY_CLI=false
 ARG AGY_CLI_VERSION=1.5.22
 ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz

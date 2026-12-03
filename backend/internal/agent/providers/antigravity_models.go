@@ -31,7 +31,7 @@ var (
 	antigravityModelsCache = map[string]antigravityModelsEntry{}
 )
 
-// ListAntigravityModels runs `agy models --output-format json` as the agent
+// ListAntigravityModels runs `agy --output-format json models` as the agent
 // user with the antigravity env allowlist. Only successful results are cached.
 func ListAntigravityModels(ctx context.Context, binary string) ([]string, string, error) {
 	if binary == "" {
@@ -46,8 +46,8 @@ func ListAntigravityModels(ctx context.Context, binary string) ([]string, string
 
 	ctx, cancel := context.WithTimeout(ctx, antigravityModelsTimeout)
 	defer cancel()
-	cmd := newCLICommand(ctx, binary, "models", "--output-format", "json")
-	cmd.Env = agentuser.Env(providerBaseEnv(antigravityEnvAllowlist))
+	cmd := newCLICommand(ctx, binary, "--output-format", "json", "models")
+	cmd.Env = agentuser.Env(append(providerBaseEnv(antigravityEnvAllowlist), antigravityDisableAutoUpdateEnv))
 	cmd.Dir = os.TempDir()
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedBuffer{buf: &stderr, max: 4096}
@@ -92,9 +92,10 @@ var (
 	agyDefaultStr  = []string{"default", "default_model", "defaultModel", "current"}
 )
 
-// parseAntigravityModels parses `agy models --output-format json` output.
-// UNVERIFIED: the real JSON shape has not been seen live, so this accepts
-// several plausible shapes.
+// parseAntigravityModels parses `agy --output-format json models` output.
+// Live shape: result-style envelope with command.data.models[] of {id,label}
+// (no default flag, so the first entry is the default); other plausible
+// shapes are still accepted.
 func parseAntigravityModels(data []byte) ([]string, string, error) {
 	var v any
 	if err := json.Unmarshal(bytes.TrimSpace(data), &v); err != nil {
@@ -102,6 +103,12 @@ func parseAntigravityModels(data []byte) ([]string, string, error) {
 	}
 	var wrapperDefault string
 	if obj, ok := v.(map[string]any); ok {
+		// Live shape (agy 1.5.21): the list is at command.data.models[].
+		if cmd, ok := obj["command"].(map[string]any); ok {
+			if d, ok := cmd["data"].(map[string]any); ok {
+				obj = d
+			}
+		}
 		var arr any
 		for _, k := range agyWrapKeys {
 			if a, ok := obj[k].([]any); ok {
