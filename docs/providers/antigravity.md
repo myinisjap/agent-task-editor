@@ -19,16 +19,9 @@ Not installed by default. Build the backend image with the build arg:
 INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
 ```
 
-<<<<<<< HEAD
-`backend/Dockerfile` runs the official installer (`curl -fsSL https://antigravity.google/cli/install.sh | bash`), pins
-`AGY_CLI_VERSION` (passed to the installer as `AGY_VERSION`, but `install.sh` ignores it and installs the latest, 1.5.22 at time of writing) and
-moves the binary to `/usr/local/bin/agy` so the unprivileged agent user can run it. The `-all-cli` release image
-includes it.
-=======
 `backend/Dockerfile` does not use the official `install.sh` (it ignores version env vars and always installs the latest build). Instead it downloads a pinned tarball per arch (`AGY_CLI_URL_AMD64` / `AGY_CLI_URL_ARM64`), verifies it with the pinned sha512 (`AGY_CLI_SHA512_*`), installs the `antigravity` binary as `/usr/local/bin/agy`, and fails the build if `agy --version` differs from `AGY_CLI_VERSION` (1.5.22). To bump, copy `version`, `url` and `sha512` from the `linux_amd64.json` and `linux_arm64.json` manifests under `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/`. Builds need `storage.googleapis.com`; the run.app manifest host is only needed when bumping. The `-all-cli` release image includes it.
 
 **Permission rules:** the shared allow/deny command lists are translated to agy rules: a trailing `*` becomes a prefix (`rm -rf*` → `command(rm -rf)`), an inner `*` becomes an anchored regex (`git push * --force` → `command(regex:^git push .* --force$)`), and a `regex:<re>` pattern passes through. Deny rules apply even under `--dangerously-skip-permissions`.
->>>>>>> origin/main
 
 **Auto-updater:** the task runner, chat terminal, login terminal and models call set `AGY_CLI_DISABLE_AUTO_UPDATE=true`
 (the value must be exactly `true`; `1` still starts the updater).

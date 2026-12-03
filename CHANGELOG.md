@@ -21,12 +21,9 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
-<<<<<<< HEAD
 - Antigravity (agy 1.5.22): runs no longer fail at startup on the rejected `mcpServers` setting (the MCP sidecar is not wired for agy; the outcome comes from the `OUTCOME:` marker). Nested `result`/`step_update` events are now parsed (resume session id, ERROR status, outcome, token usage including thinking/cache tokens, max_turns), the models list uses `agy --output-format json models`, and the agy auto-updater is disabled via `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
-=======
 - **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
 - **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
->>>>>>> origin/main
 
 ## [1.2.0] - 2026-12-02
 

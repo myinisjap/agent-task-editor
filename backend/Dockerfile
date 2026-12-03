@@ -155,13 +155,6 @@ RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${O
 # Antigravity CLI (antigravity provider; `agy`) is also gated behind a build
 # arg (default false):
 #   INSTALL_AGY_CLI=true docker compose build
-<<<<<<< HEAD
-# The official installer is `curl -fsSL https://antigravity.google/cli/install.sh | bash`.
-# install.sh ignores AGY_VERSION and installs the latest (1.5.22 at time of
-# writing); AGY_VERSION is passed anyway. The binary is moved to /usr/local/bin
-# so the unprivileged agent user can run it. agy's auto-updater is disabled at
-# runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true (see docs/providers/antigravity.md).
-=======
 # The official install.sh ignores version env vars and always installs the
 # latest build from its manifest, so it is NOT used: this pins the tarball URL
 # and sha512 per arch (checked with sha512sum) and verifies `agy --version`.
@@ -170,9 +163,8 @@ RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${O
 #   .../manifests/linux_arm64.json
 # and copy version, url and sha512 from each into the ARGs below. Builds need
 # storage.googleapis.com (plus the run.app manifest host only when bumping).
-# agy's background auto-updater can still drift the running version (see
-# docs/providers/antigravity.md).
->>>>>>> origin/main
+# agy auto-updater is disabled at runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true
+# (see docs/providers/antigravity.md).
 ARG INSTALL_AGY_CLI=false
 ARG AGY_CLI_VERSION=1.5.22
 ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
