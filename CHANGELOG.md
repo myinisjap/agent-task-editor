@@ -25,6 +25,10 @@ triggers the "Release" workflow the same way.
 - **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
 - **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
 
+### Changed
+
+- **Dependency updates:** frontend `lucide-react` 1.85.0→1.86.0, `@vitejs/plugin-react` 6.3.0→6.3.1. Go direct dependencies already current. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated indirect Go modules (from golang-migrate's module graph).
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed
