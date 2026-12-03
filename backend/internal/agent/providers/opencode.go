@@ -48,13 +48,13 @@ func (r *OpencodeRunner) binary() string {
 // told otherwise (verified against opencode-ai v1.19.1).
 const opencodeDefaultAgent = "build"
 
-// opencodeMaxStepsMessage is the text opencode prints (verified against
-// opencode-ai v1.19.1's agent loop) when agent.<name>.steps is reached.
-// classifyOpencodeJSON has no typed classification for this (opencode
-// doesn't emit a distinct event type for it), so Run sniffs stdout/stderr
-// lines for this substring as the config-side max-turns signal, backed up
-// by a runner-side step_finish counter (see Run) in case this text changes
-// or the config key is ignored by the installed opencode version.
+// opencodeMaxStepsMessage is the text of the prompt opencode injects into the
+// *model* on its final allowed step (agent.<name>.steps). The CLI never prints
+// it, so sniffing stderr/non-JSON stdout for it is best-effort only; it must
+// not be sniffed in JSON text events (agent prose, see #335). The real
+// detection is the step count: a run that finished with steps >= max_turns
+// and no outcome is treated as ErrMaxTurns (see Run), backed by the
+// stepCount > maxTurns runner-side kill.
 const opencodeMaxStepsMessage = "maximum steps for this agent have been reached"
 
 // opencodeConfigContent builds the JSON value for OPENCODE_CONFIG_CONTENT.
@@ -76,11 +76,10 @@ const opencodeMaxStepsMessage = "maximum steps for this agent have been reached"
 //     "task-editor" entry's command/environment are built from the exact
 //     same env map used for the file-based MCPManager config (see
 //     mcpSidecarEnv in codex.go, reused here), so it carries the sidecar's
-//     scoped token / RESULT_FILE handoff per ADR 0004. Tool naming on the
-//     opencode side has NOT been verified live (no opencode binary
-//     available while writing this); buildSystemPrompt's mcp__task-editor__*
-//     names are passed through unchanged, and the text OUTCOME: fallback
-//     above is kept specifically as the safety net if that naming is wrong.
+//     scoped token / RESULT_FILE handoff per ADR 0004. opencode exposes
+//     MCP tools as "<server>_<tool>" (e.g. task-editor_signal_complete);
+//     prompt.go's mcpToolName rewrites the prompt's tool names to match, and
+//     the text OUTCOME: fallback above remains the safety net.
 //   - permission, mapping command_denylist/command_allowlist onto opencode's
 //     bash permission policy. opencode run auto-rejects any "ask"
 //     permission unless --auto is passed (deliberately never passed here),
@@ -435,6 +434,7 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 		sessionID   string
 		rateLimited bool
 		transient   bool
+		apiErr      *opencodeError // most severe typed JSON error event seen
 		// usage accumulates every step_finish's cost/tokens seen this run.
 		// step_finish fires once per *step*, not once per run, and its
 		// cost/tokens are per-step deltas (verified against opencode-ai
@@ -460,7 +460,7 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 				return
 			}
 			rawDump.WriteLine(line)
-			entry, parsed, u, sid, parsedJSON := classifyOpencodeJSON(line)
+			entry, parsed, u, sid, parsedJSON, oe := classifyOpencodeJSON(line)
 			logCh <- entry
 			if parsed != "" {
 				mu.Lock()
@@ -483,6 +483,19 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 				usage = sumRunUsage(usage, u)
 				mu.Unlock()
 			}
+			if oe != nil {
+				mu.Lock()
+				if apiErr == nil || opencodeErrRank(oe.Class) >= opencodeErrRank(apiErr.Class) {
+					apiErr = oe
+				}
+				switch oe.Class {
+				case agent.ClassRateLimit:
+					rateLimited = true
+				case agent.ClassTransient:
+					transient = true
+				}
+				mu.Unlock()
+			}
 			if parsedJSON && opencodeIsStepFinish(line) {
 				mu.Lock()
 				stepCount++
@@ -498,16 +511,10 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 				}
 				mu.Unlock()
 			}
-			// opencode has no typed error classification (unlike
-			// claude/qwen's Class or codex's Classification return), so the
-			// raw-line sniff below is opencode's only rate-limit/transient
-			// signal on stdout. Scope it to lines that never parsed as JSON:
-			// a successfully-parsed event's Content is the agent's own
-			// prose/tool output, and sniffing it is pure false-positive
-			// surface (see issue #335). A rate limit reported only inside a
-			// structured event body would no longer be caught here — accept
-			// this; opencode CLI errors also surface on stderr (still
-			// unconditionally sniffed below) and via non-zero exit.
+			// Typed JSON error events are classified above (oe). The raw-line
+			// sniff below only covers lines that never parsed as JSON: a parsed
+			// event's Content is the agent's own prose/tool output, and sniffing
+			// it is pure false-positive surface (see issue #335).
 			if !parsedJSON {
 				if is429Line(line) {
 					mu.Lock()
@@ -618,6 +625,23 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 		priceRun(&res)
 		return res, info, &agent.ErrTransient{Cause: fmt.Errorf("opencode run timed out")}
 	}
+	// Typed JSON error events apply whatever the exit code: opencode may
+	// exit 0 after emitting an error event.
+	mu.Lock()
+	ae := apiErr
+	mu.Unlock()
+	if ae != nil {
+		switch ae.Class {
+		case agent.ClassRateLimit:
+			res := agent.Result{Status: "failed", SessionID: finalSession}
+			priceRun(&res)
+			return res, info, &agent.ErrRateLimit{ResetAt: ae.ResetAt, Message: "opencode: " + ae.logLine()}
+		case agent.ClassTransient:
+			res := agent.Result{Status: "failed", SessionID: finalSession}
+			priceRun(&res)
+			return res, info, &agent.ErrTransient{Cause: fmt.Errorf("opencode: %s", ae.logLine())}
+		}
+	}
 	if err != nil {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("opencode exited: %v", err), At: time.Now()}
 		mu.Lock()
@@ -636,6 +660,35 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 		}
 	}
 
+	if ae != nil && err == nil {
+		// Auth (the logged error line makes the pool's hasLoginError escalate
+		// to waiting_human + provider pause) or a genuine error: the run
+		// failed even though opencode exited 0, overriding any outcome.
+		mcpOutcome := outcome
+		if mcpCfg != nil {
+			if r := mcpCfg.ReadResult(); r.Outcome != "" {
+				mcpOutcome = r.Outcome
+			}
+		}
+		if mcpOutcome != "" {
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: exitErrorOutcomeMsg("opencode", mcpOutcome), At: time.Now()}
+		}
+		res := agent.Result{Status: "failed", SessionID: finalSession}
+		priceRun(&res)
+		return res, info, nil
+	}
+
+	// maxTurnsFailure builds the ErrMaxTurns result for a run that used every
+	// allowed step without producing an outcome. opencode injects its
+	// max-steps prompt on the last step, disables tools and exits 0, so the
+	// stepCount > maxTurns backstop never fires for it.
+	maxTurnsFailure := func() (agent.Result, opencodeAttemptInfo, error) {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("opencode reached max_turns (%d steps); stopping the run", maxTurns), At: time.Now()}
+		res := agent.Result{Status: "failed", SessionID: finalSession}
+		priceRun(&res)
+		return res, info, &agent.ErrMaxTurns{MaxTurns: int(maxTurns)}
+	}
+
 	// MCP result takes priority; fall back to OUTCOME text parsing if the
 	// agent completed without calling signal_complete (mirrors qwen.go's
 	// equivalent block).
@@ -649,6 +702,9 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 		// merge it in here.
 		priceRun(&res)
 		res.SessionID = finalSession
+		if err == nil && res.Outcome == "" && steps >= maxTurns {
+			return maxTurnsFailure()
+		}
 		// Any non-zero exit from the opencode binary means something went
 		// wrong (e.g. auth error, crash, bad config). Even if a
 		// signal_complete outcome was recorded, a non-zero exit overrides it
@@ -686,7 +742,25 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 		return res, info, nil
 	}
 
+	if outcome == "" && steps >= maxTurns {
+		return maxTurnsFailure()
+	}
+
 	res := agent.Result{Status: "completed", Outcome: outcome, SessionID: finalSession}
 	priceRun(&res)
 	return res, info, nil
+}
+
+// opencodeErrRank orders error classes so the most actionable typed error
+// wins when several error events appear in one run.
+func opencodeErrRank(c agent.Classification) int {
+	switch c {
+	case agent.ClassRateLimit:
+		return 4
+	case agent.ClassAuth:
+		return 3
+	case agent.ClassTransient:
+		return 2
+	}
+	return 1
 }

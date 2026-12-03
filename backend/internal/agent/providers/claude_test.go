@@ -409,6 +409,29 @@ func TestMain(m *testing.M) {
 		}
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
+	case "err_429_exit0":
+		fmt.Println(`{"type":"error","sessionID":"oc-e","error":{"name":"APIError","data":{"message":"rate limited","statusCode":429,"isRetryable":true,"responseHeaders":{"Retry-After":"120"}}}}`)
+		os.Exit(0)
+	case "err_auth_exit0":
+		fmt.Println(`{"type":"error","sessionID":"oc-e","error":{"name":"ProviderAuthError","data":{"providerID":"anthropic","message":"bad key"}}}`)
+		os.Exit(0)
+	case "err_503_exit0":
+		fmt.Println(`{"type":"error","sessionID":"oc-e","error":{"name":"APIError","data":{"message":"overloaded","statusCode":503,"isRetryable":true}}}`)
+		os.Exit(0)
+	case "err_genuine_after_success":
+		fmt.Println(`{"type":"text","sessionID":"oc-e","part":{"type":"text","text":"OUTCOME: success"}}`)
+		fmt.Println(`{"type":"error","sessionID":"oc-e","error":{"name":"ContextOverflowError","data":{"message":"too long"}}}`)
+		os.Exit(0)
+	case "two_steps_no_outcome":
+		fmt.Println(`{"type":"text","sessionID":"oc-s","part":{"type":"text","text":"working"}}`)
+		fmt.Println(`{"type":"step_finish","sessionID":"oc-s","part":{"reason":"tool_calls"}}`)
+		fmt.Println(`{"type":"step_finish","sessionID":"oc-s","part":{"reason":"tool_calls"}}`)
+		os.Exit(0)
+	case "two_steps_with_outcome":
+		fmt.Println(`{"type":"step_finish","sessionID":"oc-s","part":{"reason":"tool_calls"}}`)
+		fmt.Println(`{"type":"text","sessionID":"oc-s","part":{"type":"text","text":"OUTCOME: success"}}`)
+		fmt.Println(`{"type":"step_finish","sessionID":"oc-s","part":{"reason":"stop"}}`)
+		os.Exit(0)
 	case "max_steps_message":
 		// opencode's own config-side stop message (agent.<name>.steps
 		// reached), exit 0 — proves the text-sniff detector sets

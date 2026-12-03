@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **opencode:** JSON `error` events are now classified (429 → rate limit with the reset time from response headers, auth errors → waiting_human, 5xx → transient retry, anything else fails the run) even when opencode exits 0; runs that use all `max_turns` steps without an outcome now fail as max_turns instead of "completed, no outcome"; the system prompt uses opencode's real MCP tool names (`task-editor_<tool>`); failed tool calls are logged as tool results and prompt-cache reads are reported as cached input tokens.
 - **Qwen Code:** a 429 storm now returns a rate limit straight away, so the usage pool blocks and failover runs, instead of burning the whole run timeout. `error_during_execution` results are classified from `error.message`, so connection errors now count as transient. The 0.29.x "No saved session found" resume error now triggers the cold-start fallback. The ineffective `NO_UPDATE_NOTIFIER` env var has been removed.
 - **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
 - **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
