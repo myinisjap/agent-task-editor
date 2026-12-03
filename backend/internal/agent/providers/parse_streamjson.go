@@ -42,6 +42,11 @@ type streamEvent struct {
 	// session limit · resets 6pm (America/Chicago)". Used by the claude
 	// provider to derive an exact rate-limit reset time.
 	ResultText string
+	// RateLimitRetry is true for a provider-reported retry of a rate-limited
+	// request (qwen system/retry with a 429 reason). The caller should stop
+	// the CLI and return ErrRateLimit instead of waiting out the CLI's own
+	// backoff.
+	RateLimitRetry bool
 	// APIErrorStatus is the "result" event's api_error_status field (0 if
 	// absent/not a result event) — the structured HTTP status code
 	// Anthropic returns alongside the human-readable result text. Preferred

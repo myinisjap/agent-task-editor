@@ -29,6 +29,8 @@ func TestClassifyLine(t *testing.T) {
 		{"not logged in", "Error: Not logged in", ClassAuth},
 		{"please run login", "Please run /login to continue", ClassAuth},
 		{"codex missing bearer", "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", ClassAuth},
+		{"qwen 401", "[API Error: 401 Incorrect API key provided]", ClassAuth},
+		{"invalid api key", "Invalid API key", ClassAuth},
 		{"codex 401", "HTTP error: 401 Unauthorized, url: wss://api.openai.com/v1/responses", ClassAuth},
 
 		// Transient.
