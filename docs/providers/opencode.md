@@ -12,7 +12,7 @@ The `opencode` provider runs the [opencode](https://opencode.ai) CLI. opencode h
 
 ## How It Works
 
-Runs: `opencode run --format json [-m <model>] [--session <id>] [--variant <effort>] [-f <file> ...] -- <prompt>`
+Runs: `opencode run --format json [-m <model>] [--session <id>] [--variant <effort>] [-f <file> ...] -- "<short stub>"` with the real prompt piped on stdin (opencode appends stdin to the message; avoids the Linux 128 KiB argv limit)
 
 Output is parsed as NDJSON. The `--` separator prevents the prompt content from being interpreted as CLI flags. The `-f <file>` arguments (one per task attachment, see [Image Attachments](#image-attachments)) are always placed *before* the `--` separator — `-f`/`--file` is a variadic (array-type) option in opencode's yargs-based CLI, so a bare `-f a.png "<prompt>"` would swallow the prompt as a second file; repeating `-f` per path and keeping `--` immediately before the prompt guards against that.
 
@@ -57,7 +57,7 @@ allowlisted) plus `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
 and this agent config's own `env` field. Any other backend env var will not
 reach the CLI.
 
-`OPENCODE_DISABLE_AUTOUPDATE=1` is automatically set in the environment (headless runs and the interactive chat terminal) so the CLI never self-updates away from the version pinned by `OPENCODE_CLI_VERSION` in the backend `Dockerfile` — mirroring `claude`'s `DISABLE_AUTOUPDATER` and `qwen_code`'s `NO_UPDATE_NOTIFIER`.
+`OPENCODE_DISABLE_AUTOUPDATE=1` is automatically set in the environment (headless runs and the interactive chat terminal) so the CLI never self-updates away from the version pinned by `OPENCODE_CLI_VERSION` in the backend `Dockerfile` — mirroring `claude`'s `DISABLE_AUTOUPDATER`.
 
 ## MCP Tools
 

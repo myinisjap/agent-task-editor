@@ -1,0 +1,1 @@
+{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"qwen-err-session","usage":{"input_tokens":10,"output_tokens":2},"error":{"message":"[API Error: Connection error. (cause: fetch failed)]"}}

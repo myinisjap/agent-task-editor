@@ -44,7 +44,7 @@ func buildPrompt(input agent.RunInput) string {
 }
 
 // buildResumePrompt is the prompt for a run that resumes a prior provider
-// session (claude --resume). The resumed conversation already contains the
+// session (claude --resume, codex exec resume, …). The resumed conversation already contains the
 // task context (title, description, notes, prior work) as its own turns, so
 // only the *new* information is sent as the next message.
 func buildResumePrompt(input agent.RunInput) string {

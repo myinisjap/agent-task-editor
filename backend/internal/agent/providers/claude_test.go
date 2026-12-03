@@ -281,6 +281,28 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success","session_id":"qwen-fresh-session"}`)
 		os.Exit(0)
+	case "retry_429_stream", "retry_429_stderr", "error_result_exit1", "error_result_exit0":
+		fx := os.Getenv("QWEN_TEST_FIXTURE")
+		b, _ := os.ReadFile(fx)
+		fmt.Print(string(b))
+		switch os.Getenv("QWEN_TEST_HELPER") {
+		case "retry_429_stream":
+			time.Sleep(30 * time.Second)
+		case "retry_429_stderr":
+			fmt.Fprintln(os.Stderr, "Retrying in 60s (attempt 1/10): [API Error: 429 Too Many Requests]")
+			time.Sleep(30 * time.Second)
+		case "error_result_exit1":
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "resume_missing_v029":
+		if slices.Contains(os.Args, "--resume") {
+			fmt.Println(`{"type":"system","subtype":"init","session_id":"gone-session"}`)
+			fmt.Fprintln(os.Stderr, "No saved session found with ID gone-session. Run `qwen --resume` to choose from available sessions.")
+			os.Exit(1)
+		}
+		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success","session_id":"qwen-fresh-session"}`)
+		os.Exit(0)
 	case "error_max_turns":
 		// Simulate: qwen exhausts its configured --max-session-turns and
 		// exits 0 (mirrors claude's error_max_turns behavior).

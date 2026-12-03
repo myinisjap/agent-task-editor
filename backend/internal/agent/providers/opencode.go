@@ -267,12 +267,20 @@ func buildOpencodeArgs(input agent.RunInput) []string {
 	// as prior conversation turns, so only the new information (human
 	// reply, feedback, open review comments) is sent as the next message —
 	// same rationale as claude.go/qwen.go's identical --resume handling.
-	prompt := buildPrompt(input)
-	if input.ResumeSessionID != "" {
-		prompt = buildResumePrompt(input)
-	}
-	args = append(args, "--", prompt)
+	// The real prompt goes on stdin (opencode appends it to the message) to
+	// avoid the argv size limit; see opencodePrompt.
+	args = append(args, "--", opencodeArgvMessage)
 	return args
+}
+
+const opencodeArgvMessage = "Follow the task instructions below."
+
+// opencodePrompt is the prompt piped on stdin.
+func opencodePrompt(input agent.RunInput) string {
+	if input.ResumeSessionID != "" {
+		return buildResumePrompt(input)
+	}
+	return buildPrompt(input)
 }
 
 // opencodeAttemptInfo carries the signals runAttempt observed that Run needs
@@ -382,15 +390,19 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 	// Force-disabled: the CLI self-updating mid-run inside a container we
 	// version and rebuild ourselves (OPENCODE_CLI_VERSION in
 	// backend/Dockerfile) would silently drift the running binary away from
-	// what's pinned. Mirrors claude's DISABLE_AUTOUPDATER and qwen's
-	// NO_UPDATE_NOTIFIER above. Appended last so it always wins over any
+	// what's pinned. Mirrors claude's DISABLE_AUTOUPDATER.
+	// Appended last so it always wins over any
 	// operator-set OPENCODE_DISABLE_AUTOUPDATE in the backend's own env.
 	env = append(env, "OPENCODE_DISABLE_AUTOUPDATE=1")
+	if err := checkArgvLimits("opencode", args); err != nil {
+		return agent.Result{Status: "failed"}, info, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	cmd := newCLICommand(procCtx, runBinary, runArgs...)
+	cmd.Stdin = stdinPrompt(opencodePrompt(input))
 	cmd.Dir = input.RepoPath
 	cmd.Env = agentuser.Env(env) // HOME etc. of the agent account when isolated
 

@@ -104,6 +104,8 @@ type codexItemEnvelope struct {
 	Type string `json:"type"`
 	// AgentMessage / Reasoning
 	Text string `json:"text"`
+	// Error items (codex >=0.173 emits "message"; older builds used "text")
+	Message string `json:"message"`
 	// CommandExecution
 	Command          string `json:"command"`
 	AggregatedOutput string `json:"aggregated_output"`
@@ -157,7 +159,11 @@ func classifyCodexItem(item *codexItemEnvelope, line string, completed bool) (ag
 	case "file_change", "web_search", "todo_list":
 		return agent.LogEntry{Type: agent.LogSystem, Content: line, At: time.Now()}, "", nil, agent.ClassNone, ""
 	case "error":
-		return agent.LogEntry{Type: agent.LogSystem, Content: line, At: time.Now()}, "", nil, agent.ClassifyLine(item.Text), ""
+		msg := item.Message
+		if msg == "" {
+			msg = item.Text
+		}
+		return agent.LogEntry{Type: agent.LogSystem, Content: line, At: time.Now()}, "", nil, agent.ClassifyLine(msg), ""
 	default:
 		return agent.LogEntry{Type: agent.LogStdout, Content: line, At: time.Now()}, "", nil, agent.ClassNone, ""
 	}

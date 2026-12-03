@@ -11,6 +11,8 @@ Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-form
 > Notes: `agy --version` prints a bare version (`agy version` is invalid). A run with no sign-in waits ~60s for
 > sign-in before failing.
 
+The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error.
+
 ## Install
 
 Not installed by default. Build the backend image with the build arg:

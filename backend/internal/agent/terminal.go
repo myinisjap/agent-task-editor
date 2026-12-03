@@ -328,8 +328,8 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	switch provider {
 	case "claude":
 		cmd.Env = append(cmd.Env, "DISABLE_AUTOUPDATER=1")
-	case "qwen_code":
-		cmd.Env = append(cmd.Env, "NO_UPDATE_NOTIFIER=1")
+	// qwen_code: NO_UPDATE_NOTIFIER is never read by qwen (0.25.2/0.29.2);
+	// auto-update is the general.enableAutoUpdate setting, which ate doesn't set.
 	case "opencode":
 		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1")
 	case "antigravity":

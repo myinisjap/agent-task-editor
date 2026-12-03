@@ -22,8 +22,15 @@ triggers the "Release" workflow the same way.
 ### Fixed
 
 - Antigravity (agy 1.5.22): runs no longer fail at startup on the rejected `mcpServers` setting (the MCP sidecar is not wired for agy; the outcome comes from the `OUTCOME:` marker). Nested `result`/`step_update` events are now parsed (resume session id, ERROR status, outcome, token usage including thinking/cache tokens, max_turns), the models list uses `agy --output-format json models`, and the agy auto-updater is disabled via `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
+- **Qwen Code:** a 429 storm now returns a rate limit straight away, so the usage pool blocks and failover runs, instead of burning the whole run timeout. `error_during_execution` results are classified from `error.message`, so connection errors now count as transient. The 0.29.x "No saved session found" resume error now triggers the cold-start fallback. The ineffective `NO_UPDATE_NOTIFIER` env var has been removed.
 - **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
 - **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
+- Codex resumed runs now send only the resume prompt (human reply, steering, feedback, review comments) instead of re-sending the full task prompt, lessons, repo map and system prompt.
+- Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
+
+### Changed
+
+- **Dependency updates:** frontend `lucide-react` 1.85.0→1.86.0, `@vitejs/plugin-react` 6.3.0→6.3.1. Go direct dependencies already current. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated indirect Go modules (from golang-migrate's module graph).
 
 ## [1.2.0] - 2026-12-02
 
@@ -42,6 +49,8 @@ triggers the "Release" workflow the same way.
 - Health page: the "Agent log cleanup" section is now "Agent log retention". Clearer copy distinguishes deleting from archiving, and fields are reordered to follow the log lifecycle (keep days → archive → archive retention → check interval).
 
 ### Fixed
+
+- Large prompts (e.g. PR reviews with big diffs) no longer fail with "argument list too long": codex, opencode and qwen now receive the prompt on stdin; claude and antigravity fail early with a clear size error, and the embedded PR diff cap was lowered from 150 KiB to 96 KiB.
 
 - Antigravity sign-in is now detected (`~/.gemini/antigravity-cli/antigravity-oauth-token`), and the Health → Sign in window closes on its own once signed in instead of leaving agy running as an interactive agent. Opening Sign in when agy is already signed in reports "Already signed in".
 - "Open sign-in link" no longer opens a URL truncated at a terminal chunk boundary: the link is taken from the accumulated output (most recent complete URL, hard-wrapped URLs joined).

@@ -37,8 +37,7 @@ func TestBuildQwenArgs_ResumeSendsCondensedPrompt(t *testing.T) {
 		ResumeSessionID: "sess-1",
 		HumanReply:      &reply,
 	}
-	args := buildQwenArgs(input, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "use approach B") {
 		t.Errorf("resume prompt should carry the human reply, got %q", prompt)
 	}
@@ -56,8 +55,7 @@ func TestBuildQwenArgs_NoResumeFlagOnColdStart(t *testing.T) {
 		AgentConfig: agent.AgentConfig{},
 		HumanReply:  &reply,
 	}
-	args := buildQwenArgs(input, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "Task: Fix the bug") {
 		t.Errorf("cold prompt should carry both the reply and the task, got %q", prompt)
 	}
@@ -229,12 +227,11 @@ func TestBuildQwenArgs_Images(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	args := buildQwenArgs(agent.RunInput{
+	prompt := buildQwenPrompt(agent.RunInput{
 		Task:        agent.Task{Title: "t", Attachments: []string{"task1/a.png", "task1/missing.png", "task1/b.jpg", "task1/a.png"}},
 		AgentConfig: agent.AgentConfig{},
 		RepoPath:    dir,
-	}, nil)
-	prompt := findFlagValue(args, "-p")
+	})
 	if !strings.Contains(prompt, "@.task_attachments/a.png") {
 		t.Fatalf("expected prompt to reference @.task_attachments/a.png, prompt=%q", prompt)
 	}
@@ -256,8 +253,7 @@ func TestBuildQwenArgs_Images(t *testing.T) {
 // TestBuildQwenArgs_NoAttachmentsNoImageRefs verifies no @-prefixed image
 // reference is appended to the prompt without attachments.
 func TestBuildQwenArgs_NoAttachmentsNoImageRefs(t *testing.T) {
-	args := buildQwenArgs(agent.RunInput{Task: agent.Task{Title: "t"}, RepoPath: t.TempDir()}, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(agent.RunInput{Task: agent.Task{Title: "t"}, RepoPath: t.TempDir()})
 	if strings.Contains(prompt, "@") {
 		t.Fatalf("did not expect an @-prefixed reference in the prompt, prompt=%q", prompt)
 	}
@@ -1004,5 +1000,75 @@ func TestQwenRunner_Run_ResumeMissingFallsBackToColdStart(t *testing.T) {
 	}
 	if !sawNote {
 		t.Error("expected a log line explaining the cold start")
+	}
+}
+
+func runQwenFixture(t *testing.T, mode, fixture string) (agent.Result, time.Duration, error) {
+	t.Helper()
+	abs, err := filepath.Abs("testdata/" + fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := qwenHelperInput(mode)
+	input.AgentConfig.Env["QWEN_TEST_FIXTURE"] = abs
+	runner := &QwenRunner{BinaryPath: os.Args[0]}
+	logCh := make(chan agent.LogEntry, 256)
+	wait := collectLogs(logCh)
+	start := time.Now()
+	res, runErr := runner.Run(context.Background(), input, logCh)
+	close(logCh)
+	wait()
+	return res, time.Since(start), runErr
+}
+
+func TestQwenRunner_RetryStreamEvent_ReturnsRateLimitFast(t *testing.T) {
+	res, el, err := runQwenFixture(t, "retry_429_stream", "qwen_retry_429.ndjson")
+	var rl *agent.ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("err = %v, want ErrRateLimit", err)
+	}
+	if el > 5*time.Second {
+		t.Errorf("took %v, want fast cancel", el)
+	}
+	if res.SessionID != "qwen-retry-session" {
+		t.Errorf("SessionID = %q", res.SessionID)
+	}
+}
+
+func TestQwenRunner_Retry429Stderr_ReturnsRateLimitFast(t *testing.T) {
+	_, el, err := runQwenFixture(t, "retry_429_stderr", "qwen_retry_bare.ndjson")
+	var rl *agent.ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("err = %v, want ErrRateLimit", err)
+	}
+	if el > 5*time.Second {
+		t.Errorf("took %v, want fast cancel", el)
+	}
+}
+
+func TestQwenRunner_ErrorResultConnection_Transient(t *testing.T) {
+	for _, mode := range []string{"error_result_exit1", "error_result_exit0"} {
+		res, _, err := runQwenFixture(t, mode, "qwen_error_result.ndjson")
+		var tr *agent.ErrTransient
+		if !errors.As(err, &tr) {
+			t.Fatalf("%s: err = %v, want ErrTransient", mode, err)
+		}
+		if res.InputTokens != 10 {
+			t.Errorf("%s: usage not preserved: %+v", mode, res)
+		}
+	}
+}
+
+func TestQwenRunner_Run_ResumeMissingV029FallsBackToColdStart(t *testing.T) {
+	runner := &QwenRunner{BinaryPath: os.Args[0]}
+	input := qwenHelperInput("resume_missing_v029")
+	input.ResumeSessionID = "gone-session"
+	logCh := make(chan agent.LogEntry, 256)
+	wait := collectLogs(logCh)
+	result, err := runner.Run(context.Background(), input, logCh)
+	close(logCh)
+	wait()
+	if err != nil || result.Status != "completed" || result.Outcome != "success" || result.SessionID != "qwen-fresh-session" {
+		t.Fatalf("Run = (%+v, %v)", result, err)
 	}
 }

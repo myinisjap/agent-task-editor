@@ -10,7 +10,7 @@ The `qwen_code` provider runs the Qwen Code CLI in headless mode. It has the sam
 
 ## How It Works
 
-Runs: `qwen -p <prompt> --system-prompt <system> --output-format stream-json --approval-mode yolo --max-session-turns <max_turns> [--mcp-config <tempfile>] [--allowed-tools ...] [--exclude-tools ...]`
+Runs (prompt piped on stdin, qwen prepends it to a short `-p` stub; avoids the Linux 128 KiB argv limit): `qwen -p <stub> --system-prompt <system> --output-format stream-json --approval-mode yolo --max-session-turns <max_turns> [--mcp-config <tempfile>] [--allowed-tools ...] [--exclude-tools ...]`
 
 `<max_turns>` comes from the agent config's `max_turns` field (defaults to `50` when unset or `0`), mirroring the `claude` provider.
 
@@ -177,7 +177,7 @@ _Verified against `@qwen-code/qwen-code` v0.25.2's shipped source and a live
 
 The CLI's stream-json result message carries a `session_id`, which the runner records. When a later run on the same task hits this same agent config (and the config's `resume_sessions` flag is on — the default), the runner invokes the CLI with `--resume <session_id>` (qwen 0.21.0 registers `-r, --resume <string>`, *"Resume a specific session by its ID"*) and sends a **condensed prompt** containing only the new information (human reply, rejection feedback, open review comments) instead of the full task description — the resumed conversation already carries the task context (transcript, task-editor tool history) as its own prior turns.
 
-- **Fallback:** if the CLI prints a session-not-found error (best-effort text match, shared with `claude`/`opencode`: "no conversation found" / "session ... not found") on stdout or stderr, or exits with an error before producing any stream output, the runner retries once cold with the full prompt (`qwenShouldFallBackToColdStart` in `internal/agent/providers/qwen.go`, mirroring `claude.go`'s identical fallback).
+- **Fallback:** if the CLI prints a session-not-found error (best-effort text match, shared with `claude`/`opencode`: "no conversation found" / "session ... not found" / qwen 0.29.x's "No saved session found") on stdout or stderr, or exits with an error before producing any stream output, the runner retries once cold with the full prompt (`qwenShouldFallBackToColdStart` in `internal/agent/providers/qwen.go`, mirroring `claude.go`'s identical fallback).
 
 ## Model Selection
 
@@ -215,3 +215,9 @@ Token usage is parsed from the CLI's `result` stream-json message (`usage`) via 
 ## Sign in from the UI
 
 Not supported: current `qwen` has no `auth` command, so the login terminal endpoint returns `422` for `qwen_code`. Configure an API key instead (see the setup checklist above). On the Qwen row of Settings → Health, **Use API key** writes the key into the provider config env.
+
+## Error Handling
+
+- **429 / rate limits:** qwen retries a 429 itself with long backoff (60s, 120s, …). The runner stops the process on the first sign of one — a stderr `Retrying in …: [API Error: 429 …]` line or a `system/retry` stream event whose error/status indicates 429 — and returns a rate limit, so the usage pool blocks and failover runs instead of waiting out the run timeout. A rate limit is checked before the timeout branch.
+- **Error results:** `{"type":"result","subtype":"error_during_execution","is_error":true,"error":{"message":…}}` has no `result` field; the runner classifies `error.message` (connection error / fetch failed → transient, 429 → rate limit, 401 / invalid API key → auth), including when qwen exits 0.
+- **Auto-update:** `NO_UPDATE_NOTIFIER` is never read by qwen (0.25.2 or 0.29.2) and is no longer set. Auto-update is controlled by the `general.enableAutoUpdate` setting, which ate does not set.

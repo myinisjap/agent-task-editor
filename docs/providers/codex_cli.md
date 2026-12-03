@@ -15,7 +15,7 @@ Everything in this document was verified against a live install of `@openai/code
 Runs:
 
 ```
-codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] "<prompt + system prompt>"
+codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] -   # prompt + system prompt are piped on stdin (`-`); on resume only the resume prompt (new information) is sent
 ```
 
 - `codex exec` is the dedicated non-interactive/scriptable subcommand (as opposed to bare `codex`, which launches the interactive TUI).
@@ -24,7 +24,7 @@ codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandb
 - `--dangerously-bypass-approvals-and-sandbox` skips **all** confirmation prompts and disables Codex's sandbox for the run. This is required for a headless run — without it, Codex pauses for interactive approval on every shell command the model wants to run. See "Command Allowlist / Denylist" below for the tradeoffs of this flag.
 - `-c model_reasoning_effort="<level>"` is only appended when the agent config's `effort` field is set — see [Effort](#effort) below.
 - There is no `--max-turns`-equivalent flag for `codex exec` (re-checked against 0.163.0), so the runner enforces `max_turns` itself; see [Max Turns](#max-turns).
-- There is no separate `--system-prompt` flag; the system prompt is appended to the same trailing prompt argument as the task prompt.
+- There is no separate `--system-prompt` flag; the system prompt is appended to the same prompt as the task prompt. The prompt is sent on stdin (`-`), not argv, to avoid the Linux 128 KiB per-argument limit.
 
 ## Credentials
 
@@ -77,7 +77,7 @@ Codex has its own, arguably stronger, native safety system instead of a glob all
 
 ## Session Resume
 
-The `thread.started` event carries a `thread_id`, which the runner records. When a later run on the same task hits this same agent config (and the config's `resume_sessions` flag is on — the default), the runner invokes `codex exec ... resume <thread_id> "<prompt>"`, so prior context carries forward instead of starting cold. Flags go before the `resume` subcommand and the prompt last; this parses correctly against a live CLI.
+The `thread.started` event carries a `thread_id`, which the runner records. When a later run on the same task hits this same agent config (and the config's `resume_sessions` flag is on — the default), the runner invokes `codex exec ... resume <thread_id> "<prompt>"` where the prompt contains only the new information (human reply, steering, feedback, review comments; the thread already holds the task prompt and system prompt), so prior context carries forward instead of starting cold. Flags go before the `resume` subcommand and the prompt last; this parses correctly against a live CLI.
 
 If Codex has no session file for that thread (it prints `no rollout found for thread id <id>`), the runner retries once as a fresh session instead of failing. That covers threads recorded before this provider stopped replacing `CODEX_HOME` per run, whose session files were deleted with the temp directory.
 

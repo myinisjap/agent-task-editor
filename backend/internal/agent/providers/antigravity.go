@@ -242,6 +242,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	// Auto-updater off switch; must be exactly "true" ("1" still updates).
 	// Appended last so it wins over operator env.
 	env = append(env, antigravityDisableAutoUpdateEnv)
+	if err := checkArgvLimits("antigravity", args); err != nil {
+		return agent.Result{Status: "failed"}, false, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, false, err

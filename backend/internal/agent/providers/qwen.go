@@ -64,7 +64,7 @@ func buildQwenArgs(input agent.RunInput, mcpCfg *MCPRunConfig) []string {
 	}
 
 	args := []string{
-		"-p", buildQwenPrompt(input),
+		"-p", qwenArgvPrompt, // real prompt is piped on stdin
 		"--system-prompt", buildSystemPrompt(input),
 		"--output-format", "stream-json",
 		"--approval-mode", "yolo",
@@ -289,24 +289,26 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	defer cancel()
 
 	// QWEN_CODE_SUPPRESS_YOLO_WARNING keeps the headless yolo warning out of
-	// stderr logs. NO_UPDATE_NOTIFIER disables the update-notifier package's
-	// background version check (any value in env disables it — see
-	// update-notifier's source) — same self-update-drift concern as claude's
-	// DISABLE_AUTOUPDATER, since QWEN_CLI_VERSION is pinned in
-	// backend/Dockerfile.
+	// stderr logs. NO_UPDATE_NOTIFIER is deliberately not set: qwen's bundle
+	// (0.25.2 and 0.29.2) never reads it; auto-update is controlled by the
+	// general.enableAutoUpdate setting, which ate does not set yet.
 	env := mergeEnv(providerBaseEnv(qwenEnvAllowlist), input.AgentConfig.Env)
 	if envOverridesKey(input.AgentConfig.Env, "OPENAI_BASE_URL") {
 		// Custom endpoint from the provider config: don't send the backend's
 		// own inherited OpenAI key there (a key the config supplies is kept).
 		env = dropInheritedEnv(env, input.AgentConfig.Env, "OPENAI_API_KEY")
 	}
-	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1", "NO_UPDATE_NOTIFIER=1")
+	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1")
 
+	if err := checkArgvLimits("qwen", args); err != nil {
+		return agent.Result{Status: "failed"}, info, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	cmd := newCLICommand(runCtx, runBinary, runArgs...)
+	cmd.Stdin = stdinPrompt(buildQwenPrompt(input))
 	cmd.Dir = input.RepoPath
 	cmd.Env = agentuser.Env(env) // HOME etc. of the agent account when isolated
 
@@ -332,6 +334,8 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		rateLimited         bool
 		transient           bool
 		maxTurnsHit         bool
+		rateLimitCancelled  bool
+		resultErrClass      agent.Classification
 		usage               *runUsage
 		cumInputTokens      int64
 		cumOutputTokens     int64
@@ -372,6 +376,21 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	// estimate).
 	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, input.AgentConfig.Model)
 
+	// stopForRateLimit cancels the run on the first sign of a 429: qwen would
+	// otherwise sit in its own 60s/120s/… backoff until the run timeout and be
+	// misreported as a transient timeout. Idempotent.
+	stopForRateLimit := func(why string) {
+		mu.Lock()
+		rateLimited = true
+		first := !rateLimitCancelled
+		rateLimitCancelled = true
+		mu.Unlock()
+		if first {
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: why + " — stopping the run so the dispatcher can back off / fail over", At: time.Now()}
+			cancel()
+		}
+	}
+
 	// Stream stdout (stream-json lines) — same envelope as the claude CLI.
 	go func() {
 		defer wg.Done()
@@ -407,6 +426,14 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 				// Watchdog-pricing fallback for an unset AgentConfig.Model —
 				// see claude.go's identical handling.
 				watchdog.setModelIfEmpty(ev.Model)
+			}
+			if ev.RateLimitRetry {
+				stopForRateLimit("qwen reported a rate-limited (429) retry")
+			}
+			if ev.IsResult && ev.Class != agent.ClassNone {
+				mu.Lock()
+				resultErrClass = ev.Class
+				mu.Unlock()
 			}
 			// Prefer the structured classification from the typed "result"
 			// event. Raw-line sniffing (ClassifyLine) is reserved for lines
@@ -514,6 +541,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 				mu.Lock()
 				rateLimited = true
 				mu.Unlock()
+				stopForRateLimit("qwen stderr reported a 429")
 			} else if isMaxTurnsLine(line) {
 				// qwen 0.25.2's handleMaxTurnsExceededError writes "Reached
 				// max session turns for this session..." to stderr and
@@ -553,6 +581,9 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	finalCumOutputTokens := cumOutputTokens
 	truncated := stdoutTruncated || stderrTruncated
 	finalModel := modelUsed
+	finalRL := rateLimited
+	finalTR := transient
+	finalResultClass := resultErrClass
 	mu.Unlock()
 
 	// qwen 0.25.2's actual max-turns behavior (handleMaxTurnsExceededError
@@ -605,6 +636,12 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		return res, info, &agent.ErrTransient{Cause: fmt.Errorf("qwen output truncated at scan buffer limit")}
 	}
 
+	if err != nil && finalRL {
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("qwen exited: %v", err), At: time.Now()}
+		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
+		price(&res, finalUsage)
+		return res, info, &agent.ErrRateLimit{Message: "qwen CLI 429: Request rejected by API rate limit"}
+	}
 	if err != nil && runCtx.Err() == context.DeadlineExceeded {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agent timed out", At: time.Now()}
 		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
@@ -613,19 +650,25 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	}
 	if err != nil {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("qwen exited: %v", err), At: time.Now()}
-		mu.Lock()
-		rl := rateLimited
-		tr := transient
-		mu.Unlock()
-		if rl {
-			res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
-			price(&res, finalUsage)
-			return res, info, &agent.ErrRateLimit{Message: "qwen CLI 429: Request rejected by API rate limit"}
-		}
-		if tr {
+		if finalTR {
 			res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
 			price(&res, finalUsage)
 			return res, info, &agent.ErrTransient{Cause: fmt.Errorf("qwen CLI exited with transient infra error: %w", err)}
+		}
+	}
+
+	// qwen may exit 0 after an error result; honour its structured class so a
+	// connection error or 429 is not reported as a completed run.
+	if err == nil && !mth {
+		switch finalResultClass {
+		case agent.ClassRateLimit:
+			res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
+			price(&res, finalUsage)
+			return res, info, &agent.ErrRateLimit{Message: "qwen CLI 429: Request rejected by API rate limit"}
+		case agent.ClassTransient:
+			res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
+			price(&res, finalUsage)
+			return res, info, &agent.ErrTransient{Cause: fmt.Errorf("qwen reported a transient error result")}
 		}
 	}
 
@@ -689,3 +732,5 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	price(&res, finalUsage)
 	return res, info, nil
 }
+
+const qwenArgvPrompt = "Follow the task instructions above."
