@@ -201,13 +201,25 @@ func TestMain(m *testing.M) {
 		fmt.Println(`{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"OUTCOME: success"}}`)
 		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":1000000,"cached_input_tokens":800000,"output_tokens":100000}}`)
 		os.Exit(0)
+	case "required_mcp_fail":
+		fmt.Fprintln(os.Stderr, "ERROR codex_core::session: Failed to create session: required MCP servers failed to initialize: task-editor: handshaking with MCP server failed: Broken pipe (os error 32)")
+		os.Exit(1)
+	case "required_mcp_fail_timeout":
+		fmt.Fprintln(os.Stderr, "Error: required MCP servers failed to initialize: task-editor: request timed out")
+		os.Exit(1)
+	case "connection_failed":
+		fmt.Println(`{"type":"error","message":"Reconnecting... 5/5 (stream disconnected before completion: error sending request for url (https://api.openai.com/v1/responses))"}`)
+		fmt.Println(`{"type":"turn.failed","error":{"message":"Connection failed: error sending request"}}`)
+		os.Exit(1)
 	case "assert_mcp_args":
 		// Fails unless the MCP sidecar arrived as -c overrides and the
 		// runner left CODEX_HOME alone (see
 		// TestCodexRunner_Run_WithMCP_PassesConfigOverrides).
 		joined := strings.Join(os.Args, "\n")
 		if !strings.Contains(joined, "-c\nmcp_servers.task-editor.command=\"/opt/mcp-server\"") ||
-			!strings.Contains(joined, "-c\nmcp_servers.task-editor.env.RUN_ID=\"codex-test-run\"") {
+			!strings.Contains(joined, "-c\nmcp_servers.task-editor.env.RUN_ID=\"codex-test-run\"") ||
+			!strings.Contains(joined, "-c\nmcp_servers.task-editor.required=true") ||
+			!strings.Contains(joined, "-c\nmcp_servers.task-editor.tool_timeout_sec=10") {
 			fmt.Fprintf(os.Stderr, "missing mcp overrides in args: %q\n", os.Args)
 			os.Exit(1)
 		}

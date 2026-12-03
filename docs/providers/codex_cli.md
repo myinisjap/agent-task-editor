@@ -15,11 +15,12 @@ Everything in this document was verified against a live install of `@openai/code
 Runs:
 
 ```
-codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] -   # prompt + system prompt are piped on stdin (`-`); on resume only the resume prompt (new information) is sent
+codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --disable unbounded_connection_retries [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] -   # prompt + system prompt are piped on stdin (`-`); on resume only the resume prompt (new information) is sent
 ```
 
 - `codex exec` is the dedicated non-interactive/scriptable subcommand (as opposed to bare `codex`, which launches the interactive TUI).
 - `--json` emits one JSON object per line (JSONL) to stdout. **Codex interleaves plain-text diagnostic lines** (Rust `tracing` `ERROR ...` log lines) with the JSONL events on the same stream — the parser (`classifyCodexJSON`) falls back to a raw stdout log entry for any line that doesn't parse as JSON, rather than erroring.
+- `--disable unbounded_connection_retries` makes network outages fail fast. With unbounded retries on (the codex default) an offline run printed nothing for 60s+ and held a worker until the run timeout. With it off, codex emits `Reconnecting... 5/5`, then `turn.failed "Connection failed: error sending request"` and exits 1 in about 15s; that is classified transient and retried. Accepted by both `exec` and `exec resume` on 0.163.0.
 - `--skip-git-repo-check` allows running inside a git worktree the CLI might not otherwise recognize as a "real" repo.
 - `--dangerously-bypass-approvals-and-sandbox` skips **all** confirmation prompts and disables Codex's sandbox for the run. This is required for a headless run — without it, Codex pauses for interactive approval on every shell command the model wants to run. See "Command Allowlist / Denylist" below for the tradeoffs of this flag.
 - `-c model_reasoning_effort="<level>"` is only appended when the agent config's `effort` field is set — see [Effort](#effort) below.
@@ -55,6 +56,8 @@ own `env` field. Any other backend env var will not reach the CLI.
 | `mcp__task-editor__create_subtask` | Splits the task into a child task (only exposed when the agent config has `subtasks_enabled`; takes an optional `repo_id` for another repo when `cross_repo_subtasks_enabled` is also set) |
 
 Codex reads MCP servers from `[mcp_servers.<name>]` sections of `$CODEX_HOME/config.toml`, but any config key can also be set per invocation with `-c key=value`. This provider passes the sidecar that way on every run: `-c mcp_servers.task-editor.command=...`, `-c mcp_servers.task-editor.args=[...]`, and one `-c mcp_servers.task-editor.env.<KEY>=...` per sidecar env var (verified with `codex mcp list` against 0.163.0). Chat sessions wire the board tools the same way.
+
+The task sidecar is marked **required**: `-c mcp_servers.task-editor.required=true`, `startup_timeout_sec=30` and `tool_timeout_sec=<agent timeout_secs>` (so long `request_human`/`create_subtask` calls don't hit codex's default tool timeout). If the sidecar fails to start, codex exits immediately ("required MCP servers failed to initialize") and the run fails at once as a *genuine* (non-transient) failure whose log names the task-editor sidecar, instead of silently falling back to OUTCOME parsing and losing subtasks and human escalation. The chat board MCP server stays optional. These keys were verified on 0.163.0 with `--strict-config`.
 
 No config file is written and `CODEX_HOME` is left alone, so concurrent runs can't clobber each other, and Codex keeps using the agent user's own `~/.codex` (or `CODEX_HOME`, if set on the backend). That matters because `CODEX_HOME` also holds the `codex login` credentials (`auth.json`) and the session history `codex exec resume` needs. Earlier versions pointed `CODEX_HOME` at a fresh per-run directory, which made every ChatGPT-login run fail as "Not logged in" whenever `MCP_SERVER_PATH` was set.
 
@@ -103,6 +106,8 @@ through unchanged. Leaving `effort` unset (`""`, the default) omits the
 See [agents.md § Effort](../agents.md#effort).
 
 ## Fallback Outcome Parsing
+
+This applies only when the agent finishes without calling `signal_complete`; a sidecar that failed to start fails the run instead (see MCP Tools).
 
 If the agent completes without calling `signal_complete`, the runner scans the final completed `agent_message` thread item's text (`{"type":"item.completed","item":{"type":"agent_message","text":...}}`) for `OUTCOME: success` / `OUTCOME: failure`, the same convention used by every other CLI provider. In-progress (`item.started`/`item.updated`) `agent_message` items are intentionally NOT scanned — only the terminal `item.completed` event is trusted, since intermediate deltas could contain a stale/partial `OUTCOME:` marker.
 
