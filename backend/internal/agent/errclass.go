@@ -145,11 +145,19 @@ var classPatterns = []classPattern{
 	{Substr: "api error: 401", Class: ClassAuth},
 	{Substr: "invalid api key", Class: ClassAuth},
 	{Substr: "incorrect api key", Class: ClassAuth},
+	// Codex: the required task-editor MCP sidecar failed to start. A genuine
+	// failure, not transient, even when the detail says "timed out" or
+	// "broken pipe" — so it must precede the transient block.
+	{Substr: "required mcp servers failed to initialize", Class: ClassGenuine},
 
 	// Transient infrastructure problems (network blips, upstream 5xx, resets,
 	// ambiguous timeouts). Least specific — checked last.
 	{Substr: "connection reset", Class: ClassTransient},
 	{Substr: "econnreset", Class: ClassTransient},
+	// Codex connection-outage wording (turn.failed "Connection failed: error
+	// sending request", reqwest errors, dropped streams).
+	{Substr: "error sending request", Class: ClassTransient},
+	{Substr: "stream disconnected before completion", Class: ClassTransient},
 	{Substr: "econnrefused", Class: ClassTransient},
 	{Substr: "etimedout", Class: ClassTransient},
 	{Substr: "enotfound", Class: ClassTransient},

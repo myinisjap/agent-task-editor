@@ -26,6 +26,9 @@ func TestClassifyLine(t *testing.T) {
 		{"qwen max session turns", "Reached max session turns for this session. Increase the number of turns by specifying maxSessionTurns in settings.json.", ClassMaxTurns},
 
 		// Auth.
+		{"codex connection failed", "Connection failed: error sending request", ClassTransient},
+		{"codex required mcp", "required MCP servers failed to initialize: task-editor: Broken pipe", ClassGenuine},
+		{"codex required mcp timeout", "required MCP servers failed to initialize: task-editor: request timed out", ClassGenuine},
 		{"not logged in", "Error: Not logged in", ClassAuth},
 		{"please run login", "Please run /login to continue", ClassAuth},
 		{"codex missing bearer", "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", ClassAuth},

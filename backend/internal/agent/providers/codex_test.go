@@ -905,3 +905,86 @@ func TestMCPSidecarEnv_CrossRepoFlagFromRelatedRepos(t *testing.T) {
 		t.Error("task naming related repos must expose repo_id")
 	}
 }
+
+func TestBuildCodexArgs_DisablesUnboundedRetries(t *testing.T) {
+	for _, resume := range []string{"", "sess-1"} {
+		args := buildCodexArgs(agent.RunInput{
+			Task:            agent.Task{Title: "t"},
+			ResumeSessionID: resume,
+		}, "-c", "a=b")
+		i := slices.Index(args, "--disable")
+		if i < 0 || i+1 >= len(args) || args[i+1] != "unbounded_connection_retries" {
+			t.Fatalf("resume=%q: want --disable unbounded_connection_retries, got %v", resume, args)
+		}
+		if ri := slices.Index(args, "resume"); resume != "" && ri < i {
+			t.Fatalf("--disable must precede resume, got %v", args)
+		}
+	}
+}
+
+func TestCodexRequiredSidecarArgs(t *testing.T) {
+	got := codexRequiredSidecarArgs("task-editor", 900)
+	want := []string{
+		"-c", "mcp_servers.task-editor.required=true",
+		"-c", "mcp_servers.task-editor.startup_timeout_sec=30",
+		"-c", "mcp_servers.task-editor.tool_timeout_sec=900",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func runCodexHelperCollect(t *testing.T, mode string) (agent.Result, []agent.LogEntry, error) {
+	t.Helper()
+	runner := &CodexRunner{BinaryPath: os.Args[0]}
+	logCh := make(chan agent.LogEntry, 256)
+	var logs []agent.LogEntry
+	done := make(chan struct{})
+	go func() {
+		for e := range logCh {
+			logs = append(logs, e)
+		}
+		close(done)
+	}()
+	res, err := runner.Run(context.Background(), codexHelperInput(mode), logCh)
+	close(logCh)
+	<-done
+	return res, logs, err
+}
+
+func TestCodexRunner_Run_RequiredMCPFailureIsGenuine(t *testing.T) {
+	for _, mode := range []string{"required_mcp_fail", "required_mcp_fail_timeout"} {
+		res, logs, err := runCodexHelperCollect(t, mode)
+		if err == nil {
+			t.Fatalf("%s: expected error", mode)
+		}
+		var te *agent.ErrTransient
+		var rl *agent.ErrRateLimit
+		if errors.As(err, &te) || errors.As(err, &rl) {
+			t.Fatalf("%s: must be genuine, got %v", mode, err)
+		}
+		if !strings.Contains(err.Error(), "task-editor") {
+			t.Errorf("%s: error should name the sidecar: %v", mode, err)
+		}
+		if res.Status != "failed" {
+			t.Errorf("%s: status = %q", mode, res.Status)
+		}
+		found := false
+		for _, l := range logs {
+			if l.Type == agent.LogSystem && strings.Contains(l.Content, "task-editor MCP sidecar") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: no system log naming the sidecar: %v", mode, logs)
+		}
+	}
+}
+
+func TestCodexRunner_Run_ConnectionFailedIsTransient(t *testing.T) {
+	_, _, err := runCodexHelperCollect(t, "connection_failed")
+	var te *agent.ErrTransient
+	if !errors.As(err, &te) {
+		t.Fatalf("want *agent.ErrTransient, got %v", err)
+	}
+}
