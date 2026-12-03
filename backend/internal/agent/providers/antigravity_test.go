@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -107,10 +108,10 @@ func TestAntigravitySettingsContent(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Permissions.Deny) != 1 || got.Permissions.Deny[0] != "command(rm -rf*)" {
+	if len(got.Permissions.Deny) != 1 || got.Permissions.Deny[0] != "command(rm -rf)" {
 		t.Errorf("deny = %v", got.Permissions.Deny)
 	}
-	if len(got.Permissions.Allow) != 2 || got.Permissions.Allow[0] != "command(git status*)" || got.Permissions.Allow[1] != "mcp(task-editor/*)" {
+	if len(got.Permissions.Allow) != 2 || got.Permissions.Allow[0] != "command(git status)" || got.Permissions.Allow[1] != "mcp(task-editor/*)" {
 		t.Errorf("allow = %v", got.Permissions.Allow)
 	}
 
@@ -242,5 +243,29 @@ func TestAntigravityRunner_Binary(t *testing.T) {
 	var r AntigravityRunner
 	if r.binary() != "agy" {
 		t.Error("default binary")
+	}
+}
+
+func TestAntigravityPermissionRule(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"rm -rf*", "command(rm -rf)"},
+		{"rm -rf *", "command(rm -rf)"},
+		{"git status", "command(git status)"},
+		{"*", "command(regex:^.*$)"},
+		{"git push * --force", `command(regex:^git push .* --force$)`},
+		{"git * --force*", `command(regex:^git .* --force.*$)`},
+		{"curl http://x.com/*?a=1 *", `command(regex:^curl http://x\.com/.*\?a=1 .*$)`},
+		{"regex:^ls( |$)", "command(regex:^ls( |$))"},
+		{"", ""},
+		{"   ", ""},
+	}
+	for _, c := range cases {
+		if got := antigravityPermissionRule(c.in); got != c.want {
+			t.Errorf("rule(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	re := regexp.MustCompile(`^git push .* --force$`)
+	if !re.MatchString("git push origin main --force") {
+		t.Error("regex should match sample")
 	}
 }
