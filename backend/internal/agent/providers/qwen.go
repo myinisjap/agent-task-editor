@@ -64,7 +64,7 @@ func buildQwenArgs(input agent.RunInput, mcpCfg *MCPRunConfig) []string {
 	}
 
 	args := []string{
-		"-p", buildQwenPrompt(input),
+		"-p", qwenArgvPrompt, // real prompt is piped on stdin
 		"--system-prompt", buildSystemPrompt(input),
 		"--output-format", "stream-json",
 		"--approval-mode", "yolo",
@@ -302,11 +302,15 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	}
 	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1", "NO_UPDATE_NOTIFIER=1")
 
+	if err := checkArgvLimits("qwen", args); err != nil {
+		return agent.Result{Status: "failed"}, info, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	cmd := newCLICommand(runCtx, runBinary, runArgs...)
+	cmd.Stdin = stdinPrompt(buildQwenPrompt(input))
 	cmd.Dir = input.RepoPath
 	cmd.Env = agentuser.Env(env) // HOME etc. of the agent account when isolated
 
@@ -689,3 +693,5 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	price(&res, finalUsage)
 	return res, info, nil
 }
+
+const qwenArgvPrompt = "Follow the task instructions above."

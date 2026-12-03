@@ -255,6 +255,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
 	// Auto-updater: agy runs a background updater and no disable switch is
 	// documented (searched the CHANGELOG), so the pinned version can drift.
+	if err := checkArgvLimits("antigravity", args); err != nil {
+		return agent.Result{Status: "failed"}, false, err
+	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
 		return agent.Result{Status: "failed"}, false, err
