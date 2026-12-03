@@ -328,8 +328,21 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	switch provider {
 	case "claude":
 		cmd.Env = append(cmd.Env, "DISABLE_AUTOUPDATER=1")
-	// qwen_code: NO_UPDATE_NOTIFIER is never read by qwen (0.25.2/0.29.2);
-	// auto-update is the general.enableAutoUpdate setting, which ate doesn't set.
+	case "qwen_code":
+		// NO_UPDATE_NOTIFIER is never read by qwen (0.25.2/0.29.2); auto-update
+		// is the general.enableAutoUpdate setting, set via a system settings file.
+		if p, cl, werr := writeQwenChatSettings(); werr != nil {
+			slog.Warn("qwen chat settings failed; continuing without auto-update opt-out", "session_id", sessionID, "err", werr)
+		} else {
+			cmd.Env = append(cmd.Env, "QWEN_CODE_SYSTEM_SETTINGS_PATH="+p)
+			prev := cleanup
+			cleanup = func() {
+				cl()
+				if prev != nil {
+					prev()
+				}
+			}
+		}
 	case "opencode":
 		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1")
 	case "antigravity":
@@ -790,4 +803,30 @@ func parseResize(data []byte) (rows, cols uint16, ok bool) {
 		return 0, 0, false
 	}
 	return uint16(r), uint16(c), true
+}
+
+// writeQwenChatSettings writes a system settings file that disables qwen's
+// auto-update for the interactive chat terminal and returns its path plus a
+// cleanup func. (Mirrors providers' qwen settings; providers imports agent, so
+// it can't be shared.)
+func writeQwenChatSettings() (string, func(), error) {
+	dir, err := os.MkdirTemp("", "ate-chat-qwen-")
+	if err != nil {
+		return "", nil, err
+	}
+	cl := func() { os.RemoveAll(dir) }
+	if err := agentuser.ShareDir(dir, false); err != nil {
+		cl()
+		return "", nil, err
+	}
+	path := filepath.Join(dir, "qwen-settings.json")
+	if err := os.WriteFile(path, []byte(`{"general":{"enableAutoUpdate":false}}`), 0o600); err != nil {
+		cl()
+		return "", nil, err
+	}
+	if err := agentuser.ShareFile(path); err != nil {
+		cl()
+		return "", nil, err
+	}
+	return path, cl, nil
 }

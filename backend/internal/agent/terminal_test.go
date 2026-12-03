@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -536,5 +537,20 @@ func readUntil(t *testing.T, ctx context.Context, c *websocket.Conn, marker stri
 		if strings.Contains(sb.String(), marker) {
 			return sb.String()
 		}
+	}
+}
+
+func TestWriteQwenChatSettings(t *testing.T) {
+	p, cl, err := writeQwenChatSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if string(b) != `{"general":{"enableAutoUpdate":false}}` {
+		t.Errorf("got %s", b)
+	}
+	cl()
+	if _, err := os.Stat(p); err == nil {
+		t.Error("file should be removed after cleanup")
 	}
 }
