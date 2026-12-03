@@ -35,6 +35,25 @@ plus `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `GEMINI_API_KEY`,
 vars, and this agent config's own `env` field. Any other backend env var
 will not reach the CLI.
 
+## Per-run settings & isolation
+
+Each run writes a small JSON file (`qwen-settings.json`, mode 0600, in a temp dir removed after the run) and points qwen at it with `QWEN_CODE_SYSTEM_SETTINGS_PATH`. System settings override user and project settings, and the env var is set last so an agent config `env` entry can't replace it. Keys (present in both 0.25.2 and 0.29.2):
+
+- `memory.enableManagedAutoMemory`, `memory.enableManagedAutoDream`, `memory.enableAutoSkill` = `false`: background memory makes model calls ate never prices, can keep the process alive after the `result` event (turning a success into a timeout), and leaks memories across tasks.
+- `agents.crossSessionMessaging` = `false`: concurrent runs aren't discoverable or messageable.
+- `disableAllHooks` = `true`: repo `.qwen/settings.json` hooks don't run auto-approved under yolo.
+- `general.enableAutoUpdate` = `false`: the binary is pinned.
+
+Side effect: with this env var set, qwen no longer reads `/etc/qwen-code/settings.json` (the image has none).
+
+MCP lockdown: `--allowed-mcp-server-names task-editor` when the sidecar is configured; otherwise a sentinel name (`ate-no-mcp-servers`) that matches nothing, so a repo's `.mcp.json` / project-settings MCP servers never load.
+
+Excluded built-in tools (`--exclude-tools`, shared with the denylist): `enter_worktree`, `exit_worktree` (edits would land on another branch, invisible to ate's diff/push), `cron_create`, `cron_delete`, `loop_wakeup`, `autofix_pr`, `send_message`. Unknown names are harmless (`autofix_pr` doesn't exist in 0.25.2).
+
+The chat terminal gets a settings file with only `general.enableAutoUpdate: false`.
+
+Verified against the 0.25.2 and 0.29.2 bundles and docs, not a live authenticated run.
+
 ## MCP Tools
 
 **All 6 MCP tools are supported** (7 with `create_subtask`, which is exposed only when the agent config enables subtasks) when `MCP_SERVER_PATH` is set — identical to the `claude` provider.
@@ -220,4 +239,4 @@ Not supported: current `qwen` has no `auth` command, so the login terminal endpo
 
 - **429 / rate limits:** qwen retries a 429 itself with long backoff (60s, 120s, …). The runner stops the process on the first sign of one — a stderr `Retrying in …: [API Error: 429 …]` line or a `system/retry` stream event whose error/status indicates 429 — and returns a rate limit, so the usage pool blocks and failover runs instead of waiting out the run timeout. A rate limit is checked before the timeout branch.
 - **Error results:** `{"type":"result","subtype":"error_during_execution","is_error":true,"error":{"message":…}}` has no `result` field; the runner classifies `error.message` (connection error / fetch failed → transient, 429 → rate limit, 401 / invalid API key → auth), including when qwen exits 0.
-- **Auto-update:** `NO_UPDATE_NOTIFIER` is never read by qwen (0.25.2 or 0.29.2) and is no longer set. Auto-update is controlled by the `general.enableAutoUpdate` setting, which ate does not set.
+- **Auto-update:** `NO_UPDATE_NOTIFIER` is never read by qwen (0.25.2 or 0.29.2) and is not set. Auto-update is controlled by `general.enableAutoUpdate`, which ate sets to `false` in the per-run system settings file (see "Per-run settings & isolation").

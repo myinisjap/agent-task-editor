@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,8 +168,8 @@ func TestBuildQwenArgs_CommandDenylist_BlankPatternSkipped(t *testing.T) {
 			n++
 		}
 	}
-	if n != 1 {
-		t.Fatalf("expected exactly one --exclude-tools flag total, got %d in args=%v", n, args)
+	if n != 1+len(qwenExcludedBuiltinTools) {
+		t.Fatalf("expected one denylist plus the built-in --exclude-tools flags, got %d in args=%v", n, args)
 	}
 }
 
@@ -204,7 +205,7 @@ func TestBuildQwenArgs_NoCommandFilters_NoExtraFlags(t *testing.T) {
 		AgentConfig: agent.AgentConfig{},
 	}, nil)
 	for i, a := range args {
-		if a == "--allowed-tools" || a == "--exclude-tools" {
+		if a == "--allowed-tools" || (a == "--exclude-tools" && !slices.Contains(qwenExcludedBuiltinTools, args[i+1])) {
 			t.Fatalf("expected no --allowed-tools/--exclude-tools flags without mcpCfg/filters, found %q at index %d in args=%v", a, i, args)
 		}
 	}
