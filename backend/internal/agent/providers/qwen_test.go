@@ -1007,7 +1007,7 @@ func TestQwenRunner_Run_ResumeMissingFallsBackToColdStart(t *testing.T) {
 	}
 }
 
-func runQwenFixture(t *testing.T, mode, fixture string) (agent.Result, error, time.Duration) {
+func runQwenFixture(t *testing.T, mode, fixture string) (agent.Result, time.Duration, error) {
 	t.Helper()
 	abs, err := filepath.Abs("testdata/" + fixture)
 	if err != nil {
@@ -1022,11 +1022,11 @@ func runQwenFixture(t *testing.T, mode, fixture string) (agent.Result, error, ti
 	res, runErr := runner.Run(context.Background(), input, logCh)
 	close(logCh)
 	wait()
-	return res, runErr, time.Since(start)
+	return res, time.Since(start), runErr
 }
 
 func TestQwenRunner_RetryStreamEvent_ReturnsRateLimitFast(t *testing.T) {
-	res, err, el := runQwenFixture(t, "retry_429_stream", "qwen_retry_429.ndjson")
+	res, el, err := runQwenFixture(t, "retry_429_stream", "qwen_retry_429.ndjson")
 	var rl *agent.ErrRateLimit
 	if !errors.As(err, &rl) {
 		t.Fatalf("err = %v, want ErrRateLimit", err)
@@ -1040,7 +1040,7 @@ func TestQwenRunner_RetryStreamEvent_ReturnsRateLimitFast(t *testing.T) {
 }
 
 func TestQwenRunner_Retry429Stderr_ReturnsRateLimitFast(t *testing.T) {
-	_, err, el := runQwenFixture(t, "retry_429_stderr", "qwen_retry_bare.ndjson")
+	_, el, err := runQwenFixture(t, "retry_429_stderr", "qwen_retry_bare.ndjson")
 	var rl *agent.ErrRateLimit
 	if !errors.As(err, &rl) {
 		t.Fatalf("err = %v, want ErrRateLimit", err)
@@ -1052,7 +1052,7 @@ func TestQwenRunner_Retry429Stderr_ReturnsRateLimitFast(t *testing.T) {
 
 func TestQwenRunner_ErrorResultConnection_Transient(t *testing.T) {
 	for _, mode := range []string{"error_result_exit1", "error_result_exit0"} {
-		res, err, _ := runQwenFixture(t, mode, "qwen_error_result.ndjson")
+		res, _, err := runQwenFixture(t, mode, "qwen_error_result.ndjson")
 		var tr *agent.ErrTransient
 		if !errors.As(err, &tr) {
 			t.Fatalf("%s: err = %v, want ErrTransient", mode, err)
