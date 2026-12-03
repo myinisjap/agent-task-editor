@@ -37,6 +37,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- Large prompts (e.g. PR reviews with big diffs) no longer fail with "argument list too long": codex, opencode and qwen now receive the prompt on stdin; claude and antigravity fail early with a clear size error, and the embedded PR diff cap was lowered from 150 KiB to 96 KiB.
+
 - Antigravity sign-in is now detected (`~/.gemini/antigravity-cli/antigravity-oauth-token`), and the Health → Sign in window closes on its own once signed in instead of leaving agy running as an interactive agent. Opening Sign in when agy is already signed in reports "Already signed in".
 - "Open sign-in link" no longer opens a URL truncated at a terminal chunk boundary: the link is taken from the accumulated output (most recent complete URL, hard-wrapped URLs joined).
 - Health now detects CLI logins stored in the agent user's home (`/home/agent`), including 0700 dirs, and accepts more Antigravity credential files. A successful in-app login re-checks a paused provider right away.

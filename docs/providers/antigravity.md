@@ -4,6 +4,8 @@
   Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
+The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error.
+
 > **UNVERIFIED — experimental.** Nobody has run `agy` live against this provider yet. Everything below comes from the
 > agy CHANGELOG (1.0.0 – 1.5.21) and its GitHub issues, not from a live run. The parser is defensive (unknown events
 > and fields are logged as stdout, never fatal), and every assumption is marked *unverified* in the code and in the

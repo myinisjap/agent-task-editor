@@ -17,7 +17,7 @@ import (
 
 const (
 	// maxPRDiffBytes caps the diff embedded in the review prompt.
-	maxPRDiffBytes = 150 * 1024
+	maxPRDiffBytes = 96 * 1024 // claude/agy pass the prompt in one argv string (Linux 128 KiB cap, 120 KiB guard)
 	// maxPRReviewComments caps inline comments stored per review.
 	maxPRReviewComments = 50
 )

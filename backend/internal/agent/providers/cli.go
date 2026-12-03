@@ -573,3 +573,21 @@ func prependPath(env []string, dir string) []string {
 func exitErrorOutcomeMsg(cli, outcome string) string {
 	return fmt.Sprintf("Run failed: %s exited with an error (it had reported %q)", cli, outcome)
 }
+
+// maxArgvElemBytes bounds a single argv string. Linux MAX_ARG_STRLEN is 32
+// pages (128 KiB) per argument; 120 KiB leaves margin.
+const maxArgvElemBytes = 120 * 1024
+
+// checkArgvLimits fails early with a clear message when an argument is too
+// large to exec, instead of a cryptic "argument list too long".
+func checkArgvLimits(cli string, args []string) error {
+	for _, a := range args {
+		if len(a) > maxArgvElemBytes {
+			return fmt.Errorf("%s prompt too large for the command line: argument is %d KiB, over the %d KiB limit (Linux caps one argument at 128 KiB); shorten the task description/notes/PR diff", cli, len(a)/1024, maxArgvElemBytes/1024)
+		}
+	}
+	return nil
+}
+
+// stdinPrompt returns the prompt as a stdin reader (NULs stripped).
+func stdinPrompt(s string) io.Reader { return strings.NewReader(sanitizeNUL(s)) }
