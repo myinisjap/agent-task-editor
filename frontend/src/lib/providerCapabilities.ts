@@ -161,11 +161,11 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     mcpServers: { support: 'none', note: 'Only the task-editor sidecar is wired; user-level MCP servers are not passed through.' },
     commandAllowlist: {
       support: 'partial',
-      note: 'UNVERIFIED. Mapped to command(<pattern>) allow rules in the per-run --settings file. agy changed its matching semantics between builds, and with --dangerously-skip-permissions an allowlist does not restrict other commands.',
+      note: 'UNVERIFIED. Translated to agy allow rules in the per-run --settings file: a trailing * becomes a prefix command(<prefix>), an inner * becomes an anchored command(regex:...) rule, and a regex: pattern passes through. With --dangerously-skip-permissions an allowlist does not restrict other commands.',
     },
     commandDenylist: {
       support: 'partial',
-      note: 'UNVERIFIED. Mapped to command(<pattern>) deny rules in the per-run --settings file, which agy honours under --dangerously-skip-permissions. Matching semantics changed between agy builds.',
+      note: 'UNVERIFIED against a live agy. Translated to agy deny rules (trailing * becomes a prefix command(<prefix>), an inner * becomes an anchored command(regex:...) rule, a regex: pattern passes through); agy honours deny rules under --dangerously-skip-permissions.',
     },
     costTracking: {
       support: 'partial',

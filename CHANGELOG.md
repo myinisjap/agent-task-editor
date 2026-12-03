@@ -19,6 +19,11 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **agy version pin now pins:** the Dockerfile downloads a pinned, sha512-checked tarball per arch and checks `agy --version`; the installer ignored `AGY_VERSION`.
+- **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed
