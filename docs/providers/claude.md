@@ -110,6 +110,10 @@ Without `MCP_SERVER_PATH`, these tools are unavailable and the run completes wit
 
 See [mcp-tools.md](../mcp-tools.md) for full tool reference.
 
+## Tool restriction and repo config isolation
+
+Task runs also pass `--tools <builtins> --setting-sources user --system-prompt-snapshot off --strict-mcp-config` (plus `--mcp-config` when ate has servers). `--allowedTools` only auto-approves; `--tools` removes built-ins (EnterWorktree, cron, web tools, etc.). The built-in set is `Edit,Write,Read,Bash,Glob,Grep`; review fan-out passes and PR reviews get the read-only `Read,Glob,Grep,Bash` (and Edit/Write are not auto-approved). Other planning/review agent configs keep the normal set since there is no role field. When plugins are enabled, `Skill` is added (best-effort). A repo's `.mcp.json` and `.claude/settings*.json` are ignored; ate's own `--settings` JSON still applies. `--system-prompt-snapshot off` ensures each resume gets a fresh system prompt. When bumping `CLAUDE_CLI_VERSION`, re-check these flags in `claude --help`.
+
 ## Allowed Tools (passed via `--allowedTools`)
 
 ```

@@ -126,6 +126,32 @@ func tomlString(s string) string {
 	return b.String()
 }
 
+// codexTaskSidecarName is the MCP server name of the per-run task sidecar.
+const codexTaskSidecarName = "task-editor"
+
+// codexSidecarStartupTimeoutSecs bounds the sidecar's MCP handshake.
+const codexSidecarStartupTimeoutSecs = 30
+
+// codexRequiredMCPMarker is the text codex emits when a required MCP server
+// fails to initialize (verified on 0.163.0).
+const codexRequiredMCPMarker = "required MCP servers failed to initialize"
+
+// codexRequiredSidecarArgs returns -c overrides making the per-run task
+// sidecar required. Without `required`, codex keeps running without
+// signal_complete/request_human/create_subtask and ate silently falls back
+// to OUTCOME text, losing subtasks and human escalation. tool_timeout_sec is
+// set to the run timeout so long request_human/create_subtask calls don't
+// hit codex's default tool timeout. Keys verified with --strict-config on
+// codex 0.163.0. Not applied to the chat board server, which stays optional.
+func codexRequiredSidecarArgs(name string, toolTimeoutSecs int64) []string {
+	prefix := "mcp_servers." + name + "."
+	return []string{
+		"-c", prefix + "required=true",
+		"-c", prefix + fmt.Sprintf("startup_timeout_sec=%d", codexSidecarStartupTimeoutSecs),
+		"-c", prefix + fmt.Sprintf("tool_timeout_sec=%d", toolTimeoutSecs),
+	}
+}
+
 // buildCodexArgs constructs the CLI argument list for `codex exec` given the
 // run input and whether MCP is configured. Extracted as a standalone
 // function so the arg-construction logic can be unit tested without
@@ -144,6 +170,11 @@ func tomlString(s string) string {
 //     the discussion of Codex's native sandbox/approval-mode system and how
 //     command_allowlist/command_denylist map onto it (they don't: neither is
 //     enforced for this provider today, a documented gap).
+//   - --disable unbounded_connection_retries makes outages fail fast: with
+//     unbounded retries an offline run printed nothing for 60s+ and held a
+//     worker until ate's timeout. Off, codex emits "Reconnecting... 5/5" then
+//     turn.failed "Connection failed: error sending request" and exits 1 in
+//     ~15s (classified transient). Accepted by exec and exec resume.
 //   - --skip-git-repo-check allows running outside a bare git checkout the
 //     CLI recognizes (worktrees can trip this check).
 //   - There is no confirmed --max-turns-equivalent flag for `codex exec`, so
@@ -157,6 +188,7 @@ func buildCodexArgs(input agent.RunInput, configArgs ...string) []string {
 		"--json",
 		"--skip-git-repo-check",
 		"--dangerously-bypass-approvals-and-sandbox",
+		"--disable", "unbounded_connection_retries",
 	}
 	args = append(args, configArgs...)
 	if input.AgentConfig.Model != "" {
@@ -242,6 +274,10 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 	// codexMCPConfigArgs) — but the sidecar's result-file protocol (RUN_ID/
 	// RESULT_FILE/etc. env vars) is identical, so MCPManager.Prepare is still
 	// used to produce the sidecar's env vars and result file.
+	timeoutSecs := input.AgentConfig.TimeoutSecs
+	if timeoutSecs <= 0 {
+		timeoutSecs = 600
+	}
 	var mcpCfg *MCPRunConfig
 	var configArgs []string
 	if r.MCP != nil && r.MCP.ServerBinary != "" {
@@ -260,19 +296,15 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 		}
 		defer mcpCfg.Cleanup()
 
-		configArgs = codexMCPConfigArgs("task-editor", mcpServerEntry{
+		configArgs = append(codexMCPConfigArgs(codexTaskSidecarName, mcpServerEntry{
 			Command: r.MCP.ServerBinary,
 			Args:    []string{},
 			Env:     mcpSidecarEnv(input, r.BackendURL, mcpCfg.Token, mcpCfg.ResultFile),
-		})
+		}), codexRequiredSidecarArgs(codexTaskSidecarName, timeoutSecs)...)
 	}
 
 	args := buildCodexArgs(input, configArgs...)
 
-	timeoutSecs := input.AgentConfig.TimeoutSecs
-	if timeoutSecs <= 0 {
-		timeoutSecs = 600
-	}
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSecs)*time.Second)
 	defer cancel()
 	// procCtx is cancelled to stop codex at the max_turns cap; kept separate
@@ -363,7 +395,20 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 		stdoutTruncated bool
 		stderrTruncated bool
 		mu              sync.Mutex
+
+		requiredMCPFailed bool
+		requiredMCPDetail string
 	)
+	noteRequiredMCP := func(line string) {
+		if strings.Contains(line, codexRequiredMCPMarker) {
+			mu.Lock()
+			if !requiredMCPFailed {
+				requiredMCPFailed = true
+				requiredMCPDetail = line
+			}
+			mu.Unlock()
+		}
+	}
 	wg.Add(2)
 
 	// Stream stdout (JSONL events) — Codex's own event schema. Note: codex
@@ -383,6 +428,7 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 				return
 			}
 			rawDump.WriteLine(line)
+			noteRequiredMCP(line)
 			entry, parsed, u, class, sid, isJSON := classifyCodexJSON(line)
 			logCh <- entry
 			if isJSON && codexCompletedToolStep(line) {
@@ -436,6 +482,7 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 		defer wg.Done()
 		scanErr := scanLines(stderr, func(line string) {
 			logCh <- agent.LogEntry{Type: agent.LogStderr, Content: line, At: time.Now()}
+			noteRequiredMCP(line)
 			if input.ResumeSessionID != "" && strings.Contains(line, codexMissingRolloutMarker) {
 				mu.Lock()
 				resumeMissing = true
@@ -514,9 +561,19 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 		mu.Lock()
 		rl := rateLimited
 		tr := transient
+		reqFail := requiredMCPFailed
+		reqDetail := requiredMCPDetail
 		finalUsage := usage
 		finalSession := sessionID
 		mu.Unlock()
+		if reqFail {
+			// Checked first: the detail may mention "timed out"/"broken pipe",
+			// which would otherwise look transient.
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("codex could not start the required %s MCP sidecar (signal_complete/request_human/create_subtask unavailable): %s", codexTaskSidecarName, reqDetail), At: time.Now()}
+			res := agent.Result{Status: "failed", SessionID: finalSession}
+			priceRun(&res, finalUsage, finalSession)
+			return res, resumeMissing, fmt.Errorf("codex: required %s MCP sidecar failed to start: %s", codexTaskSidecarName, reqDetail)
+		}
 		if rl {
 			res := agent.Result{Status: "failed", SessionID: finalSession}
 			priceRun(&res, finalUsage, finalSession)
