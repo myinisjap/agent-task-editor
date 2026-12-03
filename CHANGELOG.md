@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Qwen Code:** a 429 storm now returns a rate limit straight away, so the usage pool blocks and failover runs, instead of burning the whole run timeout. `error_during_execution` results are classified from `error.message`, so connection errors now count as transient. The 0.29.x "No saved session found" resume error now triggers the cold-start fallback. The ineffective `NO_UPDATE_NOTIFIER` env var has been removed.
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed

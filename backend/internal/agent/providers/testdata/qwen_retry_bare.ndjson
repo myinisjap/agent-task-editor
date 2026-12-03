@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"qwen-retry-session"}
+{"type":"system","subtype":"retry","session_id":"qwen-retry-session","data":{"reason":"retry","attempt":1,"maxRetries":10,"delayMs":60000}}

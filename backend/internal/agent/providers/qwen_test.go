@@ -1006,3 +1006,73 @@ func TestQwenRunner_Run_ResumeMissingFallsBackToColdStart(t *testing.T) {
 		t.Error("expected a log line explaining the cold start")
 	}
 }
+
+func runQwenFixture(t *testing.T, mode, fixture string) (agent.Result, error, time.Duration) {
+	t.Helper()
+	abs, err := filepath.Abs("testdata/" + fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := qwenHelperInput(mode)
+	input.AgentConfig.Env["QWEN_TEST_FIXTURE"] = abs
+	runner := &QwenRunner{BinaryPath: os.Args[0]}
+	logCh := make(chan agent.LogEntry, 256)
+	wait := collectLogs(logCh)
+	start := time.Now()
+	res, runErr := runner.Run(context.Background(), input, logCh)
+	close(logCh)
+	wait()
+	return res, runErr, time.Since(start)
+}
+
+func TestQwenRunner_RetryStreamEvent_ReturnsRateLimitFast(t *testing.T) {
+	res, err, el := runQwenFixture(t, "retry_429_stream", "qwen_retry_429.ndjson")
+	var rl *agent.ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("err = %v, want ErrRateLimit", err)
+	}
+	if el > 5*time.Second {
+		t.Errorf("took %v, want fast cancel", el)
+	}
+	if res.SessionID != "qwen-retry-session" {
+		t.Errorf("SessionID = %q", res.SessionID)
+	}
+}
+
+func TestQwenRunner_Retry429Stderr_ReturnsRateLimitFast(t *testing.T) {
+	_, err, el := runQwenFixture(t, "retry_429_stderr", "qwen_retry_bare.ndjson")
+	var rl *agent.ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("err = %v, want ErrRateLimit", err)
+	}
+	if el > 5*time.Second {
+		t.Errorf("took %v, want fast cancel", el)
+	}
+}
+
+func TestQwenRunner_ErrorResultConnection_Transient(t *testing.T) {
+	for _, mode := range []string{"error_result_exit1", "error_result_exit0"} {
+		res, err, _ := runQwenFixture(t, mode, "qwen_error_result.ndjson")
+		var tr *agent.ErrTransient
+		if !errors.As(err, &tr) {
+			t.Fatalf("%s: err = %v, want ErrTransient", mode, err)
+		}
+		if res.InputTokens != 10 {
+			t.Errorf("%s: usage not preserved: %+v", mode, res)
+		}
+	}
+}
+
+func TestQwenRunner_Run_ResumeMissingV029FallsBackToColdStart(t *testing.T) {
+	runner := &QwenRunner{BinaryPath: os.Args[0]}
+	input := qwenHelperInput("resume_missing_v029")
+	input.ResumeSessionID = "gone-session"
+	logCh := make(chan agent.LogEntry, 256)
+	wait := collectLogs(logCh)
+	result, err := runner.Run(context.Background(), input, logCh)
+	close(logCh)
+	wait()
+	if err != nil || result.Status != "completed" || result.Outcome != "success" || result.SessionID != "qwen-fresh-session" {
+		t.Fatalf("Run = (%+v, %v)", result, err)
+	}
+}
