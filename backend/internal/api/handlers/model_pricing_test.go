@@ -2,9 +2,12 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"github.com/google/uuid"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/handlers"
@@ -153,5 +156,77 @@ func TestModelPricingHandler_UpdateCachedInputPrice(t *testing.T) {
 	}
 	if got["a"] != 0.5 || got["b"] != nil {
 		t.Errorf("cached rates = %v, want a=0.5 b=null", got)
+	}
+}
+
+// TestModelPricingHandler_ListUnpriced verifies only models from
+// cost_unknown runs that still resolve to no price are listed, and that a
+// model drops off once the operator adds a pricing row for it.
+func TestModelPricingHandler_ListUnpriced(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewModelPricingHandler(q, db.SQL())
+	ctx := context.Background()
+
+	wfs, err := q.ListWorkflows(ctx)
+	if err != nil || len(wfs) == 0 {
+		t.Fatalf("list workflows: %v", err)
+	}
+	wfID := wfs[0].ID
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "repo", Path: t.TempDir(), WorkflowID: &wfID}); err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+	task, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "work"})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	addRun := func(model string, unknown int64) {
+		t.Helper()
+		run, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: uuid.NewString(), TaskID: task.ID})
+		if err != nil {
+			t.Fatalf("create run: %v", err)
+		}
+		if _, err := q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{
+			Status: "completed", InputTokens: 10, OutputTokens: 5, CostUnknown: unknown, CostModel: model, ID: run.ID,
+		}); err != nil {
+			t.Fatalf("complete run: %v", err)
+		}
+	}
+	addRun("gpt-unpriced-test", 1)
+	addRun("gpt-unpriced-test", 1)
+	addRun("gpt-priced-by-db", 1) // gets a DB row below
+	addRun("gpt-known-cost", 0)   // priced at run time: not listed
+	addRun("", 1)                 // pre-cost_model run: not listed
+	if _, err := q.UpsertModelPricing(ctx, gen.UpsertModelPricingParams{Model: "gpt-priced-by-db", InputPer1m: 1, OutputPer1m: 2}); err != nil {
+		t.Fatalf("upsert pricing: %v", err)
+	}
+
+	list := func() []map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ListUnpriced(w, httptest.NewRequest(http.MethodGet, "/settings/pricing/unpriced", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if strings.TrimSpace(w.Body.String()) == "null" {
+			t.Fatal("expected [] not null")
+		}
+		var out []map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return out
+	}
+	got := list()
+	if len(got) != 1 || got[0]["model"] != "gpt-unpriced-test" || got[0]["run_count"] != float64(2) || got[0]["last_seen"] == "" {
+		t.Fatalf("unexpected unpriced list: %v", got)
+	}
+
+	if _, err := q.UpsertModelPricing(ctx, gen.UpsertModelPricingParams{Model: "gpt-unpriced-test", InputPer1m: 1, OutputPer1m: 2}); err != nil {
+		t.Fatalf("upsert pricing: %v", err)
+	}
+	if got := list(); len(got) != 0 {
+		t.Fatalf("expected empty list after pricing row added, got %v", got)
 	}
 }

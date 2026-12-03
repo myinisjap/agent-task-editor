@@ -119,6 +119,7 @@ type AgentRun struct {
 	ExperimentArm      *string    `json:"experiment_arm"`
 	LogsArchivedAt     *time.Time `json:"logs_archived_at"`
 	LogsArchivePath    *string    `json:"logs_archive_path"`
+	CostModel          string     `json:"cost_model"`
 }
 
 type AutonomyAskRule struct {

@@ -932,6 +932,7 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 		OutputTokens:     result.OutputTokens,
 		CostUsd:          result.CostUSD,
 		CostUnknown:      costUnknown,
+		CostModel:        result.PricedModel,
 		TurnsUsed:        result.TurnsUsed,
 		EscalationReason: escReason,
 		ID:               job.RunID,

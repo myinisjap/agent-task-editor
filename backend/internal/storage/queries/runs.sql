@@ -94,7 +94,7 @@ LIMIT 1;
 
 -- name: SetAgentRunCompleted :one
 UPDATE agent_runs
-SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, turns_used = ?, escalation_reason = ?, completed_at = CURRENT_TIMESTAMP
+SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?, completed_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 
@@ -459,3 +459,12 @@ ORDER BY cost_usd DESC;
 -- same likely reason).
 SELECT CAST(COUNT(*) AS INTEGER) AS unknown_count
 FROM agent_runs WHERE task_id = ? AND cost_unknown != 0;
+
+-- name: ListUnpricedRunModels :many
+-- Models that ran with tokens but no resolvable price (cost_unknown set),
+-- newest first. Only runs recorded after cost_model existed are listed.
+SELECT cost_model AS model, CAST(COUNT(*) AS INTEGER) AS run_count, CAST(MAX(created_at) AS TEXT) AS last_seen
+FROM agent_runs
+WHERE cost_unknown != 0 AND cost_model != ''
+GROUP BY cost_model
+ORDER BY last_seen DESC;

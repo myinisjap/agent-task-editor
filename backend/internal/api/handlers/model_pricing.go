@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent/providers"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
 
@@ -124,4 +125,34 @@ func (h *ModelPricingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		rows = []gen.ModelPricing{}
 	}
 	JSON(w, http.StatusOK, rows)
+}
+
+// unpricedModelRow is the wire shape for one model that ran with no price.
+type unpricedModelRow struct {
+	Model    string `json:"model"`
+	RunCount int64  `json:"run_count"`
+	LastSeen string `json:"last_seen"`
+}
+
+// ListUnpriced returns models seen in runs flagged cost_unknown (new runs
+// only; agent_runs.cost_model is empty for older ones), newest first. Models
+// that resolve to a price today (a DB row or built-in entry added since) are
+// omitted, though the past runs stay flagged cost unknown.
+//
+// GET /api/v1/settings/pricing/unpriced
+func (h *ModelPricingHandler) ListUnpriced(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.q.ListUnpricedRunModels(r.Context())
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resolver := providers.DBPriceResolver{Q: h.q}
+	out := make([]unpricedModelRow, 0, len(rows))
+	for _, row := range rows {
+		if _, _, known := resolver.Price(r.Context(), row.Model); known {
+			continue
+		}
+		out = append(out, unpricedModelRow{Model: row.Model, RunCount: row.RunCount, LastSeen: row.LastSeen})
+	}
+	JSON(w, http.StatusOK, out)
 }

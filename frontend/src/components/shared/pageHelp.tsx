@@ -522,7 +522,9 @@ export function PricingHelp() {
         <p>
           A model with no row here falls back to an internal, approximate hardcoded table. A run
           whose model matches neither is flagged "cost unknown" in its run history rather than
-          silently showing $0. Changes take effect on the next run — no restart needed.
+          silently showing $0. Models that ran with no price (from runs recorded since this was added)
+          are listed in a warning panel above the table with an "Add row" shortcut. Changes take effect on the
+          next run — no restart needed.
         </p>
       </section>
     </>

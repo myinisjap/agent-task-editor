@@ -19,8 +19,13 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
+
 ### Fixed
 
+- Built-in prices for current Codex catalog models `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` (standard tier from platform.openai.com/docs/pricing, 2026-12-03). `gpt-5.5` (price depends on context length), `codex-auto-review` and `gpt-daybreak-*` stay unpriced and show up in the new unpriced list.
 - **opencode:** JSON `error` events are now classified (429 → rate limit with the reset time from response headers, auth errors → waiting_human, 5xx → transient retry, anything else fails the run) even when opencode exits 0; runs that use all `max_turns` steps without an outcome now fail as max_turns instead of "completed, no outcome"; the system prompt uses opencode's real MCP tool names (`task-editor_<tool>`); failed tool calls are logged as tool results and prompt-cache reads are reported as cached input tokens.
 - Antigravity (agy 1.5.22): runs no longer fail at startup on the rejected `mcpServers` setting (the MCP sidecar is not wired for agy; the outcome comes from the `OUTCOME:` marker). Nested `result`/`step_update` events are now parsed (resume session id, ERROR status, outcome, token usage including thinking/cache tokens, max_turns), the models list uses `agy --output-format json models`, and the agy auto-updater is disabled via `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Parser follows live captures: `state` field, only DONE `tool` steps count, per-step usage summed (resumed `result.usage` is cumulative), models read from `command.data.models[]`.
 - **Qwen Code:** a 429 storm now returns a rate limit straight away, so the usage pool blocks and failover runs, instead of burning the whole run timeout. `error_during_execution` results are classified from `error.message`, so connection errors now count as transient. The 0.29.x "No saved session found" resume error now triggers the cold-start fallback. The ineffective `NO_UPDATE_NOTIFIER` env var has been removed.

@@ -324,6 +324,20 @@ Each `agent_runs` row records `input_tokens`, `output_tokens`, and `cost_usd` fo
 
 ### Editable pricing table
 
+Built-in rows cover the Codex catalog models `gpt-6.2-astra`, `gpt-6.2-sol`,
+`gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`,
+`gpt-5.6-sol`, `gpt-5.6-terra` and `gpt-5.6-luna` (standard tier, from
+platform.openai.com/docs/pricing, 2026-12-03). Catalog models without a
+confirmed price (`gpt-5.5`, `codex-auto-review`, `gpt-daybreak-*`) are left
+unpriced on purpose.
+
+Each completed run records the model it was priced against in
+`agent_runs.cost_model`. **Settings → Pricing** shows a "Models used by runs
+with no price" panel (`GET /api/v1/settings/pricing/unpriced`) listing models
+from `cost_unknown` runs that still have no price, with an "Add row" shortcut.
+Only runs recorded after this column existed are listed; a model leaves the
+list once priced, but past runs stay flagged cost unknown.
+
 The `codex_cli` cost estimate is driven by a per-model USD-per-1M-token
 price, stored in the DB-backed `model_pricing` table and editable from
 **Settings → Pricing** in the UI (or directly via `GET`/`PUT
