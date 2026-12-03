@@ -79,6 +79,25 @@ var modelPricing = map[string]modelPrice{
 	"o3":           {InputPer1M: 2, OutputPer1M: 8, CachedInputPer1M: usd(0.5)},
 	"o3-mini":      {InputPer1M: 1.1, OutputPer1M: 4.4, CachedInputPer1M: usd(0.55)},
 	"o4-mini":      {InputPer1M: 1.1, OutputPer1M: 4.4, CachedInputPer1M: usd(0.275)},
+
+	// OpenAI Codex catalog models (@openai/codex 0.173.0 bundled catalog,
+	// `codex debug models --bundled`), standard-tier text token prices
+	// confirmed against https://platform.openai.com/docs/pricing as of
+	// 2026-12-03. Exact ids only. Catalog ids NOT listed here (gpt-5.5, whose
+	// published price has a <272K-context qualifier, codex-auto-review,
+	// gpt-daybreak-*) stay unpriced on purpose: runs on them are flagged
+	// cost unknown and listed under Settings -> Pricing until an operator adds
+	// a row.
+	"gpt-6.2-astra": {InputPer1M: 8, OutputPer1M: 40, CachedInputPer1M: usd(0.4)},
+	"gpt-6.2-sol":   {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.1)},
+	"gpt-6.1-sol":   {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.1)},
+	"gpt-6.1-terra": {InputPer1M: 1, OutputPer1M: 5, CachedInputPer1M: usd(0.05)},
+	"gpt-6-astra":   {InputPer1M: 10, OutputPer1M: 50, CachedInputPer1M: usd(1)},
+	"gpt-6-sol":     {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.2)},
+	"gpt-6-luna":    {InputPer1M: 0.1, OutputPer1M: 0.5, CachedInputPer1M: usd(0.01)},
+	"gpt-5.6-sol":   {InputPer1M: 5, OutputPer1M: 30, CachedInputPer1M: usd(0.5)},
+	"gpt-5.6-terra": {InputPer1M: 2, OutputPer1M: 12, CachedInputPer1M: usd(0.2)},
+	"gpt-5.6-luna":  {InputPer1M: 0.2, OutputPer1M: 1.2, CachedInputPer1M: usd(0.02)},
 }
 
 // lookupModelPrice looks up model in the given price table (exact match

@@ -19,12 +19,16 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
 ### Security
 
 - **Qwen Code:** runs now use a per-run system settings file (`QWEN_CODE_SYSTEM_SETTINGS_PATH`) that turns off managed auto-memory/dream/skill review, cross-session messaging, all hooks and auto-update. `--allowed-mcp-server-names` restricts MCP to the task-editor sidecar, so a repo's own MCP servers and hooks no longer run auto-approved. Worktree, cron, loop, autofix_pr and send_message built-ins are excluded. The chat terminal disables qwen auto-update.
 
 ### Fixed
 
+- Built-in prices for current Codex catalog models `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` (standard tier from platform.openai.com/docs/pricing, 2026-12-03). `gpt-5.5` (price depends on context length), `codex-auto-review` and `gpt-daybreak-*` stay unpriced and show up in the new unpriced list.
 - **codex:** the task-editor MCP sidecar is now `required` (with `startup_timeout_sec=30` and `tool_timeout_sec` sized to the run timeout), so a sidecar that fails to start fails the run immediately as a genuine failure naming the sidecar rather than silently losing subtasks and human escalation. Runs also pass `--disable unbounded_connection_retries`, so network outages fail in about 15s and retry as transient instead of hanging until the run timeout; `Connection failed: error sending request` is classified transient.
 
 - **opencode:** JSON `error` events are now classified (429 → rate limit with the reset time from response headers, auth errors → waiting_human, 5xx → transient retry, anything else fails the run) even when opencode exits 0; runs that use all `max_turns` steps without an outcome now fail as max_turns instead of "completed, no outcome"; the system prompt uses opencode's real MCP tool names (`task-editor_<tool>`); failed tool calls are logged as tool results and prompt-cache reads are reported as cached input tokens.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
@@ -413,5 +414,58 @@ func TestModelPricingMigration_SeedsCachedRates(t *testing.T) {
 	}
 	if row.CacheWriteInputPer1m == nil || *row.CacheWriteInputPer1m != 3.75 {
 		t.Errorf("claude-sonnet-4-5 cache-write = %v, want 3.75", row.CacheWriteInputPer1m)
+	}
+}
+
+// TestCodexCatalogPrices pins the built-in prices for the Codex catalog
+// models confirmed against platform.openai.com/docs/pricing.
+func TestCodexCatalogPrices(t *testing.T) {
+	cases := []struct {
+		model             string
+		in, out, cachedIn float64
+	}{
+		{"gpt-6.2-astra", 8, 40, 0.4},
+		{"gpt-6.2-sol", 2, 10, 0.1},
+		{"gpt-6.1-sol", 2, 10, 0.1},
+		{"gpt-6.1-terra", 1, 5, 0.05},
+		{"gpt-6-astra", 10, 50, 1},
+		{"gpt-6-sol", 2, 10, 0.2},
+		{"gpt-6-luna", 0.1, 0.5, 0.01},
+		{"gpt-5.6-sol", 5, 30, 0.5},
+		{"gpt-5.6-terra", 2, 12, 0.2},
+		{"gpt-5.6-luna", 0.2, 1.2, 0.02},
+	}
+	r := defaultPriceResolver{}
+	ctx := context.Background()
+	for _, c := range cases {
+		in, out, known := r.Price(ctx, c.model)
+		if !known || in != c.in || out != c.out {
+			t.Errorf("%s: got in=%v out=%v known=%v", c.model, in, out, known)
+		}
+		if cached, ok := r.CachedInputPrice(ctx, c.model); !ok || cached != c.cachedIn {
+			t.Errorf("%s: cached got %v ok=%v, want %v", c.model, cached, ok, c.cachedIn)
+		}
+	}
+	// Catalog ids with no confirmed price must stay unknown (visible gap).
+	for _, m := range []string{"gpt-5.5", "codex-auto-review", "gpt-daybreak-blue-latest"} {
+		if _, _, known := r.Price(ctx, m); known {
+			t.Errorf("%s unexpectedly priced", m)
+		}
+	}
+}
+
+// TestApplyUsageWithCost_PricedModel verifies the model a run was priced
+// against is recorded only on the estimation path.
+func TestApplyUsageWithCost_PricedModel(t *testing.T) {
+	ctx := context.Background()
+	var res agent.Result
+	applyUsageWithCost(ctx, &res, &runUsage{InputTokens: 10, OutputTokens: 5}, nil, "gpt-5.5")
+	if !res.CostUnknown || res.PricedModel != "gpt-5.5" {
+		t.Errorf("unknown model: CostUnknown=%v PricedModel=%q", res.CostUnknown, res.PricedModel)
+	}
+	var res2 agent.Result
+	applyUsageWithCost(ctx, &res2, &runUsage{InputTokens: 10, OutputTokens: 5, CostUSD: 0.5}, nil, "gpt-5.5")
+	if res2.CostUnknown || res2.PricedModel != "" {
+		t.Errorf("authoritative cost: CostUnknown=%v PricedModel=%q", res2.CostUnknown, res2.PricedModel)
 	}
 }

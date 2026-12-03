@@ -85,6 +85,7 @@ func applyUsageWithCost(ctx context.Context, res *agent.Result, u *runUsage, res
 	cost, known := estimateCachedCostUSD(ctx, resolver, model, u.InputTokens, u.CachedInputTokens, u.OutputTokens)
 	res.CostUSD = cost
 	res.CostUnknown = (u.InputTokens > 0 || u.OutputTokens > 0) && !known
+	res.PricedModel = model
 }
 
 // extractOutcome looks for "OUTCOME: success|failure" anywhere in the text.

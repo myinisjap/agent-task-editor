@@ -13,6 +13,7 @@ vi.mock('../api/client', async () => {
     api: {
       modelPricing: {
         list: vi.fn(),
+        unpriced: vi.fn(),
         update: vi.fn(),
       },
     },
@@ -35,6 +36,7 @@ const SEEDED = [
 beforeEach(() => {
   vi.clearAllMocks()
   ;(api.modelPricing.list as ReturnType<typeof vi.fn>).mockResolvedValue(SEEDED)
+  ;(api.modelPricing.unpriced as ReturnType<typeof vi.fn>).mockResolvedValue([])
   ;(api.modelPricing.update as ReturnType<typeof vi.fn>).mockImplementation(
     async (
       rows: {
@@ -49,6 +51,34 @@ beforeEach(() => {
 })
 
 describe('PricingSettingsPage', () => {
+  it('hides the unpriced panel when no models are unpriced', async () => {
+    render(<PricingSettingsPage />)
+    await screen.findByDisplayValue('gpt-4o')
+    expect(screen.queryByTestId('unpriced-models')).not.toBeInTheDocument()
+  })
+
+  it('lists unpriced models and pre-fills a row via Add row', async () => {
+    const user = userEvent.setup()
+    ;(api.modelPricing.unpriced as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { model: 'gpt-6.2-sol', run_count: 3, last_seen: '2026-01-03 00:00:00' },
+    ])
+    render(<PricingSettingsPage />)
+    expect(await screen.findByTestId('unpriced-models')).toHaveTextContent('gpt-6.2-sol')
+    expect(screen.getByTestId('unpriced-models')).toHaveTextContent('3 runs')
+    await user.click(screen.getByRole('button', { name: 'Add row for gpt-6.2-sol' }))
+    expect(screen.getByDisplayValue('gpt-6.2-sol')).toBeInTheDocument()
+    // Adding twice does not duplicate the row.
+    await user.click(screen.getByRole('button', { name: 'Add row for gpt-6.2-sol' }))
+    expect(screen.getAllByDisplayValue('gpt-6.2-sol')).toHaveLength(1)
+  })
+
+  it('still renders the table when the unpriced fetch fails', async () => {
+    ;(api.modelPricing.unpriced as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'))
+    render(<PricingSettingsPage />)
+    expect(await screen.findByDisplayValue('gpt-4o')).toBeInTheDocument()
+    expect(screen.queryByTestId('unpriced-models')).not.toBeInTheDocument()
+  })
+
   it('loads and displays the current pricing table', async () => {
     render(<PricingSettingsPage />)
 

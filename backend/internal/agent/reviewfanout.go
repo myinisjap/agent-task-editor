@@ -289,6 +289,9 @@ func runReviewPasses(ctx context.Context, job Job, diff, stat string, logCh chan
 		total.OutputTokens += r.res.OutputTokens
 		total.CostUSD += r.res.CostUSD
 		total.CostUnknown = total.CostUnknown || r.res.CostUnknown
+		if r.res.CostUnknown && total.PricedModel == "" {
+			total.PricedModel = r.res.PricedModel
+		}
 		total.CostWarned = total.CostWarned || r.res.CostWarned
 		total.TurnsUsed += r.res.TurnsUsed
 		oc := reviewPassOutcome{Name: reviewPasses[i].Name, CostUSD: r.res.CostUSD}

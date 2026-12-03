@@ -7949,6 +7949,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/pricing/unpriced": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List models that ran with no price
+         * @description Models seen in runs flagged cost_unknown (new runs only; older runs have no recorded model), newest first, with the count of such runs. A model is omitted once it resolves to a price (a row added at /settings/pricing); past runs stay flagged cost unknown.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnpricedModel"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/pricing": {
         parameters: {
             query?: never;
@@ -9670,6 +9708,14 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description A model that ran with tokens but has no resolvable price. */
+        UnpricedModel: {
+            model: string;
+            /** @description Number of cost_unknown runs on this model. */
+            run_count: number;
+            /** @description Creation time of the newest such run. */
+            last_seen: string;
+        };
         /** @description One user-editable USD-per-1M-token pricing row (see 042_model_pricing and internal/agent/providers/pricing.go's DBPriceResolver), used to estimate codex_cli run costs and to drive the claude/qwen_code mid-run cost watchdog. A model with no row here falls back to an internal, approximate hardcoded table; a model matching neither has its cost flagged unknown (AgentRun.cost_unknown) instead of being silently reported as free. Read fresh on every run completion, so an edit here takes effect on the very next run without a restart. */
         ModelPricing: {
             /** @description Model ID, matched exactly first, then by longest-prefix (e.g. a row for "claude-sonnet-4-5" also prices "claude-sonnet-4-5-20260101"). */
@@ -10221,6 +10267,8 @@ export interface components {
             session_cost_usd?: number | null;
             /** @description 1 if tokens were consumed but no price entry (user-edited or hardcoded fallback) matched the model, so cost_usd was left at 0 as a placeholder rather than a computed figure — add a row for this model at /settings/pricing to get a real estimate. Only applies to the codex_cli estimation path described under cost_usd. 0 otherwise, including for claude/qwen_code/opencode (which never set this; their cost_usd, including a legitimate 0 under a Claude Max subscription, is always authoritative). */
             cost_unknown?: number;
+            /** @description Model id the run was priced against when cost_usd was estimated from the pricing table; empty for runs whose provider reported its own cost and for runs recorded before this field existed. Used to list unpriced models at /settings/pricing. */
+            cost_model?: string;
             /** @description Provider-side conversation session recorded for this run (the claude/qwen CLI stream-json session_id). A later run on the same task under the same agent config resumes it (claude provider only, unless the config's resume_sessions is off). Empty for providers/runs without a session. */
             session_id?: string;
             /** @description Number of internal agent turns the run actually consumed, for comparison against the agent config's configured `max_turns` cap. 0 means "not reported" for providers that expose a real count from the CLI itself (`claude`/`qwen_code`, from the CLI stream-json result event's `num_turns`). `codex_cli` and `opencode` instead have the runner count completed tool steps / `step_finish` events as a proxy for turns, so a genuine 0 there means the run ended before completing a single step rather than "not reported". */

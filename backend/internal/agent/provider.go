@@ -79,6 +79,10 @@ type Result struct {
 	// legitimate $0 (e.g. under a Claude Max subscription) is never
 	// confused with an unpriced model.
 	CostUnknown bool
+	// PricedModel is the model id the run's tokens were priced against via the
+	// pricing table; empty when the provider reported its own cost. Persisted
+	// as agent_runs.cost_model so unpriced models can be listed for operators.
+	PricedModel string
 	// SessionCostUSD is the provider's own cumulative cost for the whole
 	// session as reported at the end of this run, or 0 when not reported.
 	// Only the claude provider sets it: its total_cost_usd counts every

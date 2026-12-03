@@ -101,6 +101,7 @@ sql:
       - "internal/storage/migrations/102_review_fanout.up.sql"
       - "internal/storage/migrations/103_template_workflow.up.sql"
       - "internal/storage/migrations/104_log_archive.up.sql"
+      - "internal/storage/migrations/105_run_cost_model.up.sql"
     gen:
       go:
         package: "gen"

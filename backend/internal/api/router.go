@@ -468,6 +468,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// the hardcoded map.
 			r.Get("/settings/pricing", modelPricingH.List)
 			r.Put("/settings/pricing", modelPricingH.Update)
+			r.Get("/settings/pricing/unpriced", modelPricingH.ListUnpriced)
 
 			// Global cost-warning early-threshold (see
 			// internal/agent/providers/cost_watchdog.go and

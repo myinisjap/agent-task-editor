@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { PageFrame, Icon } from '../components/ui'
-import { api, type ModelPricing } from '../api/client'
+import { api, type ModelPricing, type UnpricedModel } from '../api/client'
 import HelpModal from '../components/shared/HelpModal'
 import { PricingHelp } from '../components/shared/pageHelp'
 
@@ -37,6 +37,15 @@ export default function PricingSettingsPage() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
+  const [unpriced, setUnpriced] = useState<UnpricedModel[]>([])
+
+  // Best-effort: a failure here just hides the panel, never the page.
+  const loadUnpriced = useCallback(() => {
+    Promise.resolve()
+      .then(() => api.modelPricing.unpriced())
+      .then((data) => setUnpriced(data ?? []))
+      .catch(() => setUnpriced([]))
+  }, [])
 
   const load = useCallback(() => {
     setLoading(true)
@@ -47,7 +56,8 @@ export default function PricingSettingsPage() {
       .then((data) => setRows((data ?? []).map(toFormRow)))
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
-  }, [])
+    loadUnpriced()
+  }, [loadUnpriced])
 
   useEffect(() => {
     load()
@@ -62,6 +72,14 @@ export default function PricingSettingsPage() {
       ...rs,
       { model: '', inputPer1M: '0', outputPer1M: '0', cachedInputPer1M: '', cacheWriteInputPer1M: '' },
     ])
+  }
+
+  function addUnpriced(model: string) {
+    setRows((rs) =>
+      rs.some((r) => r.model === model)
+        ? rs
+        : [...rs, { model, inputPer1M: '', outputPer1M: '', cachedInputPer1M: '', cacheWriteInputPer1M: '' }],
+    )
   }
 
   function removeRow(i: number) {
@@ -79,6 +97,9 @@ export default function PricingSettingsPage() {
         if (!model) throw new Error('Model must not be empty')
         if (seen.has(model)) throw new Error(`Duplicate model "${model}"`)
         seen.add(model)
+        if (r.inputPer1M.trim() === '' || r.outputPer1M.trim() === '') {
+          throw new Error(`Enter input and output prices for "${model}"`)
+        }
         const inputPer1M = Number(r.inputPer1M)
         const outputPer1M = Number(r.outputPer1M)
         if (!Number.isFinite(inputPer1M) || inputPer1M < 0) {
@@ -112,6 +133,7 @@ export default function PricingSettingsPage() {
       const updated = await api.modelPricing.update(payload)
       setRows(updated.map(toFormRow))
       setSaved(true)
+      loadUnpriced()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -151,6 +173,36 @@ export default function PricingSettingsPage() {
       {saved && !error && (
         <div className="mb-4 bg-green-900/30 border border-green-700 text-green-300 text-sm px-3 py-2 rounded-lg">
           Pricing table saved.
+        </div>
+      )}
+
+      {unpriced.length > 0 && (
+        <div
+          data-testid="unpriced-models"
+          className="mb-4 bg-amber-900/30 border border-amber-700 text-amber-200 text-sm px-3 py-2 rounded-lg"
+        >
+          <p className="mb-2">
+            Models used by runs with no price: these runs were recorded as cost unknown and budgets can't account for
+            them. Add a row to price future runs.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {unpriced.map((u) => (
+              <li key={u.model} className="flex items-center gap-3" data-testid={`unpriced-${u.model}`}>
+                <code className="text-amber-100">{u.model}</code>
+                <span className="text-xs text-amber-300">
+                  {u.run_count} {u.run_count === 1 ? 'run' : 'runs'}, last seen {u.last_seen}
+                </span>
+                <button
+                  onClick={() => addUnpriced(u.model)}
+                  disabled={saving || loading}
+                  aria-label={`Add row for ${u.model}`}
+                  className="ml-auto px-2 py-0.5 text-xs bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors"
+                >
+                  Add row
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

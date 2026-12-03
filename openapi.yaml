@@ -1603,6 +1603,15 @@ components:
         updated_at: { type: string, format: date-time }
       required: [warn_ratio, updated_at]
 
+    UnpricedModel:
+      type: object
+      description: A model that ran with tokens but has no resolvable price.
+      required: [model, run_count, last_seen]
+      properties:
+        model: { type: string }
+        run_count: { type: integer, description: Number of cost_unknown runs on this model. }
+        last_seen: { type: string, description: Creation time of the newest such run. }
+
     ModelPricing:
       type: object
       description: >
@@ -2515,6 +2524,13 @@ components:
             claude/qwen_code/opencode (which never set this; their cost_usd,
             including a legitimate 0 under a Claude Max subscription, is
             always authoritative).
+        cost_model:
+          type: string
+          description: >-
+            Model id the run was priced against when cost_usd was estimated
+            from the pricing table; empty for runs whose provider reported
+            its own cost and for runs recorded before this field existed.
+            Used to list unpriced models at /settings/pricing.
         session_id:
           type: string
           description: >-
@@ -7306,6 +7322,22 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CostWarningSettings" }
         "400": { description: "warn_ratio not in (0, 1]" }
+
+  /settings/pricing/unpriced:
+    get:
+      summary: List models that ran with no price
+      description: >
+        Models seen in runs flagged cost_unknown (new runs only; older runs
+        have no recorded model), newest first, with the count of such runs.
+        A model is omitted once it resolves to a price (a row added at
+        /settings/pricing); past runs stay flagged cost unknown.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UnpricedModel" }
 
   /settings/pricing:
     get:

@@ -46,6 +46,7 @@ export type IntakeEndpointTestResponse = Schemas['IntakeEndpointTestResponse']
 export type BackupSettings = Schemas['BackupSettings']
 export type LogRetentionSettings = Schemas['LogRetentionSettings']
 export type ModelPricing = Schemas['ModelPricing']
+export type UnpricedModel = Schemas['UnpricedModel']
 export type WorkflowLabel = Schemas['WorkflowLabel']
 export type WorkflowTransition = Schemas['WorkflowTransition']
 export type Workflow = Schemas['Workflow']
@@ -727,6 +728,8 @@ export const api = {
   },
   modelPricing: {
     list: () => request<ModelPricing[]>('/settings/pricing'),
+    // Models seen in cost-unknown runs that still resolve to no price.
+    unpriced: () => request<UnpricedModel[]>('/settings/pricing/unpriced'),
     // Replaces the entire table — add/remove/edit a model are all expressed
     // client-side as a new full list (see PricingSettingsPage).
     update: (rows: { model: string; input_per_1m: number; output_per_1m: number; cached_input_per_1m?: number | null }[]) =>
