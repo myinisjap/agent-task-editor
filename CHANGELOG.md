@@ -27,6 +27,10 @@ triggers the "Release" workflow the same way.
 - Codex resumed runs now send only the resume prompt (human reply, steering, feedback, review comments) instead of re-sending the full task prompt, lessons, repo map and system prompt.
 - Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
 
+### Changed
+
+- **Dependency updates:** frontend `lucide-react` 1.85.0→1.86.0, `@vitejs/plugin-react` 6.3.0→6.3.1. Go direct dependencies already current. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated indirect Go modules (from golang-migrate's module graph).
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed
