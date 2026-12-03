@@ -37,8 +37,7 @@ func TestBuildQwenArgs_ResumeSendsCondensedPrompt(t *testing.T) {
 		ResumeSessionID: "sess-1",
 		HumanReply:      &reply,
 	}
-	args := buildQwenArgs(input, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "use approach B") {
 		t.Errorf("resume prompt should carry the human reply, got %q", prompt)
 	}
@@ -56,8 +55,7 @@ func TestBuildQwenArgs_NoResumeFlagOnColdStart(t *testing.T) {
 		AgentConfig: agent.AgentConfig{},
 		HumanReply:  &reply,
 	}
-	args := buildQwenArgs(input, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "Task: Fix the bug") {
 		t.Errorf("cold prompt should carry both the reply and the task, got %q", prompt)
 	}
@@ -229,12 +227,11 @@ func TestBuildQwenArgs_Images(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	args := buildQwenArgs(agent.RunInput{
+	prompt := buildQwenPrompt(agent.RunInput{
 		Task:        agent.Task{Title: "t", Attachments: []string{"task1/a.png", "task1/missing.png", "task1/b.jpg", "task1/a.png"}},
 		AgentConfig: agent.AgentConfig{},
 		RepoPath:    dir,
-	}, nil)
-	prompt := findFlagValue(args, "-p")
+	})
 	if !strings.Contains(prompt, "@.task_attachments/a.png") {
 		t.Fatalf("expected prompt to reference @.task_attachments/a.png, prompt=%q", prompt)
 	}
@@ -256,8 +253,7 @@ func TestBuildQwenArgs_Images(t *testing.T) {
 // TestBuildQwenArgs_NoAttachmentsNoImageRefs verifies no @-prefixed image
 // reference is appended to the prompt without attachments.
 func TestBuildQwenArgs_NoAttachmentsNoImageRefs(t *testing.T) {
-	args := buildQwenArgs(agent.RunInput{Task: agent.Task{Title: "t"}, RepoPath: t.TempDir()}, nil)
-	prompt := findFlagValue(args, "-p")
+	prompt := buildQwenPrompt(agent.RunInput{Task: agent.Task{Title: "t"}, RepoPath: t.TempDir()})
 	if strings.Contains(prompt, "@") {
 		t.Fatalf("did not expect an @-prefixed reference in the prompt, prompt=%q", prompt)
 	}

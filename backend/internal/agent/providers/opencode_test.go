@@ -566,7 +566,7 @@ func TestBuildOpencodeArgs_BaseFlagsAndSeparator(t *testing.T) {
 	if sepIdx < 0 {
 		t.Fatalf("expected a -- separator before the prompt, args=%v", args)
 	}
-	if args[len(args)-1] != buildPrompt(input) {
+	if args[len(args)-1] != opencodeArgvMessage {
 		t.Fatalf("expected the prompt as the final argument, got %v", args)
 	}
 	if sepIdx != len(args)-2 {
@@ -617,8 +617,7 @@ func TestBuildOpencodeArgs_ResumeSendsCondensedPrompt(t *testing.T) {
 		ResumeSessionID: "sess-1",
 		HumanReply:      &reply,
 	}
-	args := buildOpencodeArgs(input)
-	prompt := args[len(args)-1]
+	prompt := opencodePrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "use approach B") {
 		t.Errorf("resume prompt should carry the human reply, got %q", prompt)
 	}
@@ -637,8 +636,7 @@ func TestBuildOpencodeArgs_NoResumeFlagOnColdStart(t *testing.T) {
 		AgentConfig: agent.AgentConfig{},
 		HumanReply:  &reply,
 	}
-	args := buildOpencodeArgs(input)
-	prompt := args[len(args)-1]
+	prompt := opencodePrompt(input)
 	if !strings.Contains(prompt, "RESPONSE FROM HUMAN") || !strings.Contains(prompt, "Task: Fix the bug") {
 		t.Errorf("cold prompt should carry both the reply and the task, got %q", prompt)
 	}
@@ -715,7 +713,7 @@ func TestBuildOpencodeArgs_Files(t *testing.T) {
 	if !slices.Equal(files, want) {
 		t.Fatalf("file args = %v, want %v (all args %v)", files, want, args)
 	}
-	if args[len(args)-1] != buildPrompt(input) {
+	if args[len(args)-1] != opencodeArgvMessage {
 		t.Fatalf("expected prompt as final arg (not swallowed by -f), args=%v", args)
 	}
 	if strings.HasPrefix(args[len(args)-1], ".task_attachments") {
