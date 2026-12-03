@@ -934,7 +934,7 @@ func TestCodexRequiredSidecarArgs(t *testing.T) {
 	}
 }
 
-func runCodexHelperCollect(t *testing.T, mode string) (agent.Result, error, []agent.LogEntry) {
+func runCodexHelperCollect(t *testing.T, mode string) (agent.Result, []agent.LogEntry, error) {
 	t.Helper()
 	runner := &CodexRunner{BinaryPath: os.Args[0]}
 	logCh := make(chan agent.LogEntry, 256)
@@ -949,12 +949,12 @@ func runCodexHelperCollect(t *testing.T, mode string) (agent.Result, error, []ag
 	res, err := runner.Run(context.Background(), codexHelperInput(mode), logCh)
 	close(logCh)
 	<-done
-	return res, err, logs
+	return res, logs, err
 }
 
 func TestCodexRunner_Run_RequiredMCPFailureIsGenuine(t *testing.T) {
 	for _, mode := range []string{"required_mcp_fail", "required_mcp_fail_timeout"} {
-		res, err, logs := runCodexHelperCollect(t, mode)
+		res, logs, err := runCodexHelperCollect(t, mode)
 		if err == nil {
 			t.Fatalf("%s: expected error", mode)
 		}
@@ -982,7 +982,7 @@ func TestCodexRunner_Run_RequiredMCPFailureIsGenuine(t *testing.T) {
 }
 
 func TestCodexRunner_Run_ConnectionFailedIsTransient(t *testing.T) {
-	_, err, _ := runCodexHelperCollect(t, "connection_failed")
+	_, _, err := runCodexHelperCollect(t, "connection_failed")
 	var te *agent.ErrTransient
 	if !errors.As(err, &te) {
 		t.Fatalf("want *agent.ErrTransient, got %v", err)
