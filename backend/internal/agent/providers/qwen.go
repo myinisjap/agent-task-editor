@@ -318,7 +318,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, fmt.Errorf("qwen settings dir: %w", err)
 	}
-	defer os.RemoveAll(settingsDir)
+	defer func() { _ = os.RemoveAll(settingsDir) }()
 	if err := agentuser.ShareDir(settingsDir, false); err != nil {
 		return agent.Result{Status: "failed"}, info, fmt.Errorf("share qwen settings dir: %w", err)
 	}

@@ -814,7 +814,7 @@ func writeQwenChatSettings() (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
-	cl := func() { os.RemoveAll(dir) }
+	cl := func() { _ = os.RemoveAll(dir) }
 	if err := agentuser.ShareDir(dir, false); err != nil {
 		cl()
 		return "", nil, err
