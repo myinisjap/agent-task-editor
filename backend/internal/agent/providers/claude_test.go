@@ -1681,3 +1681,70 @@ func TestClaudeRunner_PassesBare(t *testing.T) {
 		t.Fatalf("claude was not invoked with --bare: status=%q outcome=%q", result.Status, result.Outcome)
 	}
 }
+
+func claudeArgValue(args []string, flag string) (string, bool) {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1], true
+		}
+	}
+	return "", false
+}
+
+func TestBuildClaudeArgs_ToolsRestriction(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	base := agent.RunInput{}
+	args, err := buildClaudeArgs(base, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := claudeArgValue(args, "--tools"); v != "Edit,Write,Read,Bash,Glob,Grep" {
+		t.Fatalf("tools=%q", v)
+	}
+	if v, _ := claudeArgValue(args, "--setting-sources"); v != "user" {
+		t.Fatalf("setting-sources=%q", v)
+	}
+	if v, _ := claudeArgValue(args, "--system-prompt-snapshot"); v != "off" {
+		t.Fatalf("snapshot=%q", v)
+	}
+	if _, ok := claudeArgValue(args, "--settings"); !ok {
+		t.Fatal("missing --settings")
+	}
+	found := false
+	for _, a := range args {
+		if a == "--strict-mcp-config" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing --strict-mcp-config")
+	}
+
+	for name, in := range map[string]agent.RunInput{
+		"reviewpass": {ReviewPass: &agent.ReviewPassSpec{}},
+		"prreview":   {PRReview: &agent.PRReviewInput{}},
+	} {
+		args, err := buildClaudeArgs(in, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools, _ := claudeArgValue(args, "--tools")
+		allowed, _ := claudeArgValue(args, "--allowedTools")
+		if tools != "Read,Glob,Grep,Bash" {
+			t.Fatalf("%s tools=%q", name, tools)
+		}
+		if strings.Contains(allowed, "Edit") || strings.Contains(allowed, "Write") {
+			t.Fatalf("%s allowed=%q", name, allowed)
+		}
+	}
+
+	pl := agent.RunInput{}
+	pl.AgentConfig.EnabledPlugins = []string{"p@m"}
+	args, _ = buildClaudeArgs(pl, false, &MCPRunConfig{ConfigFile: "/tmp/x.json"})
+	if v, _ := claudeArgValue(args, "--tools"); !strings.Contains(v, "Skill") {
+		t.Fatalf("plugins tools=%q", v)
+	}
+	if v, _ := claudeArgValue(args, "--mcp-config"); v != "/tmp/x.json" {
+		t.Fatalf("mcp-config=%q", v)
+	}
+}

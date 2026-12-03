@@ -42,6 +42,11 @@ func (r *ClaudeRunner) binary() string {
 	return "claude"
 }
 
+const (
+	claudeBuiltinTools         = "Edit,Write,Read,Bash,Glob,Grep"
+	claudeReadOnlyBuiltinTools = "Read,Glob,Grep,Bash"
+)
+
 // buildClaudeArgs constructs the CLI argument list for the claude binary
 // given the run input, whether the task-editor MCP sidecar is enabled, and
 // the (optional) prepared MCP config. Extracted as a standalone function so
@@ -56,7 +61,18 @@ func buildClaudeArgs(input agent.RunInput, sidecarEnabled bool, mcpCfg *MCPRunCo
 		extraServerNames = append(extraServerNames, name)
 	}
 
-	allowedTools := "Edit,Write,Read,Bash,Glob,Grep"
+	// --tools removes built-ins from the model's toolset; --allowedTools only
+	// auto-approves. Review fan-out passes and PR reviews get a read-only set
+	// (no role field exists on AgentConfig, so planning/review configs keep
+	// the normal set). Plugins need the built-in Skill tool.
+	builtins := claudeBuiltinTools
+	if input.ReviewPass != nil || input.PRReview != nil {
+		builtins = claudeReadOnlyBuiltinTools
+	}
+	if len(input.AgentConfig.EnabledPlugins) > 0 {
+		builtins += ",Skill"
+	}
+	allowedTools := builtins
 	if sidecarEnabled {
 		allowedTools += ",mcp__task-editor__get_task_transitions,mcp__task-editor__signal_complete,mcp__task-editor__request_human,mcp__task-editor__update_task_notes,mcp__task-editor__store_info,mcp__task-editor__resolve_comment"
 		// create_subtask is only registered by the sidecar when this config
@@ -101,6 +117,12 @@ func buildClaudeArgs(input agent.RunInput, sidecarEnabled bool, mcpCfg *MCPRunCo
 		"--max-turns", strconv.FormatInt(maxTurns, 10),
 		"--bare",
 		"--settings", settingsJSON,
+		"--tools", builtins,
+		"--setting-sources", "user",
+		"--system-prompt-snapshot", "off",
+		// Always strict: a repo's .mcp.json must never load, even without
+		// --mcp-config (then no MCP servers are available).
+		"--strict-mcp-config",
 	}
 	if input.ResumeSessionID != "" {
 		args = append(args, "--resume", input.ResumeSessionID)
