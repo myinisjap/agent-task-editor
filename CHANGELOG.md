@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Security
+
+- **Qwen Code:** runs now use a per-run system settings file (`QWEN_CODE_SYSTEM_SETTINGS_PATH`) that turns off managed auto-memory/dream/skill review, cross-session messaging, all hooks and auto-update. `--allowed-mcp-server-names` restricts MCP to the task-editor sidecar, so a repo's own MCP servers and hooks no longer run auto-approved. Worktree, cron, loop, autofix_pr and send_message built-ins are excluded. The chat terminal disables qwen auto-update.
+
 ### Fixed
 
 - **codex:** the task-editor MCP sidecar is now `required` (with `startup_timeout_sec=30` and `tool_timeout_sec` sized to the run timeout), so a sidecar that fails to start fails the run immediately as a genuine failure naming the sidecar rather than silently losing subtasks and human escalation. Runs also pass `--disable unbounded_connection_retries`, so network outages fail in about 15s and retry as transient instead of hanging until the run timeout; `Connection failed: error sending request` is classified transient.

@@ -78,6 +78,9 @@ func buildQwenArgs(input agent.RunInput, mcpCfg *MCPRunConfig) []string {
 	}
 	if mcpCfg != nil {
 		args = append(args, "--mcp-config", mcpCfg.ConfigFile)
+		// Only the sidecar may load: repo .mcp.json / .qwen/settings.json
+		// servers would otherwise run auto-approved under yolo.
+		args = append(args, "--allowed-mcp-server-names", "task-editor")
 		// qwen uses --allowed-tools (space/array) and the same mcp__ prefix as claude.
 		args = append(args, "--allowed-tools",
 			"mcp__task-editor__get_task_transitions",
@@ -90,6 +93,14 @@ func buildQwenArgs(input agent.RunInput, mcpCfg *MCPRunConfig) []string {
 		if input.AgentConfig.SubtasksEnabled {
 			args = append(args, "--allowed-tools", "mcp__task-editor__create_subtask")
 		}
+	}
+	if mcpCfg == nil {
+		// An empty value may be dropped by argv handling, so use a name that
+		// can never match a real server: blocks every repo MCP server.
+		args = append(args, "--allowed-mcp-server-names", qwenNoMCPServersSentinel)
+	}
+	for _, t := range qwenExcludedBuiltinTools {
+		args = append(args, "--exclude-tools", t)
 	}
 	// Command allowlist: intentionally NOT wired to --allowed-tools. That
 	// flag only bypasses the confirmation prompt for listed tools/patterns —
@@ -291,7 +302,8 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	// QWEN_CODE_SUPPRESS_YOLO_WARNING keeps the headless yolo warning out of
 	// stderr logs. NO_UPDATE_NOTIFIER is deliberately not set: qwen's bundle
 	// (0.25.2 and 0.29.2) never reads it; auto-update is controlled by the
-	// general.enableAutoUpdate setting, which ate does not set yet.
+	// general.enableAutoUpdate setting, which ate writes into the per-run
+	// system settings file (QWEN_CODE_SYSTEM_SETTINGS_PATH, set below).
 	env := mergeEnv(providerBaseEnv(qwenEnvAllowlist), input.AgentConfig.Env)
 	if envOverridesKey(input.AgentConfig.Env, "OPENAI_BASE_URL") {
 		// Custom endpoint from the provider config: don't send the backend's
@@ -299,6 +311,26 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		env = dropInheritedEnv(env, input.AgentConfig.Env, "OPENAI_API_KEY")
 	}
 	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1")
+
+	// Per-run system settings (override user/project settings). Appended last
+	// so an operator's AgentConfig.Env cannot override it.
+	settingsDir, err := os.MkdirTemp("", "ate-qwen-")
+	if err != nil {
+		return agent.Result{Status: "failed"}, info, fmt.Errorf("qwen settings dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(settingsDir) }()
+	if err := agentuser.ShareDir(settingsDir, false); err != nil {
+		return agent.Result{Status: "failed"}, info, fmt.Errorf("share qwen settings dir: %w", err)
+	}
+	settingsData, err := buildQwenSettingsJSON()
+	if err != nil {
+		return agent.Result{Status: "failed"}, info, err
+	}
+	settingsPath, err := writeQwenSettingsFile(settingsDir, settingsData)
+	if err != nil {
+		return agent.Result{Status: "failed"}, info, err
+	}
+	env = append(env, "QWEN_CODE_SYSTEM_SETTINGS_PATH="+settingsPath)
 
 	if err := checkArgvLimits("qwen", args); err != nil {
 		return agent.Result{Status: "failed"}, info, err
