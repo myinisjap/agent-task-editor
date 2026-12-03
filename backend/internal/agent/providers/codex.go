@@ -184,7 +184,13 @@ func buildCodexArgs(input agent.RunInput, configArgs ...string) []string {
 	for _, img := range codexImagePaths(input) {
 		args = append(args, "--image="+img)
 	}
-	args = append(args, buildPrompt(input)+"\n\n"+buildSystemPrompt(input))
+	prompt := buildPrompt(input) + "\n\n" + buildSystemPrompt(input)
+	if input.ResumeSessionID != "" {
+		// The resumed thread already holds the full task prompt and system
+		// prompt from the first turn; send only the new information.
+		prompt = buildResumePrompt(input)
+	}
+	args = append(args, prompt)
 	return args
 }
 

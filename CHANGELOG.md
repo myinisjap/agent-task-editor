@@ -19,6 +19,11 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex resumed runs now send only the resume prompt (human reply, steering, feedback, review comments) instead of re-sending the full task prompt, lessons, repo map and system prompt.
+- Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed

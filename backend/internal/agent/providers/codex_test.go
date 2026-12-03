@@ -126,6 +126,56 @@ func TestBuildCodexArgs_Resume(t *testing.T) {
 	}
 }
 
+// TestBuildCodexArgs_ResumeSendsOnlyResumePrompt verifies a resume sends only
+// the resume prompt, not the task prompt or system-prompt suffix.
+func TestBuildCodexArgs_ResumeSendsOnlyResumePrompt(t *testing.T) {
+	input := agent.RunInput{
+		Task:            agent.Task{Title: "t", Description: "UNIQUE-DESC-XYZ"},
+		AgentConfig:     agent.AgentConfig{SystemPrompt: "UNIQUE-SYSPROMPT-XYZ"},
+		ResumeSessionID: "sess-123",
+	}
+	args := buildCodexArgs(input)
+	last := args[len(args)-1]
+	if last != buildResumePrompt(input) {
+		t.Fatalf("last arg = %q, want resume prompt", last)
+	}
+	for _, bad := range []string{"UNIQUE-DESC-XYZ", "UNIQUE-SYSPROMPT-XYZ"} {
+		if strings.Contains(last, bad) {
+			t.Errorf("resume prompt contains %q", bad)
+		}
+	}
+	if ri := slices.Index(args, "resume"); ri < 0 || args[ri+1] != "sess-123" || ri+2 != len(args)-1 {
+		t.Errorf("unexpected argv order: %v", args)
+	}
+	input.ResumeSessionID = ""
+	cold := buildCodexArgs(input)
+	if !strings.Contains(cold[len(cold)-1], "UNIQUE-DESC-XYZ") {
+		t.Errorf("cold start prompt missing description")
+	}
+}
+
+// TestClassifyCodexJSON_ErrorItemMessage verifies error items are read from
+// "message" (codex >=0.173), falling back to "text".
+func TestClassifyCodexJSON_ErrorItemMessage(t *testing.T) {
+	auth := "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"
+	for _, field := range []string{"message", "text"} {
+		line := `{"type":"item.completed","item":{"id":"i1","type":"error","` + field + `":"` + auth + `"}}`
+		entry, _, _, class, _, _ := classifyCodexJSON(line)
+		if entry.Type != agent.LogSystem {
+			t.Errorf("%s: entry.Type = %q, want system", field, entry.Type)
+		}
+		if class != agent.ClassAuth {
+			t.Errorf("%s: class = %q, want auth", field, class)
+		}
+	}
+	benign := "Falling back from WebSockets to HTTPS transport"
+	line := `{"type":"item.completed","item":{"type":"error","message":"` + benign + `"}}`
+	entry, _, _, class, _, _ := classifyCodexJSON(line)
+	if entry.Type != agent.LogSystem || class != agent.ClassifyLine(benign) {
+		t.Errorf("benign: type=%q class=%q", entry.Type, class)
+	}
+}
+
 // TestBuildCodexArgs_NoResume verifies no resume subcommand when unset.
 func TestBuildCodexArgs_NoResume(t *testing.T) {
 	args := buildCodexArgs(agent.RunInput{Task: agent.Task{Title: "t"}, AgentConfig: agent.AgentConfig{}})

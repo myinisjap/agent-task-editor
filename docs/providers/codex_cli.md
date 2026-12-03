@@ -15,7 +15,7 @@ Everything in this document was verified against a live install of `@openai/code
 Runs:
 
 ```
-codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] "<prompt + system prompt>"
+codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [--model <model>] [-c model_reasoning_effort="<level>"] [resume <thread_id>] [--image=<file>...] "<prompt + system prompt>"  # on resume the prompt is only the resume prompt (new information)  # on resume, the prompt is only the resume prompt (new information)
 ```
 
 - `codex exec` is the dedicated non-interactive/scriptable subcommand (as opposed to bare `codex`, which launches the interactive TUI).
@@ -77,7 +77,7 @@ Codex has its own, arguably stronger, native safety system instead of a glob all
 
 ## Session Resume
 
-The `thread.started` event carries a `thread_id`, which the runner records. When a later run on the same task hits this same agent config (and the config's `resume_sessions` flag is on — the default), the runner invokes `codex exec ... resume <thread_id> "<prompt>"`, so prior context carries forward instead of starting cold. Flags go before the `resume` subcommand and the prompt last; this parses correctly against a live CLI.
+The `thread.started` event carries a `thread_id`, which the runner records. When a later run on the same task hits this same agent config (and the config's `resume_sessions` flag is on — the default), the runner invokes `codex exec ... resume <thread_id> "<prompt>"` where the prompt contains only the new information (human reply, steering, feedback, review comments; the thread already holds the task prompt and system prompt), so prior context carries forward instead of starting cold. Flags go before the `resume` subcommand and the prompt last; this parses correctly against a live CLI.
 
 If Codex has no session file for that thread (it prints `no rollout found for thread id <id>`), the runner retries once as a fresh session instead of failing. That covers threads recorded before this provider stopped replacing `CODEX_HOME` per run, whose session files were deleted with the temp directory.
 
