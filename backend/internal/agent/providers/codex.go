@@ -604,5 +604,10 @@ func mcpSidecarEnv(input agent.RunInput, backendURL, apiToken, resultFile string
 
 // codexPrompt is sent on stdin (`codex exec -`) to avoid the argv size limit.
 func codexPrompt(input agent.RunInput) string {
+	if input.ResumeSessionID != "" {
+		// The resumed thread already holds the full task and system prompt;
+		// send only the new information.
+		return buildResumePrompt(input)
+	}
 	return buildPrompt(input) + "\n\n" + buildSystemPrompt(input)
 }

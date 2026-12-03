@@ -141,6 +141,10 @@ var classPatterns = []classPattern{
 	// Codex CLI: expired/missing ChatGPT OAuth session or OPENAI_API_KEY.
 	{Substr: "missing bearer or basic authentication", Class: ClassAuth},
 	{Substr: "401 unauthorized", Class: ClassAuth},
+	// qwen formats provider errors as "[API Error: <status> …]".
+	{Substr: "api error: 401", Class: ClassAuth},
+	{Substr: "invalid api key", Class: ClassAuth},
+	{Substr: "incorrect api key", Class: ClassAuth},
 
 	// Transient infrastructure problems (network blips, upstream 5xx, resets,
 	// ambiguous timeouts). Least specific — checked last.

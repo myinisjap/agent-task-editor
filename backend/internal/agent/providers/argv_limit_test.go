@@ -29,7 +29,7 @@ func TestStdinProvidersKeepLargePromptOutOfArgv(t *testing.T) {
 		if args[len(args)-1] != "-" {
 			t.Fatalf("codex last arg = %q", args[len(args)-1])
 		}
-		if !strings.Contains(codexPrompt(in), strings.Repeat("x", 1000)) {
+		if resume == "" && !strings.Contains(codexPrompt(in), strings.Repeat("x", 1000)) { // resume sends only the resume prompt
 			t.Fatal("codex prompt missing description")
 		}
 		assertSmallArgs(t, buildOpencodeArgs(in))
