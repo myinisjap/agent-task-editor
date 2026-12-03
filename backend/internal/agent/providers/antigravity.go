@@ -278,6 +278,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		resultStatus    string
 		finishedReason  string
 		usage           *runUsage
+		stepUsage       agyStepUsage
 		toolSteps       int64
 		seenSteps       = map[string]bool{}
 		maxTurnsHit     bool
@@ -327,6 +328,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			}
 			if ev.Usage != nil {
 				usage = ev.Usage
+			}
+			if ev.StepUsage != nil {
+				stepUsage.add(ev.StepUsage)
 			}
 			class := ev.Class
 			if !ev.IsJSON {
@@ -386,6 +390,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	hitCap := maxTurnsHit
 	steps := toolSteps
 	finalUsage := usage
+	if stepUsage.seen {
+		finalUsage = &stepUsage.sum
+	}
 	finalSession := sessionID
 	usedModel := model
 	rl, tr := rateLimited, transient

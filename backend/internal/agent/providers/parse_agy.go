@@ -35,6 +35,10 @@ type agyEvent struct {
 	StepKey string
 	// Usage is non-nil on the terminal result event when it carries tokens.
 	Usage *runUsage
+	// StepUsage is the per-step usage of a DONE agent_response step. result.usage is
+	// cumulative across a resumed conversation, so the runner prefers the sum of
+	// step usages seen in this process and falls back to result.usage.
+	StepUsage *runUsage
 	// Outcome is "success"/"failure" parsed from OUTCOME text in agent prose.
 	Outcome string
 	// Class is a failure classification of an error-bearing event.
@@ -50,6 +54,8 @@ type agyEvent struct {
 // step. UNVERIFIED vocabulary.
 var agyNonToolSteps = map[string]bool{
 	"planner_response":     true,
+	"agent_response":       true,
+	"system_message":       true,
 	"user_input":           true,
 	"thinking":             true,
 	"thought":              true,
@@ -62,7 +68,7 @@ var agyNonToolSteps = map[string]bool{
 }
 
 var agySessionKeys = []string{"conversation_id", "conversationId", "session_id", "sessionId", "id"}
-var agyTextKeys = []string{"text", "content", "message", "response", "output", "summary"}
+var agyTextKeys = []string{"text_delta", "text", "content", "message", "response", "output", "summary"}
 
 func agyString(m map[string]json.RawMessage, keys ...string) string {
 	for _, k := range keys {
@@ -173,7 +179,7 @@ func classifyAgyJSON(line string) agyEvent {
 		raw.Model = agyString(m, "model", "model_name")
 	case "step_update":
 		stepType := strings.ToLower(agyString(m, "step_type", "stepType"))
-		status := strings.ToUpper(agyString(m, "status", "step_status"))
+		status := strings.ToUpper(agyString(m, "state", "status", "step_status"))
 		done := true
 		if status != "" {
 			switch {
@@ -185,6 +191,9 @@ func classifyAgyJSON(line string) agyEvent {
 			}
 		}
 		text := agyString(m, agyTextKeys...)
+		if done && stepType == "agent_response" {
+			raw.StepUsage = agyUsage(m)
+		}
 		if stepType == "" || agyNonToolSteps[stepType] {
 			if text != "" {
 				raw.Entry.Content = text
@@ -227,4 +236,17 @@ func classifyAgyJSON(line string) agyEvent {
 		// Unknown event type: keep verbatim as stdout, never fatal.
 	}
 	return raw
+}
+
+// agyStepUsage accumulates per-step usage for one process run.
+type agyStepUsage struct {
+	seen bool
+	sum  runUsage
+}
+
+func (a *agyStepUsage) add(u *runUsage) {
+	a.seen = true
+	a.sum.InputTokens += u.InputTokens
+	a.sum.OutputTokens += u.OutputTokens
+	a.sum.CachedInputTokens += u.CachedInputTokens
 }

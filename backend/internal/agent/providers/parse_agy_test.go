@@ -127,3 +127,61 @@ func TestClassifyAgyFlatResultStringKey(t *testing.T) {
 		t.Fatalf("got %+v", ev)
 	}
 }
+
+func TestClassifyAgyJSON_LiveCapture(t *testing.T) {
+	f, err := os.Open("testdata/agy_live.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var (
+		sid, outcome string
+		steps        int
+		seen         = map[string]bool{}
+		stepUsage    agyStepUsage
+		result       agyEvent
+	)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		ev := classifyAgyJSON(sc.Text())
+		if ev.SessionID != "" {
+			sid = ev.SessionID
+		}
+		if ev.ToolStep && !seen[ev.StepKey] {
+			seen[ev.StepKey] = true
+			steps++
+		}
+		if ev.StepUsage != nil {
+			stepUsage.add(ev.StepUsage)
+		}
+		if ev.Outcome != "" {
+			outcome = ev.Outcome
+		}
+		if ev.IsResult {
+			result = ev
+		}
+	}
+	if sid != "4517886c-2b2a-4a75-ae55-1dfc7a689bb9" || outcome != "success" {
+		t.Errorf("sid=%q outcome=%q", sid, outcome)
+	}
+	// Only the DONE tool step counts: not user_input, agent_response,
+	// system_message, nor the ACTIVE tool update.
+	if steps != 1 {
+		t.Errorf("steps = %d, want 1", steps)
+	}
+	// Per-step usage: thinking counted as output, cache_read as cached.
+	if !stepUsage.seen || stepUsage.sum.InputTokens != 12225 || stepUsage.sum.OutputTokens != 120+75+149+147 || stepUsage.sum.CachedInputTokens != 7934 {
+		t.Errorf("stepUsage = %+v", stepUsage)
+	}
+	if result.Status != "SUCCESS" || result.Usage == nil || result.Usage.OutputTokens != 269+222 {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+func TestParseAntigravityModels_Live(t *testing.T) {
+	data := `{"conversation_id":"","status":"SUCCESS","response":"a\tA\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0},"command":{"name":"models","data":{"models":[{"id":"gemini-4-hydrogen-high","label":"Gemini 4 Hydrogen (High)"},{"id":"gemini-4-hydrogen-xhigh","label":"Gemini 4 Hydrogen (XHigh)"},{"id":"gemini-4-hydrogen-medium","label":"M"},{"id":"gemini-4-hydrogen-low","label":"L"}]}}}`
+	models, def, err := parseAntigravityModels([]byte(data))
+	if err != nil || len(models) != 4 || def != "gemini-4-hydrogen-high" || models[3] != "gemini-4-hydrogen-low" {
+		t.Errorf("models=%v def=%q err=%v", models, def, err)
+	}
+}

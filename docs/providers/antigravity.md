@@ -4,9 +4,7 @@
   Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
-> **Partly verified against agy 1.5.22** (`--help`, the binary and pre-auth runs; no signed-in run yet). The `result`
-> event shape was seen; the `step_update` nesting is inferred. The parser is defensive (unknown events and fields are
-> logged as stdout, never fatal). A human should do the first signed-in live run and update this page.
+> **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21). `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
 >
 > Notes: `agy --version` prints a bare version (`agy version` is invalid). A run with no sign-in waits ~60s for
 > sign-in before failing.

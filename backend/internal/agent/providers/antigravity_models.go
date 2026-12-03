@@ -93,8 +93,9 @@ var (
 )
 
 // parseAntigravityModels parses `agy --output-format json models` output.
-// UNVERIFIED: the real JSON shape has not been seen live, so this accepts
-// several plausible shapes.
+// Live shape: result-style envelope with command.data.models[] of {id,label}
+// (no default flag, so the first entry is the default); other plausible
+// shapes are still accepted.
 func parseAntigravityModels(data []byte) ([]string, string, error) {
 	var v any
 	if err := json.Unmarshal(bytes.TrimSpace(data), &v); err != nil {
@@ -102,6 +103,12 @@ func parseAntigravityModels(data []byte) ([]string, string, error) {
 	}
 	var wrapperDefault string
 	if obj, ok := v.(map[string]any); ok {
+		// Live shape (agy 1.5.21): the list is at command.data.models[].
+		if cmd, ok := obj["command"].(map[string]any); ok {
+			if d, ok := cmd["data"].(map[string]any); ok {
+				obj = d
+			}
+		}
 		var arr any
 		for _, k := range agyWrapKeys {
 			if a, ok := obj[k].([]any); ok {
