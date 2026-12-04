@@ -19,6 +19,8 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-04
+
 ### Added
 
 - Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
@@ -26,6 +28,9 @@ triggers the "Release" workflow the same way.
 ### Changed
 
 - Dependency updates: `lucide-react` 1.87.0, `@tanstack/react-virtual` 3.14.32.
+
+
+- **Dependency updates:** frontend `lucide-react` 1.85.0→1.86.0, `@vitejs/plugin-react` 6.3.0→6.3.1. Go direct dependencies already current. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated indirect Go modules (from golang-migrate's module graph).
 
 ### Security
 
@@ -44,10 +49,6 @@ triggers the "Release" workflow the same way.
 - **Antigravity allow/deny lists are translated to agy rule syntax:** trailing `*` becomes a prefix rule and inner `*` an anchored `regex:` rule. Glob rules like `command(rm -rf*)` used to match nothing, so the denylist was not enforced.
 - Codex resumed runs now send only the resume prompt (human reply, steering, feedback, review comments) instead of re-sending the full task prompt, lessons, repo map and system prompt.
 - Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
-
-### Changed
-
-- **Dependency updates:** frontend `lucide-react` 1.85.0→1.86.0, `@vitejs/plugin-react` 6.3.0→6.3.1. Go direct dependencies already current. Skipped: TypeScript 7 (major), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated indirect Go modules (from golang-migrate's module graph).
 
 ## [1.2.0] - 2026-12-02
 
