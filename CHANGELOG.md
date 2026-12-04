@@ -22,6 +22,11 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
+
+### Changed
+
+- Dependency updates: `lucide-react` 1.87.0, `@tanstack/react-virtual` 3.14.32.
+
 ### Security
 
 - **Qwen Code:** runs now use a per-run system settings file (`QWEN_CODE_SYSTEM_SETTINGS_PATH`) that turns off managed auto-memory/dream/skill review, cross-session messaging, all hooks and auto-update. `--allowed-mcp-server-names` restricts MCP to the task-editor sidecar, so a repo's own MCP servers and hooks no longer run auto-approved. Worktree, cron, loop, autofix_pr and send_message built-ins are excluded. The chat terminal disables qwen auto-update.
