@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependency updates:** frontend `typescript` 5.8.3→5.9.3 (latest 5.x; `openapi-typescript` needs `^5.x`). Go modules in `go.mod` already current; `go get -u ./...` changed nothing. Skipped: TypeScript 6/7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated modules that appear only in golang-migrate's module graph (never compiled into the build).
+
 ## [1.2.1] - 2026-12-04
 
 ### Added
