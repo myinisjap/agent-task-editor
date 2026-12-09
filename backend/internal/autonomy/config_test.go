@@ -52,3 +52,17 @@ func TestHold(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateDesignGate(t *testing.T) {
+	for _, m := range []Mode{"", ModeAsk} {
+		if err := (Config{Mode: m}).ValidateDesignGate(); err != nil {
+			t.Errorf("%q: %v", m, err)
+		}
+	}
+	for _, m := range []Mode{ModeOnFlags, ModeAuto} {
+		err := (Config{Mode: m}).ValidateDesignGate()
+		if err == nil || !strings.Contains(err.Error(), "design gates are always ask") {
+			t.Errorf("%q: %v", m, err)
+		}
+	}
+}

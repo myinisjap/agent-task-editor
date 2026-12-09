@@ -616,6 +616,10 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	_ = decode(r, &body) // optional body
 
 	taskID := chi.URLParam(r, "id")
+	if h.onDesignGate(r.Context(), taskID) {
+		Err(w, http.StatusBadRequest, "design gates are approved with POST /api/v1/tasks/{id}/design/approve")
+		return
+	}
 	// Approve follows the "success" human transition defined for the current
 	// label. The shared path lives in the engine so the autonomy policy
 	// approves identically.
