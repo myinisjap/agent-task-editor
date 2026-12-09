@@ -8,7 +8,7 @@ import ModalShell from '../shared/ModalShell'
 import { Badge, Button, controlClasses } from '../ui'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, explainLine,
-  effectiveRepos, initialSelection, retick, startsNow, untick, type Selection,
+  effectiveRepos, initialSelection, retick, singleRepo, startsNow, untick, validateSavePath, type Selection,
 } from './approvalModel'
 import { approveDesign } from './designApproveApi'
 import { useProposedTaskDrafts } from './proposedTaskDrafts'
@@ -34,6 +34,9 @@ export default function DesignApprovePanel({
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitErr, setSubmitErr] = useState<string | null>(null)
+  const [saveOn, setSaveOn] = useState(false)
+  const [savePath, setSavePath] = useState('')
+  const [saveMode, setSaveMode] = useState<'own_pr' | 'first_task'>('own_pr')
 
   const workflows = useWorkflowStore((s) => s.workflows)
   const repos = useReposStore((s) => s.repos)
@@ -153,13 +156,17 @@ export default function DesignApprovePanel({
   const n = included.length
   const alreadyApproved = !!view.approval
   const ok = canApprove(sel, tasks)
-  const disabled = !ok || submitting || !wfId || !label || alreadyApproved
+  const oneRepo = singleRepo(tasks, sel, designRepoId)
+  const mode = saveMode === 'first_task' && oneRepo ? 'first_task' : 'own_pr'
+  const firstTask = included[0]
+const saveErr = saveOn ? validateSavePath(savePath) : null
+    const disabled = !ok || !!saveErr || submitting || !wfId || !label || alreadyApproved
 
   const submit = async () => {
     setSubmitting(true)
     setSubmitErr(null)
     try {
-      const body = buildRequest({ revision: view.revision.number, sel, tasks, drafts, workflowId: wfId, label, note })
+      const body = buildRequest({ revision: view.revision.number, sel, tasks, drafts, workflowId: wfId, label, note, save: { enabled: saveOn, path: savePath, mode } })
       const a = await approveDesign(taskId, body)
       showToast(`Approved. ${n} task${n === 1 ? '' : 's'} created in ${wf?.name ?? 'workflow'}. Design moved to approved.`)
       clear()
@@ -316,10 +323,45 @@ export default function DesignApprovePanel({
 
         <section>
           <h3 className="font-semibold mb-1">Keep the design</h3>
-          <label className="flex items-center gap-2 text-fg-muted">
-            <input type="checkbox" disabled checked={false} readOnly />
-            Save design to repo <span className="text-xs">Coming soon</span>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={saveOn}
+              onChange={(e) => {
+                setSaveOn(e.target.checked)
+                if (e.target.checked && !savePath) setSavePath(view.save_default_path ?? '')
+              }}
+            />
+            Save design to repo
           </label>
+          {saveOn && (
+            <div className="mt-2 space-y-2 pl-6">
+              <label className="block">
+                <span className="block text-xs text-fg-muted">Path in the repo</span>
+                <input
+                  className={controlClasses}
+                  aria-label="Save path"
+                  value={savePath}
+                  onChange={(e) => setSavePath(e.target.value)}
+                />
+              </label>
+              {saveErr && <p role="alert" className="text-xs text-danger">{saveErr}</p>}
+              <fieldset className="space-y-1 text-xs">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="save-mode" checked={mode === 'own_pr'} onChange={() => setSaveMode('own_pr')} /> Own docs PR
+                </label>
+                <label className={`flex items-center gap-2 ${oneRepo ? '' : 'text-fg-muted'}`}>
+                  <input type="radio" name="save-mode" disabled={!oneRepo} checked={mode === 'first_task'} onChange={() => setSaveMode('first_task')} /> With the first task's PR
+                  {!oneRepo && <span>(only when every task is in one repo)</span>}
+                </label>
+              </fieldset>
+              <p className="text-xs text-fg-muted">
+                {mode === 'first_task' && firstTask
+                  ? `Files are committed onto T${firstTask.ordinal}: ${titleOf(firstTask)}'s branch before its first run, so they land in that task's PR.`
+                  : "ate commits this revision's files to a new branch design/<slug> and opens a PR. Build tasks don't wait for it."}
+              </p>
+            </div>
+          )}
         </section>
 
         <section>

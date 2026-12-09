@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ type approveFixture struct {
 	repoID   string
 	taskID   string
 	rev      string
+	h        *handlers.TasksHandler
+	sql      *sql.DB
 }
 
 type eventPub struct {
@@ -51,7 +54,7 @@ func newApproveFixture(t *testing.T) *approveFixture {
 			break
 		}
 	}
-	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: f.repoID, Name: "r", Path: t.TempDir(), WorkflowID: &f.buildWF}); err != nil {
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: f.repoID, Name: "r", Path: t.TempDir(), RemoteUrl: strp("https://github.com/o/r.git"), WorkflowID: &f.buildWF}); err != nil {
 		t.Fatal(err)
 	}
 	f.dwfID = uuid.NewString()
@@ -99,8 +102,11 @@ func newApproveFixture(t *testing.T) *approveFixture {
 	h := handlers.NewTasksHandler(q, workflow.New(db.SQL(), noopPub{}), t.TempDir(), &fakeCanceller{found: map[string]bool{}}, nil, nil)
 	h.SetAutonomyDeps(db.SQL(), nil, nil)
 	h.SetPublisher(f.pub)
+	f.h, f.sql = h, db.SQL()
 	r := chi.NewRouter()
 	r.Post("/tasks/{id}/design/approve", h.ApproveDesign)
+	r.Post("/tasks/{id}/design/save", h.RetryDesignSave)
+	r.Get("/tasks/{id}/design", h.GetDesign)
 	r.Post("/tasks/{id}/approve", h.Approve)
 	r.Post("/tasks", h.Create)
 	r.Post("/tasks/bulk", h.Bulk)
@@ -276,15 +282,16 @@ func TestApproveDesign_ExcludeRules(t *testing.T) {
 func TestApproveDesign_BadRequests(t *testing.T) {
 	f := newApproveFixture(t)
 	cases := map[string]string{
-		"cycle":        `{"revision":1,"tasks":[{"ordinal":1,"depends_on":[3]}]}`,
-		"unknown ord":  `{"revision":1,"tasks":[{"ordinal":9}]}`,
-		"save":         `{"revision":1,"save":{"enabled":true}}`,
-		"foreign repo": `{"revision":1,"tasks":[{"ordinal":1,"repo_id":"nope"}]}`,
-		"design tgt":   `{"revision":1,"target_workflow_id":"` + f.dwfID + `","target_label":"draft"}`,
-		"terminal tgt": `{"revision":1,"target_label":"` + terminalLabel(t, f) + `"}`,
-		"bad label":    `{"revision":1,"target_label":"zzz"}`,
-		"no revision":  `{}`,
-		"bad json":     `{`,
+		"cycle":         `{"revision":1,"tasks":[{"ordinal":1,"depends_on":[3]}]}`,
+		"unknown ord":   `{"revision":1,"tasks":[{"ordinal":9}]}`,
+		"save bad mode": `{"revision":1,"save":{"enabled":true,"mode":"zzz"}}`,
+		"save bad path": `{"revision":1,"save":{"enabled":true,"path":"../x"}}`,
+		"foreign repo":  `{"revision":1,"tasks":[{"ordinal":1,"repo_id":"nope"}]}`,
+		"design tgt":    `{"revision":1,"target_workflow_id":"` + f.dwfID + `","target_label":"draft"}`,
+		"terminal tgt":  `{"revision":1,"target_label":"` + terminalLabel(t, f) + `"}`,
+		"bad label":     `{"revision":1,"target_label":"zzz"}`,
+		"no revision":   `{}`,
+		"bad json":      `{`,
 	}
 	for name, body := range cases {
 		if w := f.approve(body); w.Code != 400 {

@@ -312,6 +312,28 @@ func TestDispatch_DesignBranchSelection(t *testing.T) {
 	}
 }
 
+func TestLoadReviewComments_DesignFields(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	d := &Dispatcher{q: fx.q}
+	tk := fx.task(t, fx.designWF)
+	rev, err := fx.q.CreateDesignRevision(ctx, gen.CreateDesignRevisionParams{ID: uuid.NewString(), TaskID: tk.ID, Number: 4, BaseSha: "x", CreatedAt: time.Now().UTC().Format(time.RFC3339)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "spec.md"
+	if _, err := fx.q.CreateTaskReviewComment(ctx, gen.CreateTaskReviewCommentParams{
+		ID: "c1", TaskID: tk.ID, FilePath: path, Side: "new", StartLine: 2, EndLine: 2, Body: "b",
+		DesignRevisionID: &rev.ID, ArtifactPath: &path,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := d.loadReviewComments(ctx, tk.ID, slog.Default())
+	if len(got) != 1 || got[0].ArtifactPath != path || got[0].DesignRevisionNumber != 4 || got[0].StartLine != 2 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestDesignSetup_RelatedRepos(t *testing.T) {
 	fx := newDesignFixture(t)
 	ctx := context.Background()

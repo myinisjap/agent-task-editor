@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, effectiveDeps, explainLine,
-  effectiveRepos,
-  initialSelection, retick, startsNow, untick, dependentsOf, type Selection,
+  effectiveRepos, initialSelection, retick, singleRepo, startsNow, untick, dependentsOf, validateSavePath, type Selection,
 } from './approvalModel'
 
 const mk = (ordinal: number, depends_on: number[], title = `Task ${ordinal}`) => ({ ordinal, title, description: `d${ordinal}`, depends_on, repo_id: null as string | null, related_repo_ids: [] as string[] })
@@ -61,6 +60,20 @@ describe('approvalModel', () => {
     expect(buildRequest({ revision: 1, sel, tasks, drafts: {}, workflowId: 'w', label: 'x', note: ' ' }).note).toBeUndefined()
   })
 
+  it('buildRequest sends save fields only when enabled', () => {
+    const sel = initialSelection(tasks)
+    const base = { revision: 1, sel, tasks, drafts: {}, workflowId: 'w', label: 'x', note: '' }
+    expect(buildRequest({ ...base, save: { enabled: false, path: 'docs/x' } }).save).toEqual({ enabled: false })
+    expect(buildRequest({ ...base, save: { enabled: true, path: ' docs/x/ ' } }).save).toEqual({ enabled: true, path: 'docs/x/', mode: 'own_pr' })
+  })
+
+  it('validateSavePath', () => {
+    for (const bad of ['', '  ', '/abs', 'a\\b', '../x', 'a/../b', '.git/x', 'a/.GIT', '.', './', 'C:/x']) {
+      expect(validateSavePath(bad), bad).not.toBeNull()
+    }
+    expect(validateSavePath('docs/designs/foo/')).toBeNull()
+  })
+
   it('explainLine plurals', () => {
     const sel = initialSelection(tasks)
     expect(explainLine(sel, tasks, 'work', 'Build')).toBe(
@@ -93,5 +106,24 @@ describe('effectiveRepos', () => {
     const base = { revision: 1, sel, tasks: [{ ...mk(1, []), ...t }], workflowId: 'w', label: 'l', note: '' }
     expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'a' } } }).tasks?.[0]?.repo_id).toBeUndefined()
     expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'b' } } }).tasks?.[0]?.repo_id).toBe('b')
+  })
+})
+
+describe('singleRepo', () => {
+  const t = (ordinal: number, extra: Record<string, unknown> = {}) =>
+    ({ ordinal, title: 't', description: '', depends_on: [], repo_id: null, related_repo_ids: [], ...extra }) as never
+  it('accepts design-repo tasks and rejects other repos / related repos / none', () => {
+    const tasks = [t(1), t(2, { repo_id: 'd' })]
+    const sel = initialSelection(tasks)
+    expect(singleRepo(tasks, sel, 'd')).toBe(true)
+    expect(singleRepo(tasks, sel)).toBe(false)
+    expect(singleRepo([t(1, { repo_id: 'x' })], initialSelection([t(1)]), 'd')).toBe(false)
+    expect(singleRepo([t(1, { related_repo_ids: ['x'] })], initialSelection([t(1)]), 'd')).toBe(false)
+    expect(singleRepo([], initialSelection([]))).toBe(false)
+  })
+  it('passes the mode through buildRequest', () => {
+    const tasks = [t(1)]
+    const req = buildRequest({ revision: 1, sel: initialSelection(tasks), tasks, drafts: {}, workflowId: 'w', label: 'l', note: '', save: { enabled: true, path: 'a', mode: 'first_task' } })
+    expect(req.save).toEqual({ enabled: true, path: 'a', mode: 'first_task' })
   })
 })

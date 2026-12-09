@@ -202,8 +202,38 @@ func writeReviewCommentsSection(b *strings.Builder, input agent.RunInput) {
 	if len(input.OpenReviewComments) == 0 {
 		return
 	}
-	b.WriteString("OPEN REVIEW COMMENTS (inline comments a human left on your branch's diff — address every one):\n\n")
+	allDesign := true
+	for _, c := range input.OpenReviewComments {
+		if c.ArtifactPath == "" {
+			allDesign = false
+		}
+	}
+	if allDesign {
+		b.WriteString("OPEN REVIEW COMMENTS (comments a human left on your design files — paths are relative to the design output directory; address every one):\n\n")
+	} else {
+		b.WriteString("OPEN REVIEW COMMENTS (inline comments a human left on your branch's diff — address every one):\n\n")
+	}
 	for i, c := range input.OpenReviewComments {
+		if c.ArtifactPath != "" {
+			lineRef := "whole file"
+			if c.StartLine > 0 {
+				lineRef = fmt.Sprintf("line %d", c.StartLine)
+				if c.EndLine != c.StartLine {
+					lineRef = fmt.Sprintf("lines %d-%d", c.StartLine, c.EndLine)
+				}
+			}
+			if c.DesignRevisionNumber > 0 {
+				lineRef += fmt.Sprintf(", on revision %d", c.DesignRevisionNumber)
+			}
+			fmt.Fprintf(b, "%d. [comment_id: %s] design file %s (%s):\n", i+1, c.ID, c.ArtifactPath, lineRef)
+			if c.QuotedText != "" {
+				b.WriteString("```\n")
+				b.WriteString(stripSourceCommentsMarker(c.QuotedText))
+				b.WriteString("\n```\n")
+			}
+			fmt.Fprintf(b, "→ %s\n\n", stripSourceCommentsMarker(c.Body))
+			continue
+		}
 		lineRef := fmt.Sprintf("line %d", c.StartLine)
 		if c.EndLine != c.StartLine {
 			lineRef = fmt.Sprintf("lines %d-%d", c.StartLine, c.EndLine)

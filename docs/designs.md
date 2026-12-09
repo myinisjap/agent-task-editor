@@ -8,7 +8,7 @@ settings are documented in [workflows.md](workflows.md#design-workflows-kind-des
 
 > **Status.** The designer and critic runs, the Design tab, the approval panel
 > and task creation on approval have all shipped. Not available yet: **Save
-> design to repo** (shown as "Coming soon" in the approval panel), a "From design"
+> design to repo** (own docs PR or with the first task's PR), a "From design"
 > chip on build cards, "Build progress" on the design task and the pipeline gate
 > caption.
 
@@ -86,7 +86,7 @@ open-in-new-tab; images show inline. The proposed tasks table is read-only.
   drafts until approval.
 - **Send to:** the target Workflow and Start label, with a line saying what will
   happen.
-- **Keep the design:** Save to repo, marked "Coming soon".
+- **Keep the design:** Save to repo (own docs PR, or with the first task's PR).
 - **Note (optional):** recorded in the task history.
 
 The button reads "Approve and create N tasks" or "Approve without tasks". A
@@ -108,7 +108,19 @@ kept task depends on is rejected unless the request drops that edge. Approving
 the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
 
+## Save design to repo
+
+Tick "Save design to repo" in the approval panel to keep the design in git. After the approval commits, ate commits the revision's files under the path to a new branch `design/<slug>` (slug from the task title) off the default branch, pushes it and opens a docs PR. Build tasks don't wait for it.
+
+- The path defaults to the workflow's `design_save_path` (`docs/designs/{slug}/`; `{slug}` and `{date}` are substituted, anything else stays literal). It must be relative to the repo, without `..` or `.git` segments, and must not overwrite an existing file that is not a design file (`.md`, `.html`, `.png`, `.jpg`, `.svg`, `.txt`, `tasks.yaml`).
+- Saving is best-effort. The approved design shows the docs PR state (saving, open with a link, failed with the error). On failure use **Retry** (`POST /tasks/{id}/design/save`); the same branch is reused. The PR is not watched yet, so the state never becomes "merged" on its own.
+- **With the first task's PR** (`mode: first_task`): offered only when every kept task is in the design's repo and none has related repos (validated server-side). No docs PR is opened. When the first created task's worktree is created, ate commits the files under the path onto that task's branch before its first run, so they land in its PR. Status: `waiting_task` then `committed`. This is best-effort: if the commit fails (for example the path now overwrites a non-design file) the status is `failed` and **Retry** opens a separate docs PR instead. If the first task never gets an agent run, no worktree is created and the files are not committed.
+
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
+
+## Commenting on designs
+
+On the Design tab, select markdown **Source** view and use the `+` gutter button (or select lines) to leave a line comment. HTML mockups and images take whole-file comments through the "Comments on this file" box under the viewer; markdown files accept them too, and line comments left on other revisions are listed there with their revision. The file list shows a badge with each file's open-comment count. Open comments reach the designer's next run under OPEN REVIEW COMMENTS with the artifact path, line (or "whole file") and revision, and the designer resolves them with `resolve_comment`. Line comments in the Changes view are not wired up yet.
 
 ## Follow-up designs
 

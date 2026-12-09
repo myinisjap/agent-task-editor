@@ -116,7 +116,7 @@ Reviewer agents are encouraged to end with four short headings: **Changed**, **R
 
 ### `resolve_comment`
 
-Mark an inline diff review comment as addressed. Open review comments appear in the agent's prompt under `"OPEN REVIEW COMMENTS"`, each with a `comment_id`. After making the fix for a comment, call this tool once with that ID.
+Mark an inline diff review comment as addressed. It also resolves comments left on design files (the designer's prompt lists them with the artifact path). Open review comments appear in the agent's prompt under `"OPEN REVIEW COMMENTS"`, each with a `comment_id`. After making the fix for a comment, call this tool once with that ID.
 
 **Parameters:**
 

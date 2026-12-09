@@ -222,3 +222,61 @@ func TestReviewComments_Delete(t *testing.T) {
 		t.Errorf("double delete: expected 404, got %d", w.Code)
 	}
 }
+
+func postComment(r http.Handler, taskID string, body map[string]any, t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/tasks/"+taskID+"/review-comments", jsonBody(t, body)))
+	return w
+}
+
+func TestReviewComments_DesignComments(t *testing.T) {
+	r, q, taskID := setupReviewCommentRouter(t)
+	rev := addRev(t, q, taskID, 1, map[string]string{"spec.md": "# a\nb", "mock.html": "<p>x</p>"})
+
+	c := createComment(t, r, taskID, map[string]any{
+		"design_revision_id": rev, "artifact_path": "spec.md", "start_line": 1, "end_line": 2, "body": "fix",
+	})
+	if c.ArtifactPath == nil || *c.ArtifactPath != "spec.md" || c.DesignRevisionID == nil || *c.DesignRevisionID != rev || c.FilePath != "spec.md" || c.StartLine != 1 || c.EndLine != 2 {
+		t.Fatalf("unexpected comment %+v", c)
+	}
+	h := createComment(t, r, taskID, map[string]any{
+		"design_revision_id": rev, "artifact_path": "mock.html", "start_line": 0, "end_line": 0, "body": "whole",
+	})
+	if h.StartLine != 0 || h.EndLine != 0 {
+		t.Fatalf("unexpected whole-file comment %+v", h)
+	}
+
+	bad := func(name string, body map[string]any) {
+		if w := postComment(r, taskID, body, t); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d: %s", name, w.Code, w.Body.String())
+		}
+	}
+	bad("line on html", map[string]any{"design_revision_id": rev, "artifact_path": "mock.html", "start_line": 1, "end_line": 1, "body": "x"})
+	bad("unknown artifact", map[string]any{"design_revision_id": rev, "artifact_path": "nope.md", "body": "x"})
+	bad("revision alone", map[string]any{"design_revision_id": rev, "file_path": "a", "start_line": 1, "end_line": 1, "body": "x"})
+	bad("artifact alone", map[string]any{"artifact_path": "spec.md", "start_line": 1, "end_line": 1, "body": "x"})
+	bad("unknown revision", map[string]any{"design_revision_id": "zzz", "artifact_path": "spec.md", "body": "x"})
+	bad("non-design line 0", map[string]any{"file_path": "a.go", "start_line": 0, "end_line": 0, "body": "x"})
+
+	// A revision belonging to another task is rejected.
+	other := uuid.NewString()
+	task, _ := q.GetTask(context.Background(), taskID)
+	if _, err := q.CreateTask(context.Background(), gen.CreateTaskParams{ID: other, Title: "o", WorkflowID: task.WorkflowID, RepoID: task.RepoID, Label: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	w := postComment(r, other, map[string]any{"design_revision_id": rev, "artifact_path": "spec.md", "start_line": 1, "end_line": 1, "body": "x"}, t)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("cross-task revision: expected 400, got %d", w.Code)
+	}
+
+	lw := httptest.NewRecorder()
+	r.ServeHTTP(lw, httptest.NewRequest("GET", "/tasks/"+taskID+"/review-comments", nil))
+	var list []gen.TaskReviewComment
+	if err := json.Unmarshal(lw.Body.Bytes(), &list); err != nil || len(list) != 2 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	if list[0].ArtifactPath == nil || list[0].DesignRevisionID == nil {
+		t.Errorf("list lost design fields: %+v", list[0])
+	}
+}

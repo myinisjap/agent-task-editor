@@ -100,6 +100,25 @@ func TestDesignPromptMultiRepo(t *testing.T) {
 	}
 }
 
+func TestDesignPromptReviewComments(t *testing.T) {
+	in := designInput()
+	in.OpenReviewComments = []agent.ReviewComment{
+		{ID: "c1", FilePath: "spec.md", ArtifactPath: "spec.md", StartLine: 3, EndLine: 5, DesignRevisionNumber: 2, QuotedText: "old text", Body: "tighten"},
+		{ID: "c2", FilePath: "mock.html", ArtifactPath: "mock.html", Body: "wrong colour"},
+	}
+	p := buildPrompt(in)
+	for _, want := range []string{
+		"comments a human left on your design files",
+		"[comment_id: c1] design file spec.md (lines 3-5, on revision 2):",
+		"[comment_id: c2] design file mock.html (whole file):",
+		"→ wrong colour",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+}
+
 func TestDesignPromptReferences(t *testing.T) {
 	in := designInput()
 	in.DesignReferences = []agent.DesignReference{{
