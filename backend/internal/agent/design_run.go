@@ -58,6 +58,8 @@ type DesignRun struct {
 	Related []DesignCheckout
 	// KitFiles are the design-kit files matched by each repo's design_kit_paths.
 	KitFiles []DesignKitFile
+	// RefDirs maps a DesignReference.N to its DESIGN_REF/<n> dir.
+	RefDirs map[int]string
 }
 
 // DesignKitMaxFiles caps the kit files listed per repo.
@@ -142,3 +144,29 @@ func (r *DesignRun) Close() {
 // isDesignJob reports whether the job is a design run (no branch, commit,
 // verify or PR).
 func isDesignJob(job Job) bool { return job.Input.DesignOutDir != "" }
+
+// DesignRefSpecMaxBytes caps the referenced spec.md embedded in the prompt.
+const DesignRefSpecMaxBytes = 24 << 10
+
+// DesignBuildTask is a build task created from a referenced design.
+type DesignBuildTask struct {
+	Title string
+	Label string
+	PRURL string
+	Done  bool // on a terminal label of its workflow
+}
+
+// DesignReference is one approved design a follow-up design builds on. Its
+// files are copied read-only under DESIGN_REF/<N>/ (Dir, set by designSetup).
+type DesignReference struct {
+	N              int
+	TaskID         string
+	Title          string
+	RevisionID     string
+	RevisionNumber int64
+	Spec           string // spec.md capped at DesignRefSpecMaxBytes
+	SpecTruncated  bool
+	Files          []DesignFile
+	BuildTasks     []DesignBuildTask
+	Dir            string
+}

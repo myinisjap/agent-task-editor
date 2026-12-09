@@ -1366,6 +1366,14 @@ func (p *Pool) setupDesign(ctx context.Context, job Job, rc *runControl, log *sl
 	job.Input.DesignOutDir = dr.OutDir
 	job.Input.DesignCheckouts = append([]DesignCheckout{{RepoName: dr.MainName, Dir: dr.MainDir}}, dr.Related...)
 	job.Input.DesignKit = dr.KitFiles
+	if len(job.Input.DesignReferences) > 0 {
+		refs := make([]DesignReference, len(job.Input.DesignReferences))
+		copy(refs, job.Input.DesignReferences)
+		for i := range refs {
+			refs[i].Dir = dr.RefDirs[refs[i].N]
+		}
+		job.Input.DesignReferences = refs
+	}
 	job.Input.Runtime = nil
 	return job, dr, true
 }
