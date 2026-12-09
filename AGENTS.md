@@ -43,6 +43,7 @@ agent-task-editor/
 │       ├── backup/           # Optional rotated local `VACUUM INTO` snapshot scheduler (see docs/backup.md)
 │       ├── config/           # YAML + env var config
 │       ├── cronexpr/         # Minimal dependency-free 5-field cron evaluator used by task schedules
+│       ├── design/           # Design workflow output ingest: DESIGN_OUT walk/limits + tasks.yaml validation; leaf package (no agent import)
 │       ├── forge/            # Forge interface + forge-neutral types (git-hosting-provider seam); leaf package (no ghclient/ghsync/tasksource/writeback/metrics imports); two impls today
 │       │   └── gitea/        # Gitea `forge.Forge` impl: direct REST calls (no CLI dependency)
 │       ├── gitcmd/           # Single funnel for the server's `git` subprocesses (via agentuser; Output/Run/Combined, no-prompt env) + shared ref validator `IsValidRef`; leaf (agentuser + stdlib only)

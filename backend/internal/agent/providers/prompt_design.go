@@ -52,6 +52,7 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	b.WriteString("tasks.yaml rules:\n")
 	b.WriteString("- Task ids are unique; every `depends_on` id exists and the dependencies form no cycle.\n")
 	fmt.Fprintf(b, "- At most %d tasks; each description at most %d KiB.\n", agent.DesignMaxTasks, agent.DesignMaxTaskDescBytes>>10)
+	b.WriteString("- Unknown keys are rejected (e.g. `depends-on` instead of `depends_on`).\n")
 	b.WriteString("- `repo` must be the design repo or one of the related repos listed above.\n")
 	b.WriteString("- Use `also_touches` only when a change cannot be split per repo, and give a one-line reason in the description.\n")
 	fmt.Fprintf(b, "- `%s` is optional: omit it for a docs-only design.\n", agent.DesignTasksFile)

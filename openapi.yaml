@@ -3089,6 +3089,7 @@ components:
         - $ref: "#/components/schemas/WsTaskAgentDoneEvent"
         - $ref: "#/components/schemas/WsTaskNeedsHumanEvent"
         - $ref: "#/components/schemas/WsTaskCostWarningEvent"
+        - $ref: "#/components/schemas/WsTaskDesignRevisionEvent"
         - $ref: "#/components/schemas/WsSystemCostBudgetTrippedEvent"
         - $ref: "#/components/schemas/WsTaskReviewCommentsChangedEvent"
         - $ref: "#/components/schemas/WsTaskVerificationEvent"
@@ -3123,6 +3124,7 @@ components:
           task.agent_done: "#/components/schemas/WsTaskAgentDoneEvent"
           task.needs_human: "#/components/schemas/WsTaskNeedsHumanEvent"
           task.cost_warning: "#/components/schemas/WsTaskCostWarningEvent"
+          task.design_revision: "#/components/schemas/WsTaskDesignRevisionEvent"
           system.cost_budget_tripped: "#/components/schemas/WsSystemCostBudgetTrippedEvent"
           task.review_comments_changed: "#/components/schemas/WsTaskReviewCommentsChangedEvent"
           task.verification: "#/components/schemas/WsTaskVerificationEvent"
@@ -3371,6 +3373,23 @@ components:
         spent_usd:  { type: number }
         budget_usd: { type: number }
       required: [task_id, spent_usd, budget_usd]
+
+    WsTaskDesignRevisionEvent:
+      type: object
+      properties:
+        type: { type: string, enum: [task.design_revision] }
+        payload: { $ref: "#/components/schemas/WsTaskDesignRevisionPayload" }
+      required: [type, payload]
+    WsTaskDesignRevisionPayload:
+      type: object
+      description: >-
+        A design run's output was validated and stored as a new design revision.
+      properties:
+        task_id:     { type: string }
+        run_id:      { type: string }
+        revision_id: { type: string }
+        number:      { type: integer, format: int64 }
+      required: [task_id, run_id, revision_id, number]
 
     WsSystemCostBudgetTrippedEvent:
       type: object

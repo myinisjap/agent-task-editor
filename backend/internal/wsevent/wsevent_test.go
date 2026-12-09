@@ -107,6 +107,7 @@ func TestPayloadsMatchOpenAPI(t *testing.T) {
 		{TypeTaskAgentStarted, TaskAgentStarted{TaskID: "t", RunID: "r", AgentName: "a"}, TaskAgentStarted{}},
 		{TypeTaskAgentDone, TaskAgentDone{TaskID: "t", RunID: "r", Status: "failed"}, TaskAgentDone{}},
 		{TypeTaskNeedsHuman, TaskNeedsHuman{TaskID: "t", RunID: "r", Reason: "agent_question", Message: "m"}, TaskNeedsHuman{}},
+		{TypeTaskDesignRevision, TaskDesignRevision{TaskID: "t", RunID: "r", RevisionID: "v", Number: 1}, TaskDesignRevision{}},
 		{TypeTaskCostWarning, TaskCostWarning{TaskID: "t", RunID: "r", SpentUSD: 1, BudgetUSD: 2}, TaskCostWarning{}},
 		{TypeSystemCostBudgetTripped, SystemCostBudgetTripped{Reason: "daily", Message: "m", DailySpentUSD: 1, DailyLimitUSD: 2, MonthlySpentUSD: 3, MonthlyLimitUSD: 4}, SystemCostBudgetTripped{}},
 		{TypeTaskReviewCommentsChange, TaskReviewCommentsChanged{TaskID: "t", RunID: "r", Resolved: 1}, TaskReviewCommentsChanged{}},
