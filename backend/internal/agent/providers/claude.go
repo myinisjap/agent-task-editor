@@ -147,6 +147,16 @@ func buildClaudeArgs(input agent.RunInput, sidecarEnabled bool, mcpCfg *MCPRunCo
 	if input.AgentConfig.PermissionMode != "" {
 		args = append(args, "--permission-mode", input.AgentConfig.PermissionMode)
 	}
+	// Design runs write to DESIGN_OUT, outside the (read-only) cwd, and read
+	// related-repo checkouts.
+	if input.DesignOutDir != "" {
+		args = append(args, "--add-dir", input.DesignOutDir)
+		for _, c := range input.DesignCheckouts {
+			if c.Dir != input.RepoPath {
+				args = append(args, "--add-dir", c.Dir)
+			}
+		}
+	}
 	if mcpCfg != nil {
 		args = append(args, "--mcp-config", mcpCfg.ConfigFile)
 	}
@@ -303,6 +313,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	defer cancel()
 
 	env := mergeEnv(providerBaseEnv(claudeEnvAllowlist), input.AgentConfig.Env)
+	env = withDesignEnv(env, input)
 	if envOverridesKey(input.AgentConfig.Env, "ANTHROPIC_BASE_URL") {
 		// The provider config redirects the CLI to a custom endpoint
 		// (LiteLLM, OpenRouter, ...). Never send backend-held Anthropic

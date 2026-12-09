@@ -44,6 +44,10 @@ type Job struct {
 	// Input.Runtime.WorktreeDir from the result. Nil means the worktree already
 	// exists and Input.RepoPath is final.
 	SetupWorktree func(ctx context.Context) (WorktreeResult, error)
+	// SetupDesign, when non-nil, provisions a design run's scratch checkouts
+	// and DESIGN_OUT dir instead of a worktree (mutually exclusive with
+	// SetupWorktree). The pool closes the returned DesignRun when the run ends.
+	SetupDesign func(ctx context.Context) (*DesignRun, error)
 	// SelectLessons, when non-nil, picks the repo lessons to inject. It runs in
 	// the pool worker after SetupWorktree so git never runs in the dispatcher
 	// sweep. Nil means no lessons.
@@ -477,6 +481,13 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	if job, ok = p.setupWorktree(ctx, job, rc, log, startedAt); !ok {
 		return
 	}
+	var dr *DesignRun
+	if job, dr, ok = p.setupDesign(ctx, job, rc, log, startedAt); !ok {
+		return
+	}
+	// Removes the design checkouts and DESIGN_OUT on every exit path, after
+	// the ingest hook below has had its chance to read them.
+	defer dr.Close()
 	if job.SelectLessons != nil {
 		job.Input.RepoLessons = job.SelectLessons(ctx, job.Input.RepoPath, job.Input.Task.Branch, job.Input.ResumeSessionID != "")
 	}
@@ -551,13 +562,21 @@ func (p *Pool) run(ctx context.Context, job Job) {
 
 	finalStatus := p.persistRunResult(ctx, job, &result, startedAt, log)
 
+	// Design ingest (spec §5.2.3) goes here: on finalStatus == "completed" and
+	// result.Outcome == "success", walk job.Input.DesignOutDir (still on disk;
+	// dr.Close is deferred) and write the revision. dr.BaseSHA is the commit
+	// the checkout was taken at.
+	design := isDesignJob(job)
+
 	p.safetyNetCommit(ctx, job, finalStatus, log)
-	p.checkFileScope(ctx, job, finalStatus, log)
+	if !design {
+		p.checkFileScope(ctx, job, finalStatus, log)
+	}
 
 	// A configured repo verify command is authoritative over the agent's
 	// self-reported success: it runs after the safety-net commit (so it sees
 	// the final tree) and before the success transition is resolved.
-	if finalStatus == "completed" && result.Outcome == "success" {
+	if !design && finalStatus == "completed" && result.Outcome == "success" {
 		if p.verifyOutcome(ctx, job, &result, log) {
 			reason, _ := cancelledBy(rc, ctx)
 			p.handleCancelled(job, result, startedAt, reason)
@@ -589,7 +608,7 @@ func (p *Pool) run(ctx context.Context, job Job) {
 
 	p.applyTerminalTransition(ctx, job, result, finalStatus, resolvedLabel, log)
 
-	if finalStatus == "completed" && result.Outcome == "success" && resolvedLabel != "" {
+	if !design && finalStatus == "completed" && result.Outcome == "success" && resolvedLabel != "" {
 		p.maybeCapturePreview(ctx, job, resolvedLabel, log)
 	}
 
@@ -605,7 +624,7 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	// is done: resolve conflict-resolution merges the run committed, and flush any
 	// merges that were deferred while this run was in flight. No-op otherwise.
 	isSubtask := job.Input.Task.ParentID != ""
-	if p.Subtasks != nil && (finalStatus == "completed" || finalStatus == "failed") && !isSubtask && job.Input.Task.RepoPath != "" {
+	if !design && p.Subtasks != nil && (finalStatus == "completed" || finalStatus == "failed") && !isSubtask && job.Input.Task.RepoPath != "" {
 		p.Subtasks.AfterParentRun(ctx, job.Input.Task.ID, job.Input.Task.RepoPath, finalStatus == "completed", finalStatus == "completed" && result.Outcome == "success")
 	}
 
@@ -1024,6 +1043,9 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 // (non-subtask) tasks' branches. No-op unless the run completed with a repo
 // path; no-op on the commit if the agent already committed.
 func (p *Pool) safetyNetCommit(ctx context.Context, job Job, finalStatus string, log *slog.Logger) {
+	if isDesignJob(job) {
+		return // design runs have no branch to commit
+	}
 	if isReviewJob(job) {
 		return // review-only PR tasks never commit or push
 	}
@@ -1296,4 +1318,31 @@ func (p *Pool) steerRequest(runID string) *SteerRequest {
 		return rc.steer
 	}
 	return nil
+}
+
+// setupDesign provisions a design run's scratch checkouts and DESIGN_OUT dir
+// (job.SetupDesign) in this run's goroutine, mirroring setupWorktree's error
+// handling. On success the returned job points at the main checkout and the
+// caller owns the returned DesignRun (must Close it). No-op (nil run) for
+// non-design jobs.
+func (p *Pool) setupDesign(ctx context.Context, job Job, rc *runControl, log *slog.Logger, startedAt time.Time) (Job, *DesignRun, bool) {
+	if job.SetupDesign == nil {
+		return job, nil, true
+	}
+	dr, err := job.SetupDesign(ctx)
+	if err != nil {
+		if reason, ok := cancelledBy(rc, ctx); ok {
+			p.handleCancelled(job, Result{}, startedAt, reason)
+			return job, nil, false
+		}
+		log.Error("pool: design checkout setup failed", "err", err)
+		p.handleTransientFailure(ctx, job, Result{}, fmt.Sprintf("design checkout setup failed: %v", err), startedAt)
+		return job, nil, false
+	}
+	job.Input.RepoPath = dr.MainDir
+	job.Input.Task.Branch = ""
+	job.Input.DesignOutDir = dr.OutDir
+	job.Input.DesignCheckouts = append([]DesignCheckout{{RepoName: dr.MainName, Dir: dr.MainDir}}, dr.Related...)
+	job.Input.Runtime = nil
+	return job, dr, true
 }

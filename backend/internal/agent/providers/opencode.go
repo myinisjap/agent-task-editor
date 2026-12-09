@@ -372,6 +372,7 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 	}
 
 	env := mergeEnv(providerBaseEnv(opencodeEnvAllowlist), input.AgentConfig.Env)
+	env = withDesignEnv(env, input)
 	// Delivered via the runner, not opencodeEnvAllowlist: OPENCODE_CONFIG_CONTENT
 	// isn't inherited from the backend's own environment, it's generated per
 	// run from buildSystemPrompt(input), the max_turns cap, the MCP sidecar,

@@ -115,10 +115,18 @@ type Result struct {
 
 // RunInput carries everything an agent needs to start work.
 type RunInput struct {
-	RunID         string
-	Task          Task
-	AgentConfig   AgentConfig
-	RepoPath      string
+	RunID       string
+	Task        Task
+	AgentConfig AgentConfig
+	RepoPath    string
+	// DesignOutDir is the absolute DESIGN_OUT dir of a design run; empty for
+	// build runs. Non-empty marks the run as a design run.
+	DesignOutDir string
+	// DesignCheckouts lists the read-only repo checkouts of a design run (main
+	// repo first, then related repos).
+	DesignCheckouts []DesignCheckout
+	// CurrentDesign is the previous revision index of a design run, or nil.
+	CurrentDesign *DesignIndex
 	RepoRemoteURL string // empty if no remote configured
 	// Available transitions from the task's current label, passed to the MCP sidecar.
 	Transitions []TransitionHint

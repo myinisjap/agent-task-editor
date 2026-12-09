@@ -305,6 +305,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	// general.enableAutoUpdate setting, which ate writes into the per-run
 	// system settings file (QWEN_CODE_SYSTEM_SETTINGS_PATH, set below).
 	env := mergeEnv(providerBaseEnv(qwenEnvAllowlist), input.AgentConfig.Env)
+	env = withDesignEnv(env, input)
 	if envOverridesKey(input.AgentConfig.Env, "OPENAI_BASE_URL") {
 		// Custom endpoint from the provider config: don't send the backend's
 		// own inherited OpenAI key there (a key the config supplies is kept).

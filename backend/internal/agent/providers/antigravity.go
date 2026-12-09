@@ -151,6 +151,9 @@ func buildAntigravityArgs(input agent.RunInput, settingsPath string) []string {
 		// One issue report says agy does not adopt the cwd as its workspace.
 		"--add-dir", input.RepoPath,
 	}
+	if input.DesignOutDir != "" {
+		args = append(args, "--add-dir", input.DesignOutDir)
+	}
 	if settingsPath != "" {
 		args = append(args, "--settings", settingsPath)
 	}
@@ -239,6 +242,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	}
 
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
+	env = withDesignEnv(env, input)
 	// Auto-updater off switch; must be exactly "true" ("1" still updates).
 	// Appended last so it wins over operator env.
 	env = append(env, antigravityDisableAutoUpdateEnv)
