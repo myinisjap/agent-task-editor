@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
 
 ### Added
