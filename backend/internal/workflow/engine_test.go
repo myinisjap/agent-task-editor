@@ -723,3 +723,47 @@ func TestTransition_OnTransitionedHook(t *testing.T) {
 		t.Fatalf("hook calls = %v", calls)
 	}
 }
+
+func designWF(t *testing.T, db *storage.DB) string {
+	t.Helper()
+	ctx := context.Background()
+	if err := storage.SeedDesignWorkflow(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	wfs, _ := gen.New(db.SQL()).ListWorkflows(ctx)
+	for _, w := range wfs {
+		if w.Kind == "design" {
+			return w.ID
+		}
+	}
+	t.Fatal("no design workflow")
+	return ""
+}
+
+func TestTransition_AgentCanMoveIntoDesignGate(t *testing.T) {
+	db := setupTestDB(t)
+	ctx := context.Background()
+	wf := designWF(t, db)
+	task := createTestTask(t, db, "design-critique", wf)
+	e := workflow.New(db.SQL(), &noopPublisher{})
+	if err := e.TransitionExpecting(ctx, task.ID, "design-review", workflow.TriggerAgent, "", "", "design-critique"); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	got, _ := gen.New(db.SQL()).GetTask(ctx, task.ID)
+	if got.Label != "design-review" {
+		t.Fatalf("label = %s", got.Label)
+	}
+	// Agent cannot leave the gate.
+	if err := e.Transition(ctx, task.ID, "approved", workflow.TriggerAgent, "", ""); err == nil {
+		t.Fatal("agent left the gate")
+	}
+	labels, err := e.AgentPickupLabels(ctx, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range labels {
+		if l == "design-review" {
+			t.Fatal("design-review must not be a pickup label")
+		}
+	}
+}
