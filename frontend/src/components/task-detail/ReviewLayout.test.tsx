@@ -11,6 +11,7 @@ vi.mock('../../api/client', async () => {
   return { ...actual, api: { design: { revisions: m.revisions } } }
 })
 vi.mock('../design/DesignTab', () => ({ default: () => <div data-testid="design-tab" /> }))
+vi.mock('../design/DesignApprovePanel', () => ({ default: ({ variant }: { variant: string }) => <div role="dialog" aria-label="Approve design" data-variant={variant} /> }))
 vi.mock('./AutonomyDecisionBanner', () => ({ default: () => null }))
 vi.mock('./ReviewBriefCard', () => ({ default: () => <div data-testid="review-brief" /> }))
 vi.mock('./VerificationPanel', () => ({ default: () => <div data-testid="verification" /> }))
@@ -76,5 +77,24 @@ describe('ReviewLayout at a design gate', () => {
     expect(screen.queryByTestId('design-tab')).toBeNull()
     expect(screen.queryByTestId('design-critic')).toBeNull()
     expect(m.revisions).not.toHaveBeenCalled()
+  })
+})
+
+describe('Approve at a design gate', () => {
+  it.each(['desktop', 'phone'] as const)('%s: opens the approval panel instead of calling onApprove', async (variant) => {
+    const onApprove = vi.fn()
+    renderLayout({ isDesignGate: true, variant, onApprove })
+    expect(screen.queryByRole('dialog', { name: 'Approve design' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Approve and create tasks/ }))
+    expect(screen.getByRole('dialog', { name: 'Approve design' })).toHaveAttribute('data-variant', variant)
+    expect(onApprove).not.toHaveBeenCalled()
+    await waitFor(() => expect(m.revisions).toHaveBeenCalled())
+  })
+
+  it('non-design gates still call onApprove', async () => {
+    const onApprove = vi.fn()
+    renderLayout({ onApprove })
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(onApprove).toHaveBeenCalled()
   })
 })
