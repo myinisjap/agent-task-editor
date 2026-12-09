@@ -130,6 +130,9 @@ type RunInput struct {
 	DesignCheckouts []DesignCheckout
 	// DesignKit lists design-kit files (design runs only).
 	DesignKit []DesignKitFile
+	// DesignReferences are the approved designs a follow-up design references
+	// (read-only; Dir is filled by setupDesign).
+	DesignReferences []DesignReference
 	// CurrentDesign is the previous revision index of a design run, or nil.
 	CurrentDesign *DesignIndex
 	RepoRemoteURL string // empty if no remote configured
