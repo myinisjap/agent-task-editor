@@ -118,3 +118,28 @@ func TestRetainRejected_FailedRetainDropsStaleCopy(t *testing.T) {
 		t.Error("stale copy left behind")
 	}
 }
+
+func TestRetainRejected_EmptyOutputNotKept(t *testing.T) {
+	root := t.TempDir()
+	src := t.TempDir()
+	put(t, src, "spec.md", "old")
+	if ok, err := RetainRejected(src, root, "t", DefaultLimits()); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	// Nothing but dotfiles and empty dirs: not worth keeping, and the older
+	// copy is stale, so it must go too.
+	empty := t.TempDir()
+	put(t, empty, ".hidden", "x")
+	if err := os.MkdirAll(filepath.Join(empty, "mock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := RetainRejected(empty, root, "t", DefaultLimits()); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if HasRejected(root, "t") {
+		t.Error("empty rejected output retained")
+	}
+	if ents, _ := os.ReadDir(root); len(ents) != 0 {
+		t.Errorf("left behind %v", ents)
+	}
+}

@@ -162,10 +162,15 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 			}
 		}
 		if dir := design.RejectedDir(d.designRejectedDir, t.ID); dir != "" && design.HasRejected(d.designRejectedDir, t.ID) {
-			if perr := prefillFromRejected(dir, dr.OutDir); perr != nil {
+			n, perr := prefillFromRejected(dir, dr.OutDir)
+			switch {
+			case perr != nil:
 				log.Warn("dispatcher: prefill design output from rejected attempt", "err", perr)
 				clearDir(dr.OutDir)
-			} else {
+			case n == 0:
+				// An empty retained copy holds no attempt; fall back to the revision.
+				clearDir(dr.OutDir)
+			default:
 				dr.PrefilledFromRejected = true
 			}
 		}
@@ -331,11 +336,12 @@ func clearDir(dir string) {
 // prefillFromRejected copies the retained rejected attempt into out, sharing
 // dirs and files with the agent user like a revision prefill. Symlinks and
 // other non-regular entries are skipped; the design limits are re-applied.
-func prefillFromRejected(src, out string) error {
+// It returns the number of files copied.
+func prefillFromRejected(src, out string) (int, error) {
 	lim := design.DefaultLimits()
 	var files int
 	var total int64
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -380,4 +386,5 @@ func prefillFromRejected(src, out string) error {
 		}
 		return os.WriteFile(dst, data, agentuser.SharedFileMode())
 	})
+	return files, err
 }

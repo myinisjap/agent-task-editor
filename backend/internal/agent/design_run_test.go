@@ -492,6 +492,46 @@ func TestDesignSetup_PrefillFromRejected(t *testing.T) {
 	}
 }
 
+// An empty retained copy (e.g. left by an older build) must not override the
+// revision prefill or make the prompt claim DESIGN_OUT holds an attempt.
+func TestDesignSetup_EmptyRejectedFallsBackToRevision(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	rej := t.TempDir()
+	d := &Dispatcher{q: fx.q, designRejectedDir: rej}
+	tk := fx.task(t, fx.designWF)
+	repoRow, _ := fx.q.GetRepo(ctx, fx.repoID)
+	fx.revision(t, tk.ID, map[string]string{"spec.md": "stored\n"})
+	revID, _ := d.loadDesignIndex(ctx, tk.ID)
+
+	// The ingest-failure path never retains an empty attempt.
+	empty := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(empty, "mock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := design.RetainRejected(empty, rej, tk.ID, design.DefaultLimits()); ok || err != nil {
+		t.Fatalf("empty output retained: %v %v", ok, err)
+	}
+	// Even if one exists on disk, setup falls back to the revision.
+	if err := os.MkdirAll(filepath.Join(rej, tk.ID, "mock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dr, err := d.designSetup(tk, repoRow, nil, "", "", revID, nil, nil, slog.Default())(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dr.Close()
+	if dr.PrefilledFromRejected {
+		t.Error("PrefilledFromRejected set for empty retained copy")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dr.OutDir, "spec.md")); string(b) != "stored\n" {
+		t.Errorf("spec.md = %q, want revision prefill", b)
+	}
+	if _, err := os.Stat(filepath.Join(dr.OutDir, "mock")); !os.IsNotExist(err) {
+		t.Errorf("empty retained dir copied: %v", err)
+	}
+}
+
 func TestSweepRejected(t *testing.T) {
 	fx := newDesignFixture(t)
 	ctx := context.Background()

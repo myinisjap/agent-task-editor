@@ -78,7 +78,8 @@ func ListRejected(root string) ([]string, error) {
 
 // RetainRejected copies src (a rejected DESIGN_OUT) to root/<taskID>,
 // replacing any earlier copy. Symlinks and other non-regular entries are
-// skipped, never followed. Output over lim is not retained: (false, nil).
+// skipped, never followed. Output over lim, or with no regular files to
+// keep, is not retained: (false, nil), and any earlier copy is removed.
 // Extension/path rules are deliberately not applied: the output was rejected
 // and the agent has to be able to fix it.
 func RetainRejected(src, root, taskID string, lim Limits) (kept bool, err error) {
@@ -139,6 +140,11 @@ func RetainRejected(src, root, taskID string, lim Limits) (kept bool, err error)
 	}
 	if err != nil {
 		return false, err
+	}
+	// Nothing worth fixing in place: an empty copy would override the
+	// revision prefill on the retry with an empty DESIGN_OUT.
+	if files == 0 {
+		return false, nil
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return false, err
