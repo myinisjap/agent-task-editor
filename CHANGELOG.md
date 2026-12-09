@@ -19,6 +19,9 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+- Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
+
 ### Added
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 

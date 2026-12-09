@@ -151,3 +151,12 @@ func TestDesignPromptReferences(t *testing.T) {
 		t.Error("build run has reference section")
 	}
 }
+
+func TestDesignPromptPrefilledFromRejected(t *testing.T) {
+	in := designInput()
+	in.DesignPrefilledFromRejected = true
+	p := buildPrompt(in)
+	if !strings.Contains(p, "previous attempt, which was rejected") || strings.Contains(p, "starts empty") {
+		t.Errorf("prompt: %s", p)
+	}
+}

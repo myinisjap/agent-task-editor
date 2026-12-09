@@ -125,6 +125,9 @@ type RunInput struct {
 	// DesignOutDir is the absolute DESIGN_OUT dir of a design run; empty for
 	// build runs. Non-empty marks the run as a design run.
 	DesignOutDir string
+	// DesignPrefilledFromRejected marks that DESIGN_OUT holds the previous,
+	// rejected attempt (newer than any stored revision).
+	DesignPrefilledFromRejected bool
 	// DesignCheckouts lists the read-only repo checkouts of a design run (main
 	// repo first, then related repos).
 	DesignCheckouts []DesignCheckout

@@ -18,12 +18,16 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	b.WriteString("DESIGN OUTPUT CONTRACT:\n")
 	fmt.Fprintf(b, "This is a design run, not a build run. Write ALL design output into this directory: %s\n", input.DesignOutDir)
 	b.WriteString("(also available as the environment variable $DESIGN_OUT). It is outside the repo checkout.\n")
-	if prefilled {
+	if input.DesignPrefilledFromRejected {
+		b.WriteString("DESIGN_OUT already holds your previous attempt, which was rejected (see the rejection reason). Fix it in place rather than regenerating everything; only change what the rejection requires.\n")
+	} else if prefilled {
 		b.WriteString("It is already pre-filled with the files of the current design (listed below): edit those files rather than rewriting them, and delete files that no longer apply.\n")
 	} else {
 		b.WriteString("It starts empty.\n")
 	}
-	if len(input.DesignReferences) > 0 {
+	if len(input.DesignReferences) > 0 && input.DesignPrefilledFromRejected {
+		b.WriteString("This is a follow-up design. The referenced designs below are read-only context (see REFERENCE DESIGN).\n")
+	} else if len(input.DesignReferences) > 0 {
 		b.WriteString("This is a follow-up design: DESIGN_OUT starts empty. The referenced designs below are read-only context (see REFERENCE DESIGN); copy what you reuse into DESIGN_OUT.\n")
 	}
 	b.WriteString("\nRepo checkouts (READ-ONLY, default branch; do not try to modify them):\n")
@@ -71,7 +75,11 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 
 	if prefilled {
 		fmt.Fprintf(b, "CURRENT DESIGN (revision %d):\n", input.CurrentDesign.Number)
-		b.WriteString("These files are already copied into DESIGN_OUT:\n")
+		if input.DesignPrefilledFromRejected {
+			b.WriteString("This is the last stored revision; DESIGN_OUT holds your newer, rejected attempt instead. Files:\n")
+		} else {
+			b.WriteString("These files are already copied into DESIGN_OUT:\n")
+		}
 		for _, f := range input.CurrentDesign.Files {
 			fmt.Fprintf(b, "- %s (%s, %d bytes)\n", stripSourceCommentsMarker(f.Path), f.Kind, f.Size)
 		}

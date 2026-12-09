@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
+	"github.com/myinisjap/agent-task-editor/backend/internal/design"
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
@@ -158,7 +161,15 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 				dr.RefDirs[ref.N] = dir
 			}
 		}
-		if revisionID != "" {
+		if dir := design.RejectedDir(d.designRejectedDir, t.ID); dir != "" && design.HasRejected(d.designRejectedDir, t.ID) {
+			if perr := prefillFromRejected(dir, dr.OutDir); perr != nil {
+				log.Warn("dispatcher: prefill design output from rejected attempt", "err", perr)
+				clearDir(dr.OutDir)
+			} else {
+				dr.PrefilledFromRejected = true
+			}
+		}
+		if !dr.PrefilledFromRejected && revisionID != "" {
 			if err = d.prefillDesignOut(ctx, revisionID, dr.OutDir, log); err != nil {
 				return nil, err
 			}
@@ -307,4 +318,66 @@ func truncateUTF8(s string, max int) (string, bool) {
 		cut--
 	}
 	return s[:cut], true
+}
+
+// clearDir removes the children of dir, keeping dir itself.
+func clearDir(dir string) {
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
+}
+
+// prefillFromRejected copies the retained rejected attempt into out, sharing
+// dirs and files with the agent user like a revision prefill. Symlinks and
+// other non-regular entries are skipped; the design limits are re-applied.
+func prefillFromRejected(src, out string) error {
+	lim := design.DefaultLimits()
+	var files int
+	var total int64
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == src {
+			return nil
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(out, rel)
+		if d.IsDir() {
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			return agentuser.ShareDir(dst, true)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		files++
+		if files > lim.MaxFiles {
+			return errors.New("too many retained files")
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, lim.MaxFileBytes+1))
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > lim.MaxFileBytes {
+			return errors.New("retained file too large")
+		}
+		if total += int64(len(data)); total > lim.MaxTotalBytes {
+			return errors.New("retained output too large")
+		}
+		return os.WriteFile(dst, data, agentuser.SharedFileMode())
+	})
 }

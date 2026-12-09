@@ -17,6 +17,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"github.com/myinisjap/agent-task-editor/backend/internal/autonomy/escape"
+	"github.com/myinisjap/agent-task-editor/backend/internal/design"
 	"github.com/myinisjap/agent-task-editor/backend/internal/intakecheck"
 	"github.com/myinisjap/agent-task-editor/backend/internal/reviewbrief"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
@@ -89,17 +90,18 @@ func parsePageLimit(raw string, def, max int) int {
 }
 
 type TasksHandler struct {
-	changeSets   ChangeSetChecker
-	q            *gen.Queries
-	engine       *workflow.Engine
-	uploadDir    string
-	canceller    RunCanceller
-	dispatcher   ReplyDispatcher
-	waker        DispatchWaker
-	blockReasons BlockReasonResolver
-	wb           *writeback.Writeback
-	pr           *prflow.Service // optional change-set-aware PR service
-	pub          TaskEventPublisher
+	changeSets        ChangeSetChecker
+	q                 *gen.Queries
+	engine            *workflow.Engine
+	uploadDir         string
+	designRejectedDir string
+	canceller         RunCanceller
+	dispatcher        ReplyDispatcher
+	waker             DispatchWaker
+	blockReasons      BlockReasonResolver
+	wb                *writeback.Writeback
+	pr                *prflow.Service // optional change-set-aware PR service
+	pub               TaskEventPublisher
 	// apub receives autonomy hold/undo events (main passes the fan-out so the
 	// notifier sees task.autonomy_held). Falls back to pub.
 	apub TaskEventPublisher
@@ -138,6 +140,9 @@ func (h *TasksHandler) wakeDispatcher() {
 		h.waker.Wake()
 	}
 }
+
+// SetDesignRejectedDir enables cleanup of retained rejected design output.
+func (h *TasksHandler) SetDesignRejectedDir(dir string) { h.designRejectedDir = dir }
 
 func NewTasksHandler(q *gen.Queries, engine *workflow.Engine, uploadDir string, canceller RunCanceller, dispatcher ReplyDispatcher, blockReasons BlockReasonResolver) *TasksHandler {
 	return &TasksHandler{q: q, engine: engine, uploadDir: uploadDir, canceller: canceller, dispatcher: dispatcher, blockReasons: blockReasons, wb: writeback.New(q)}
@@ -501,6 +506,9 @@ func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 					logger.Warn("delete task: remove worktree", "err", gerr)
 				}
 			}
+		}
+		if err := design.RemoveRejected(h.designRejectedDir, taskID); err != nil {
+			logger.Warn("delete task: remove retained design output", "err", err)
 		}
 		// Best-effort: remove uploaded attachments for this task.
 		if h.uploadDir != "" {

@@ -34,6 +34,8 @@ type Dispatcher struct {
 	engine    *workflow.Engine
 	interval  time.Duration
 	uploadDir string
+	// designRejectedDir holds rejected design output per task ("" = disabled).
+	designRejectedDir string
 	// skillsDir is the skills library root (see internal/skills).
 	skillsDir string
 	// ProviderFactory builds a Provider for a given AgentConfig.
@@ -103,6 +105,9 @@ func NewDispatcher(db *sql.DB, pool *Pool, engine *workflow.Engine, factory func
 	}
 	return d
 }
+
+// SetDesignRejectedDir configures where rejected design output is retained.
+func (d *Dispatcher) SetDesignRejectedDir(dir string) { d.designRejectedDir = dir }
 
 // SetUploadDir configures the directory where task attachment images are stored.
 func (d *Dispatcher) SetUploadDir(dir string) {

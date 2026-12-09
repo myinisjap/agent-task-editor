@@ -297,6 +297,10 @@ log retention" form or with `design_revisions_keep` on
 `PUT /api/v1/log-retention/settings`. Deleted artifacts are not recoverable
 except from a backup.
 
+### Rejected design output
+
+When a design run's output is rejected at ingest, the server keeps a copy under `design-rejected/<task_id>/` next to the database file and prefills the next run's DESIGN_OUT from it. It is transient: no need to back it up. It is removed on a successful ingest, when the task is deleted, and by the retention pruner (approved, archived, terminal or deleted tasks, or copies older than 30 days).
+
 ## Orphaned worktree sweeper
 
 Every task and chat session that runs against a real repo gets its own git

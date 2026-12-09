@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/runtime"
+	"github.com/myinisjap/agent-task-editor/backend/internal/design"
 	"github.com/myinisjap/agent-task-editor/backend/internal/metrics"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
@@ -98,6 +99,8 @@ type Pool struct {
 	Previewer PreviewCapturer
 	// UploadDir is where preview PNGs are stored (shared with attachments).
 	UploadDir string
+	// DesignRejectedDir retains rejected design output per task ("" = off).
+	DesignRejectedDir string
 
 	// OnSteer starts the follow-up run for a steered run. It is called after the
 	// interrupted run is recorded, while that run still owns the task's dispatch
@@ -573,8 +576,19 @@ func (p *Pool) run(ctx context.Context, job Job) {
 			result.Outcome = ""
 			result.Message = &msg
 			result.designIngestErr = msg
+			if p.DesignRejectedDir != "" {
+				kept, rerr := design.RetainRejected(job.Input.DesignOutDir, p.DesignRejectedDir, job.Input.Task.ID, design.DefaultLimits())
+				if rerr != nil {
+					log.Warn("pool: retain rejected design output", "err", rerr)
+				} else if !kept {
+					log.Warn("pool: rejected design output over limits; not retained")
+				}
+			}
 		} else {
 			ingested = &rev
+			if rerr := design.RemoveRejected(p.DesignRejectedDir, job.Input.Task.ID); rerr != nil {
+				log.Warn("pool: remove retained rejected design output", "err", rerr)
+			}
 		}
 	}
 
@@ -1367,6 +1381,7 @@ func (p *Pool) setupDesign(ctx context.Context, job Job, rc *runControl, log *sl
 	job.Input.RepoPath = dr.MainDir
 	job.Input.Task.Branch = ""
 	job.Input.DesignOutDir = dr.OutDir
+	job.Input.DesignPrefilledFromRejected = dr.PrefilledFromRejected
 	job.Input.DesignCheckouts = append([]DesignCheckout{{RepoName: dr.MainName, Dir: dr.MainDir}}, dr.Related...)
 	job.Input.DesignKit = dr.KitFiles
 	if len(job.Input.DesignReferences) > 0 {
