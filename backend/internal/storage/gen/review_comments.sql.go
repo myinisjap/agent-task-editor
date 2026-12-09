@@ -29,7 +29,7 @@ func (q *Queries) CountTaskReviewCommentReplyByExternalID(ctx context.Context, a
 const createForgeTaskReviewComment = `-- name: CreateForgeTaskReviewComment :one
 INSERT INTO task_review_comments (id, task_id, file_path, side, start_line, end_line, quoted_text, body, external_id, source)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at
+RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path
 `
 
 type CreateForgeTaskReviewCommentParams struct {
@@ -81,25 +81,29 @@ func (q *Queries) CreateForgeTaskReviewComment(ctx context.Context, arg CreateFo
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }
 
 const createTaskReviewComment = `-- name: CreateTaskReviewComment :one
-INSERT INTO task_review_comments (id, task_id, file_path, side, start_line, end_line, quoted_text, body)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at
+INSERT INTO task_review_comments (id, task_id, file_path, side, start_line, end_line, quoted_text, body, design_revision_id, artifact_path)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path
 `
 
 type CreateTaskReviewCommentParams struct {
-	ID         string `json:"id"`
-	TaskID     string `json:"task_id"`
-	FilePath   string `json:"file_path"`
-	Side       string `json:"side"`
-	StartLine  int64  `json:"start_line"`
-	EndLine    int64  `json:"end_line"`
-	QuotedText string `json:"quoted_text"`
-	Body       string `json:"body"`
+	ID               string  `json:"id"`
+	TaskID           string  `json:"task_id"`
+	FilePath         string  `json:"file_path"`
+	Side             string  `json:"side"`
+	StartLine        int64   `json:"start_line"`
+	EndLine          int64   `json:"end_line"`
+	QuotedText       string  `json:"quoted_text"`
+	Body             string  `json:"body"`
+	DesignRevisionID *string `json:"design_revision_id"`
+	ArtifactPath     *string `json:"artifact_path"`
 }
 
 func (q *Queries) CreateTaskReviewComment(ctx context.Context, arg CreateTaskReviewCommentParams) (TaskReviewComment, error) {
@@ -112,6 +116,8 @@ func (q *Queries) CreateTaskReviewComment(ctx context.Context, arg CreateTaskRev
 		arg.EndLine,
 		arg.QuotedText,
 		arg.Body,
+		arg.DesignRevisionID,
+		arg.ArtifactPath,
 	)
 	var i TaskReviewComment
 	err := row.Scan(
@@ -132,6 +138,8 @@ func (q *Queries) CreateTaskReviewComment(ctx context.Context, arg CreateTaskRev
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }
@@ -154,7 +162,7 @@ func (q *Queries) DeleteTaskReviewComment(ctx context.Context, arg DeleteTaskRev
 }
 
 const getTaskReviewComment = `-- name: GetTaskReviewComment :one
-SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at FROM task_review_comments WHERE id = ? AND task_id = ?
+SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path FROM task_review_comments WHERE id = ? AND task_id = ?
 `
 
 type GetTaskReviewCommentParams struct {
@@ -183,12 +191,14 @@ func (q *Queries) GetTaskReviewComment(ctx context.Context, arg GetTaskReviewCom
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }
 
 const getTaskReviewCommentByExternalID = `-- name: GetTaskReviewCommentByExternalID :one
-SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at FROM task_review_comments WHERE task_id = ? AND external_id = ?
+SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path FROM task_review_comments WHERE task_id = ? AND external_id = ?
 `
 
 type GetTaskReviewCommentByExternalIDParams struct {
@@ -217,12 +227,14 @@ func (q *Queries) GetTaskReviewCommentByExternalID(ctx context.Context, arg GetT
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }
 
 const listOpenTaskReviewComments = `-- name: ListOpenTaskReviewComments :many
-SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at FROM task_review_comments WHERE task_id = ? AND status = 'open' ORDER BY created_at ASC
+SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path FROM task_review_comments WHERE task_id = ? AND status = 'open' ORDER BY created_at ASC
 `
 
 func (q *Queries) ListOpenTaskReviewComments(ctx context.Context, taskID string) ([]TaskReviewComment, error) {
@@ -252,6 +264,8 @@ func (q *Queries) ListOpenTaskReviewComments(ctx context.Context, taskID string)
 			&i.Source,
 			&i.ReplyExternalID,
 			&i.ReplyPostedAt,
+			&i.DesignRevisionID,
+			&i.ArtifactPath,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +281,7 @@ func (q *Queries) ListOpenTaskReviewComments(ctx context.Context, taskID string)
 }
 
 const listTaskReviewComments = `-- name: ListTaskReviewComments :many
-SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at FROM task_review_comments WHERE task_id = ? ORDER BY created_at ASC
+SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path FROM task_review_comments WHERE task_id = ? ORDER BY created_at ASC
 `
 
 func (q *Queries) ListTaskReviewComments(ctx context.Context, taskID string) ([]TaskReviewComment, error) {
@@ -297,6 +311,8 @@ func (q *Queries) ListTaskReviewComments(ctx context.Context, taskID string) ([]
 			&i.Source,
 			&i.ReplyExternalID,
 			&i.ReplyPostedAt,
+			&i.DesignRevisionID,
+			&i.ArtifactPath,
 		); err != nil {
 			return nil, err
 		}
@@ -312,7 +328,7 @@ func (q *Queries) ListTaskReviewComments(ctx context.Context, taskID string) ([]
 }
 
 const listUnrepliedAgentResolvedForgeReviewComments = `-- name: ListUnrepliedAgentResolvedForgeReviewComments :many
-SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at FROM task_review_comments
+SELECT id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path FROM task_review_comments
 WHERE task_id = ? AND status = 'resolved' AND resolved_by_run_id IS NOT NULL
   AND external_id IS NOT NULL AND source != 'local' AND reply_posted_at IS NULL
 ORDER BY created_at ASC
@@ -347,6 +363,8 @@ func (q *Queries) ListUnrepliedAgentResolvedForgeReviewComments(ctx context.Cont
 			&i.Source,
 			&i.ReplyExternalID,
 			&i.ReplyPostedAt,
+			&i.DesignRevisionID,
+			&i.ArtifactPath,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +400,7 @@ const reopenTaskReviewComment = `-- name: ReopenTaskReviewComment :one
 UPDATE task_review_comments
 SET status = 'open', resolution_note = NULL, resolved_by_run_id = NULL, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND task_id = ?
-RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at
+RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path
 `
 
 type ReopenTaskReviewCommentParams struct {
@@ -411,6 +429,8 @@ func (q *Queries) ReopenTaskReviewComment(ctx context.Context, arg ReopenTaskRev
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }
@@ -419,7 +439,7 @@ const resolveTaskReviewComment = `-- name: ResolveTaskReviewComment :one
 UPDATE task_review_comments
 SET status = 'resolved', resolution_note = ?, resolved_by_run_id = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND task_id = ? AND status = 'open'
-RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at
+RETURNING id, task_id, file_path, side, start_line, end_line, quoted_text, body, status, resolution_note, resolved_by_run_id, created_at, updated_at, external_id, source, reply_external_id, reply_posted_at, design_revision_id, artifact_path
 `
 
 type ResolveTaskReviewCommentParams struct {
@@ -455,6 +475,8 @@ func (q *Queries) ResolveTaskReviewComment(ctx context.Context, arg ResolveTaskR
 		&i.Source,
 		&i.ReplyExternalID,
 		&i.ReplyPostedAt,
+		&i.DesignRevisionID,
+		&i.ArtifactPath,
 	)
 	return i, err
 }

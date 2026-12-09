@@ -2084,14 +2084,20 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        file_path: string;
+                        /** @description Required for diff comments; ignored (set to artifact_path) for design comments */
+                        file_path?: string;
                         /**
                          * @default new
                          * @enum {string}
                          */
                         side?: "old" | "new";
+                        /** @description 1-based; 0 (with end_line 0) is only allowed with artifact_path and means a whole-file comment */
                         start_line: number;
                         end_line: number;
+                        /** @description Design revision of the task; must be sent together with artifact_path */
+                        design_revision_id?: string;
+                        /** @description Artifact in that revision. Line comments need a markdown/text artifact; html/image allow only whole-file (0/0) */
+                        artifact_path?: string;
                         /** @description Diff content the comment anchors to */
                         quoted_text?: string;
                         /** @description The review comment text */
@@ -2289,7 +2295,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a design revision and create its tasks
-         * @description In one transaction: creates the included proposed tasks in the target build workflow (with `design_task_id` / `design_revision_id`, file scopes, related repos and dependency edges), records the approval and takes the design gate's success transition. Idempotent per revision: approving an already-approved revision returns 200 with the existing approval. 409 when the task is not on the design gate, the revision is not the latest, or an agent run is live. 400 when a kept task depends on an excluded one (unless its `depends_on` override drops the edge).
+         * @description In one transaction: creates the included proposed tasks in the target build workflow (with `design_task_id` / `design_revision_id`, file scopes, related repos and dependency edges), records the approval and takes the design gate's success transition. Idempotent per revision: approving an already-approved revision returns 200 with the existing approval. 409 when the task is not on the design gate, the revision is not the latest, or an agent run is live. 400 when a kept task depends on an excluded one (unless its `depends_on` override drops the edge), or, with `save.enabled`, when the path is invalid or would overwrite a non-design file, the repo has no supported forge remote, or the mode is `first_task`. With save enabled the 201 approval has `save_status` `pending`; poll `GET /tasks/{id}/design`.
          */
         post: {
             parameters: {
@@ -2339,6 +2345,72 @@ export interface paths {
                     content?: never;
                 };
                 /** @description Task not on the design gate */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save (or retry saving) an approved design to the repo as a docs PR
+         * @description Best-effort and asynchronous: validates the path, marks the approval `pending` and returns 202; the PR result lands in `save_status`, `save_pr_url` and `save_error`. Also turns saving on for an approval made without it. The optional body `path` overrides the stored path.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["DesignSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Save started */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignApproval"];
+                    };
+                };
+                /** @description Not a design task */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Task not found or design not approved */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Docs PR already open or merged */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9008,7 +9080,11 @@ export interface components {
             created_task_ids: string[];
             save_to_repo: boolean;
             save_path: string;
-            save_status: string;
+            /**
+             * @description Docs PR state. `pending` while the background save runs, `pr_open` with `save_pr_url` once the PR exists, `failed` with `save_error`. `merged` is reserved (not set yet).
+             * @enum {string}
+             */
+            save_status: "none" | "pending" | "pr_open" | "merged" | "failed";
             save_pr_url: string;
             save_error: string;
             note: string;
@@ -9022,6 +9098,8 @@ export interface components {
             removed_paths: string[];
             proposed_tasks: components["schemas"]["DesignProposedTask"][];
             approval: components["schemas"]["DesignApproval"] | null;
+            /** @description The workflow's design_save_path rendered for this task ({slug}, {date}); prefill for the approval panel's save path. */
+            save_default_path: string;
         };
         NeedsMeResponse: {
             items: components["schemas"]["NeedsMeItem"][];
@@ -10722,7 +10800,7 @@ export interface components {
             /** @description A mise-installable version string, e.g. "1.21", "22", "3.12". Validated server-side against ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ (no "@", no spaces, no leading "-") since it becomes an argv element passed to mise/uv subprocesses. */
             version: string;
         };
-        /** @description A persistent, file/line-anchored inline review comment on a task's diff. Open comments are injected into every agent run's prompt until resolved (by an agent via the MCP resolve_comment tool, or by a human). */
+        /** @description A persistent, file/line-anchored inline review comment on a task's diff. Open comments are injected into every agent run's prompt until resolved (by an agent via the MCP resolve_comment tool, or by a human). May instead be anchored to a design artifact (design_revision_id + artifact_path); line 0/0 is then a whole-artifact comment. */
         ReviewComment: {
             id: string;
             task_id: string;
@@ -10738,6 +10816,10 @@ export interface components {
             resolution_note?: string | null;
             /** @description Run that resolved it; null when human-resolved */
             resolved_by_run_id?: string | null;
+            /** @description Design revision a design-artifact comment was left on; null for diff comments */
+            design_revision_id?: string | null;
+            /** @description Design artifact path (relative to the design output dir) for design comments; null for diff comments. start_line = end_line = 0 then means a whole-file comment. */
+            artifact_path?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -11411,7 +11493,7 @@ export interface components {
             /** @description Defaults to the design workflow's configured target label. */
             target_label?: string;
             tasks?: components["schemas"]["DesignApproveTask"][];
-            /** @description Saving to the repo is not available yet; `enabled` true returns 400. */
+            /** @description Save the approved files to the repo after approval (best-effort, asynchronous). `own_pr` (default) commits them to `design/<slug>` from the default branch and opens a docs PR. `path` is a repo-relative directory (default: the workflow's `design_save_path` rendered). `first_task` is not available yet and returns 400. */
             save?: {
                 enabled?: boolean;
                 path?: string;
@@ -11419,6 +11501,10 @@ export interface components {
                 mode?: "own_pr" | "first_task";
             };
             note?: string;
+        };
+        DesignSaveRequest: {
+            /** @description Repo-relative directory; defaults to the approval's stored path. */
+            path?: string;
         };
         /** @description Per-task override. Proposed tasks missing from the list are kept unchanged. */
         DesignApproveTask: {

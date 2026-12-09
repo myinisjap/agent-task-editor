@@ -15,9 +15,10 @@ interface Props {
   thumbs?: Map<string, Thumb>
   selectedPath: string | null
   onSelect: (path: string) => void
+  commentCounts?: Map<string, number>
 }
 
-export default function DesignFileList({ artifacts, dots, thumbs, selectedPath, onSelect }: Props) {
+export default function DesignFileList({ artifacts, dots, thumbs, selectedPath, onSelect, commentCounts }: Props) {
   const g = groupArtifacts(artifacts)
   const groups: [string, DesignArtifact[]][] = [
     ['Docs', g.docs],
@@ -50,7 +51,16 @@ export default function DesignFileList({ artifacts, dots, thumbs, selectedPath, 
                       className={`inline-block w-2 h-2 rounded-full shrink-0 ${dotClass[kind]}`}
                     />
                   )}
-                  <span className="truncate">{a.path}</span>
+                  <span className="truncate flex-1">{a.path}</span>
+                  {(commentCounts?.get(a.path) ?? 0) > 0 && (
+                    <span
+                      role="img"
+                      aria-label={`${commentCounts!.get(a.path)} open comments`}
+                      className="shrink-0 rounded-full bg-surface-raised px-1.5 text-[10px] text-fg"
+                    >
+                      💬 {commentCounts!.get(a.path)}
+                    </span>
+                  )}
                   {name === 'Mockups' && thumbs?.get(a.path) && (
                     <span className="basis-full flex items-end gap-1" data-testid="design-file-thumbs">
                       {thumbs.get(a.path)?.desktop && <DesignThumb img={thumbs.get(a.path)!.desktop!} path={a.path} />}

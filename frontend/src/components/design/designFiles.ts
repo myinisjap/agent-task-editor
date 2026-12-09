@@ -1,4 +1,6 @@
 import type { DesignArtifact } from '../../api/client'
+import type { FileDiff } from '../../lib/parseDiff'
+import type { DiffComment } from '../../lib/diffComments'
 
 export type ChangeKind = 'new' | 'changed' | 'unchanged'
 
@@ -97,4 +99,33 @@ export function headingOutline(markdown: string): OutlineItem[] {
     }
   }
   return out
+}
+
+// sourceAsFileDiff presents plain text as a single all-context "file" so the
+// diff viewer renders it with line gutters and comment support.
+export function sourceAsFileDiff(path: string, text: string): FileDiff {
+  const lines = text.replace(/\n$/, '').split('\n')
+  return {
+    oldPath: path,
+    newPath: path,
+    isNew: false,
+    isDeleted: false,
+    hunks: [
+      {
+        header: '',
+        lines: lines.map((content, i) => ({ type: 'context' as const, content, oldNo: i + 1, newNo: i + 1 })),
+      },
+    ],
+  }
+}
+
+// openCommentCounts counts open design comments per artifact path, across all
+// revisions (every open comment is still pending for the designer).
+export function openCommentCounts(comments: DiffComment[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const c of comments) {
+    if (!c.artifactPath || c.status === 'resolved') continue
+    m.set(c.artifactPath, (m.get(c.artifactPath) ?? 0) + 1)
+  }
+  return m
 }

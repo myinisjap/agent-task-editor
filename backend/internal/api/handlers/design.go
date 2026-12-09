@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/myinisjap/agent-task-editor/backend/internal/design"
@@ -89,6 +90,7 @@ type designViewJSON struct {
 	RemovedPaths           []string                 `json:"removed_paths"`
 	ProposedTasks          []designProposedTaskJSON `json:"proposed_tasks"`
 	Approval               *designApprovalJSON      `json:"approval"`
+	SaveDefaultPath        string                   `json:"save_default_path"`
 }
 
 func toRevisionJSON(r gen.DesignRevision) designRevisionJSON {
@@ -219,9 +221,15 @@ func (h *TasksHandler) buildDesignView(ctx context.Context, taskID string, rev g
 	if err != nil {
 		return designViewJSON{}, err
 	}
-	return designViewJSON{Revision: toRevisionJSON(rev), RevisionCount: int64(len(revs)),
+	v := designViewJSON{Revision: toRevisionJSON(rev), RevisionCount: int64(len(revs)),
 		PreviousRevisionNumber: prevNum, Artifacts: outArts, RemovedPaths: removed,
-		ProposedTasks: outPts, Approval: approval}, nil
+		ProposedTasks: outPts, Approval: approval}
+	if task, err := h.q.GetTask(ctx, taskID); err == nil {
+		if wf, err := h.q.GetWorkflow(ctx, task.WorkflowID); err == nil {
+			v.SaveDefaultPath = design.RenderSavePath(wf.DesignSavePath, design.Slug(task.Title, task.ID), time.Now())
+		}
+	}
+	return v, nil
 }
 
 // GetDesign returns the latest design revision of a task.

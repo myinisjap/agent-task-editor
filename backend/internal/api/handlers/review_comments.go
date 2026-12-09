@@ -15,6 +15,8 @@ import (
 // task. Open comments are injected into every subsequent agent run's prompt;
 // agents resolve them via the MCP sidecar's resolve_comment tool, and humans
 // can resolve/reopen them from the diff viewer.
+// Comments may also be anchored to a design artifact (design_revision_id +
+// artifact_path); start_line = end_line = 0 then means a whole-file comment.
 type ReviewCommentsHandler struct {
 	q *gen.Queries
 }
@@ -52,12 +54,14 @@ func (h *ReviewCommentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		FilePath   string `json:"file_path"`
-		Side       string `json:"side"`
-		StartLine  int64  `json:"start_line"`
-		EndLine    int64  `json:"end_line"`
-		QuotedText string `json:"quoted_text"`
-		Body       string `json:"body"`
+		FilePath         string `json:"file_path"`
+		Side             string `json:"side"`
+		StartLine        int64  `json:"start_line"`
+		EndLine          int64  `json:"end_line"`
+		QuotedText       string `json:"quoted_text"`
+		Body             string `json:"body"`
+		DesignRevisionID string `json:"design_revision_id"`
+		ArtifactPath     string `json:"artifact_path"`
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -65,6 +69,16 @@ func (h *ReviewCommentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body.FilePath = strings.TrimSpace(body.FilePath)
+	body.DesignRevisionID = strings.TrimSpace(body.DesignRevisionID)
+	body.ArtifactPath = strings.TrimSpace(body.ArtifactPath)
+	isDesign := body.DesignRevisionID != "" || body.ArtifactPath != ""
+	if isDesign && (body.DesignRevisionID == "" || body.ArtifactPath == "") {
+		Err(w, http.StatusBadRequest, "design_revision_id and artifact_path go together")
+		return
+	}
+	if isDesign {
+		body.FilePath = body.ArtifactPath
+	}
 	body.Body = strings.TrimSpace(body.Body)
 	if body.FilePath == "" {
 		Err(w, http.StatusBadRequest, "file_path is required")
@@ -81,20 +95,43 @@ func (h *ReviewCommentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "side must be 'old' or 'new'")
 		return
 	}
-	if body.StartLine < 1 || body.EndLine < body.StartLine {
+	wholeFile := isDesign && body.StartLine == 0 && body.EndLine == 0
+	if !wholeFile && (body.StartLine < 1 || body.EndLine < body.StartLine) {
 		Err(w, http.StatusBadRequest, "invalid line range")
 		return
 	}
+	var designRev, artifactPath *string
+	if isDesign {
+		rev, err := h.q.GetDesignRevision(r.Context(), body.DesignRevisionID)
+		if err != nil || rev.TaskID != taskID {
+			Err(w, http.StatusBadRequest, "design revision not found for this task")
+			return
+		}
+		art, err := h.q.GetDesignArtifact(r.Context(), gen.GetDesignArtifactParams{RevisionID: rev.ID, Path: body.ArtifactPath})
+		if err != nil {
+			Err(w, http.StatusBadRequest, "artifact not found in revision")
+			return
+		}
+		if wholeFile {
+			body.QuotedText = ""
+		} else if art.Kind != "markdown" && art.Kind != "text" {
+			Err(w, http.StatusBadRequest, "line comments are only supported on markdown/text artifacts")
+			return
+		}
+		designRev, artifactPath = &rev.ID, &body.ArtifactPath
+	}
 
 	comment, err := h.q.CreateTaskReviewComment(r.Context(), gen.CreateTaskReviewCommentParams{
-		ID:         uuid.NewString(),
-		TaskID:     taskID,
-		FilePath:   body.FilePath,
-		Side:       body.Side,
-		StartLine:  body.StartLine,
-		EndLine:    body.EndLine,
-		QuotedText: body.QuotedText,
-		Body:       body.Body,
+		ID:               uuid.NewString(),
+		TaskID:           taskID,
+		FilePath:         body.FilePath,
+		Side:             body.Side,
+		StartLine:        body.StartLine,
+		EndLine:          body.EndLine,
+		QuotedText:       body.QuotedText,
+		Body:             body.Body,
+		DesignRevisionID: designRev,
+		ArtifactPath:     artifactPath,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())

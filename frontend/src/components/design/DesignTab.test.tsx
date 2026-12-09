@@ -12,7 +12,7 @@ vi.mock('../../api/client', async (orig) => {
     authedRawFetch: vi.fn(async () => new Response(new Blob(['x']))),
     api: {
       ...mod.api,
-      tasks: { ...mod.api.tasks, previews: vi.fn() },
+      tasks: { ...mod.api.tasks, previews: vi.fn(), reviewComments: vi.fn(), addReviewComment: vi.fn(), deleteReviewComment: vi.fn(), updateReviewComment: vi.fn() },
       design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn(), links: vi.fn().mockResolvedValue({ based_on: [], follow_ups: [] }) },
     },
   }
@@ -34,6 +34,7 @@ function view(n: number, artifacts: DesignArtifact[]): DesignView {
       repo_id: null, related_repo_ids: [], depends_on: [], file_scope: ['a.go'], artifact_refs: [],
     }] : [],
     approval: null,
+    save_default_path: 'docs/designs/x/',
   }
 }
 
@@ -56,6 +57,7 @@ describe('DesignTab', () => {
     vi.mocked(api.design.revision).mockImplementation(async (_t, n) => (n === 1 ? v1 : v2))
     vi.mocked(api.design.fetchFileText).mockResolvedValue('# Title\n\n## Part\n\n| a | b |\n|---|---|\n| 1 | 2 |\n')
     vi.mocked(api.design.fetchFileBlob).mockResolvedValue(new Blob(['x']))
+    vi.mocked(api.tasks.reviewComments).mockResolvedValue([])
   })
 
   it('renders groups, dots, markdown table and outline; toggles source', async () => {
@@ -70,7 +72,7 @@ describe('DesignTab', () => {
     expect(within(screen.getByRole('navigation', { name: 'Outline' })).getByText('Part')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Source' }))
     expect(screen.getByText(/# Title/)).toBeInTheDocument()
-    expect(screen.getAllByRole('table')).toHaveLength(1)
+    expect(screen.getByText('| a | b |')).toBeInTheDocument()
   })
 
   it('renders html in a sandboxed iframe', async () => {
@@ -153,6 +155,54 @@ describe('DesignTab', () => {
     await screen.findByText('Build thing')
     await waitFor(() => expect(api.tasks.previews).toHaveBeenCalledTimes(2))
     expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
+  })
+
+  const rc = (id: string, over: Record<string, unknown>) =>
+    ({
+      id, task_id: "t1", file_path: "x", side: "new", start_line: 0, end_line: 0, quoted_text: "", body: "b",
+      status: "open", resolution_note: null, resolved_by_run_id: null, created_at: "", updated_at: "",
+      design_revision_id: "r2", artifact_path: "m.html", ...over,
+    }) as never
+
+  it("shows open comment counts in the file list, ignoring resolved", async () => {
+    vi.mocked(api.tasks.reviewComments).mockResolvedValue([
+      rc("1", {}), rc("2", {}), rc("3", { status: "resolved" }), rc("4", { artifact_path: null, design_revision_id: null }),
+    ])
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
+    await screen.findByText("Build thing")
+    const nav = screen.getByRole("navigation", { name: "Design files" })
+    expect(await within(nav).findByRole("img", { name: "2 open comments" })).toBeInTheDocument()
+    expect(within(nav).queryByRole("img", { name: "3 open comments" })).toBeNull()
+  })
+
+  it("posts a whole-file comment on an html artifact", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.tasks.addReviewComment).mockResolvedValue(rc("n1", {}))
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
+    await screen.findByText("Build thing")
+    await user.click(screen.getByRole("button", { name: /m\.html/ }))
+    await user.type(screen.getByLabelText("Comment on this file"), "wrong colour")
+    await user.click(screen.getByRole("button", { name: "Comment" }))
+    await waitFor(() => expect(api.tasks.addReviewComment).toHaveBeenCalled())
+    expect(vi.mocked(api.tasks.addReviewComment).mock.calls[0][1]).toMatchObject({
+      file_path: "m.html", artifact_path: "m.html", design_revision_id: "r2", start_line: 0, end_line: 0, body: "wrong colour",
+    })
+  })
+
+  it("source mode renders line gutters and posts a line comment with artifact fields", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.tasks.addReviewComment).mockResolvedValue(rc("n2", { artifact_path: "spec.md", start_line: 1, end_line: 1 }))
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
+    await screen.findByText("Build thing")
+    await user.click(screen.getByRole("button", { name: "Source" }))
+    expect(await screen.findByText(/# Title/)).toBeInTheDocument()
+    await user.click(screen.getAllByTitle("Add comment")[0])
+    await user.type(screen.getByPlaceholderText(/Leave feedback/), "tighten")
+    await user.click(screen.getByRole("button", { name: "Save comment" }))
+    await waitFor(() => expect(api.tasks.addReviewComment).toHaveBeenCalled())
+    expect(vi.mocked(api.tasks.addReviewComment).mock.calls[0][1]).toMatchObject({
+      file_path: "spec.md", artifact_path: "spec.md", design_revision_id: "r2", start_line: 1, end_line: 1, body: "tighten",
+    })
   })
 
   const DIFF = `diff --git a/other.md b/other.md

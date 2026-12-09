@@ -117,7 +117,19 @@ kept task depends on is rejected unless the request drops that edge. Approving
 the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
 
+## Save design to repo
+
+Tick "Save design to repo" in the approval panel to keep the design in git. After the approval commits, ate commits the revision's files under the path to a new branch `design/<slug>` (slug from the task title) off the default branch, pushes it and opens a docs PR. Build tasks don't wait for it.
+
+- The path defaults to the workflow's `design_save_path` (`docs/designs/{slug}/`; `{slug}` and `{date}` are substituted, anything else stays literal). It must be relative to the repo, without `..` or `.git` segments, and must not overwrite an existing file that is not a design file (`.md`, `.html`, `.png`, `.jpg`, `.svg`, `.txt`, `tasks.yaml`).
+- Saving is best-effort. The approved design shows the docs PR state (saving, open with a link, failed with the error). On failure use **Retry** (`POST /tasks/{id}/design/save`); the same branch is reused. The PR is not watched yet, so the state never becomes "merged" on its own.
+- "With the first task's PR" is not available yet.
+
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
+
+## Commenting on designs
+
+On the Design tab, select markdown **Source** view and use the `+` gutter button (or select lines) to leave a line comment. HTML mockups and images take whole-file comments through the "Comments on this file" box under the viewer; markdown files accept them too, and line comments left on other revisions are listed there with their revision. The file list shows a badge with each file's open-comment count. Open comments reach the designer's next run under OPEN REVIEW COMMENTS with the artifact path, line (or "whole file") and revision, and the designer resolves them with `resolve_comment`. Line comments in the Changes view are not wired up yet.
 
 ## Follow-up designs
 
