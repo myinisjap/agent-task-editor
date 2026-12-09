@@ -63,14 +63,17 @@ components:
         created_task_ids: { type: array, items: { type: string } }
         save_to_repo: { type: boolean }
         save_path: { type: string }
-        save_status: { type: string }
+        save_status:
+          type: string
+          enum: [none, pending, pr_open, merged, failed]
+          description: Docs PR state. `pending` while the background save runs, `pr_open` with `save_pr_url` once the PR exists, `failed` with `save_error`. `merged` is reserved (not set yet).
         save_pr_url: { type: string }
         save_error: { type: string }
         note: { type: string }
         created_at: { type: string }
     DesignView:
       type: object
-      required: [revision, revision_count, previous_revision_number, artifacts, removed_paths, proposed_tasks, approval]
+      required: [revision, revision_count, previous_revision_number, artifacts, removed_paths, proposed_tasks, approval, save_default_path]
       properties:
         revision: { $ref: "#/components/schemas/DesignRevision" }
         revision_count: { type: integer }
@@ -82,6 +85,7 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/DesignApproval"
+        save_default_path: { type: string, description: "The workflow's design_save_path rendered for this task ({slug}, {date}); prefill for the approval panel's save path." }
     NeedsMeResponse:
       type: object
       required: [items, approved_by_policy]
@@ -3498,13 +3502,22 @@ components:
           items: { $ref: "#/components/schemas/DesignApproveTask" }
         save:
           type: object
-          description: Saving to the repo is not available yet; `enabled` true returns 400.
+          description: >-
+            Save the approved files to the repo after approval (best-effort,
+            asynchronous). `own_pr` (default) commits them to `design/<slug>`
+            from the default branch and opens a docs PR. `path` is a
+            repo-relative directory (default: the workflow's `design_save_path`
+            rendered). `first_task` is not available yet and returns 400.
           properties:
             enabled: { type: boolean }
             path:    { type: string }
             mode:    { type: string, enum: [own_pr, first_task] }
         note: { type: string }
       required: [revision]
+    DesignSaveRequest:
+      type: object
+      properties:
+        path: { type: string, description: Repo-relative directory; defaults to the approval's stored path. }
     DesignApproveTask:
       type: object
       description: Per-task override. Proposed tasks missing from the list are kept unchanged.
@@ -4931,7 +4944,11 @@ paths:
         approving an already-approved revision returns 200 with the existing
         approval. 409 when the task is not on the design gate, the revision is
         not the latest, or an agent run is live. 400 when a kept task depends
-        on an excluded one (unless its `depends_on` override drops the edge).
+        on an excluded one (unless its `depends_on` override drops the edge), or,
+        with `save.enabled`, when the path is invalid or would overwrite a
+        non-design file, the repo has no supported forge remote, or the mode is
+        `first_task`. With save enabled the 201 approval has `save_status`
+        `pending`; poll `GET /tasks/{id}/design`.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -4953,6 +4970,31 @@ paths:
         "400": { description: Invalid body, not a design task, bad target, or invalid task overrides }
         "404": { description: Task or revision not found }
         "409": { description: Task not on the design gate, stale revision, or live agent run }
+
+  /tasks/{id}/design/save:
+    post:
+      summary: Save (or retry saving) an approved design to the repo as a docs PR
+      description: >-
+        Best-effort and asynchronous: validates the path, marks the approval
+        `pending` and returns 202; the PR result lands in `save_status`,
+        `save_pr_url` and `save_error`. Also turns saving on for an approval
+        made without it. The optional body `path` overrides the stored path.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DesignSaveRequest" }
+      responses:
+        "202":
+          description: Save started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignApproval" }
+        "400": { description: Not a design task, invalid path, would overwrite a non-design file, or no supported forge remote }
+        "404": { description: Task not found or design not approved }
+        "409": { description: Docs PR already open or merged, or a save is already running }
 
   /tasks/{id}/design/revisions:
     get:
