@@ -123,7 +123,7 @@ func TestDesignThumbs_Captures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	got := map[string]int{}
 	for rows.Next() {
 		var r string
