@@ -36,9 +36,28 @@ func RejectedDir(root, taskID string) string {
 	return filepath.Join(root, taskID)
 }
 
+// existingRejectedDir resolves the retained dir by matching taskID against the
+// directory's real entries, so the returned path is built from filesystem
+// names rather than the caller-supplied id (which may come from a request).
+func existingRejectedDir(root, taskID string) string {
+	if root == "" || !validTaskSegment(taskID) {
+		return ""
+	}
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	for _, e := range ents {
+		if e.IsDir() && e.Name() == taskID {
+			return filepath.Join(root, e.Name())
+		}
+	}
+	return ""
+}
+
 // HasRejected reports whether a retained copy exists for the task.
 func HasRejected(root, taskID string) bool {
-	dir := RejectedDir(root, taskID)
+	dir := existingRejectedDir(root, taskID)
 	if dir == "" {
 		return false
 	}
@@ -48,7 +67,7 @@ func HasRejected(root, taskID string) bool {
 
 // RemoveRejected deletes the retained copy (no-op when disabled).
 func RemoveRejected(root, taskID string) error {
-	dir := RejectedDir(root, taskID)
+	dir := existingRejectedDir(root, taskID)
 	if dir == "" {
 		return nil
 	}
