@@ -130,6 +130,9 @@ type RunInput struct {
 	DesignCheckouts []DesignCheckout
 	// DesignKit lists design-kit files (design runs only).
 	DesignKit []DesignKitFile
+	// DesignReferences are the approved designs a follow-up design references
+	// (read-only; Dir is filled by setupDesign).
+	DesignReferences []DesignReference
 	// CurrentDesign is the previous revision index of a design run, or nil.
 	CurrentDesign *DesignIndex
 	RepoRemoteURL string // empty if no remote configured
@@ -160,7 +163,11 @@ type RunInput struct {
 	// ChangeSet is the rendered, bounded and fenced CHANGE SET section (ADR
 	// 0041), or "". CrossRepoSubtasks is the planner's repo list, or "".
 	// Both are rendered only by buildPrompt.
-	ChangeSet         string
+	ChangeSet string
+	// DesignContext is the rendered, bounded and fenced DESIGN CONTEXT section
+	// (build tasks created from a design, spec 6.3), or "". Rendered at the top
+	// of both the cold and resume prompts.
+	DesignContext     string
 	CrossRepoSubtasks string
 	// Absolute paths of attachment images on the server filesystem
 	AttachmentAbsPaths []string

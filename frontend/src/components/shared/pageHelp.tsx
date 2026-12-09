@@ -734,7 +734,7 @@ export function TaskDetailHelp() {
   return (
     <>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-fg font-semibold">The three tabs</h3>
+        <h3 className="text-fg font-semibold">Tabs</h3>
         <p>
           <strong>Overview</strong> — title/description, metadata (label, type, branch, git
           state, PR link, priority, cost budget), attachments, run history, label history,
@@ -743,6 +743,14 @@ export function TaskDetailHelp() {
           followed by its steps grouped into collapsible sections, ending with the next step.
           Turn on Debug to see every raw event. <strong>Diff</strong> — the
           in-flight or last run's file diff, with inline review comments.
+        </p>
+        <p>
+          On design-workflow tasks the <strong>Design</strong> tab replaces Diff. Pick a
+          revision (and <em>Compare with</em> another) at the top. Files are grouped into Docs,
+          Mockups and Other, with dots for changed, new and unchanged. Markdown opens Rendered
+          or as Source, with a Changes mode. Mockups render in a sandboxed frame with a
+          Desktop / Tablet / Phone toggle, zoom-to-fit and open in a new tab. The proposed tasks
+          table is read-only.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
@@ -754,6 +762,23 @@ export function TaskDetailHelp() {
           runs. Approve reads "Approve and open PR" when the next label opens a PR. On tablets the
           brief stacks above the diff; on phones a compact brief sits at the top and
           Approve / Request changes are pinned at the bottom.
+        </p>
+      </section>
+      <section className="flex flex-col gap-1.5">
+        <h3 className="text-fg font-semibold">Design review and approval</h3>
+        <p>
+          At the design gate the review screen opens on the Design tab. The rail shows the
+          critic&apos;s notes and Revisions (with the cost of each run). <strong>Approve</strong>{' '}
+          opens the approval panel instead of approving at once. In it, tick the tasks to create
+          (unticking a task also unticks its dependents; re-ticking one asks to start it without
+          its blocker and drops that dependency), edit titles and descriptions (drafts are saved
+          in this browser), choose the target workflow and start label, and add an optional note.
+        </p>
+        <p>
+          Approving creates the tasks with their dependencies and moves the design to approved.
+          Approved designs are final, so a follow-up is a new design.{' '}
+          <strong>Request changes</strong> sends it back to design with your feedback for the next
+          revision. Save to repo is not available yet.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">

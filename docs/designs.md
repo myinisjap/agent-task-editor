@@ -6,11 +6,11 @@ checks it; a human approves it. Full specification:
 [designs/design-workflow/spec.md](designs/design-workflow/spec.md). Workflow
 settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
 
-> **Status.** The seeded workflow, its settings and the agent templates exist
-> today. Coming in later releases: the dispatcher run that executes the
-> designer and critic, the Design tab, the approval panel and creation of build
-> tasks on approval. Until then the workflow can be filed and moved, but no agent
-> produces a package.
+> **Status.** The designer and critic runs, the Design tab, the approval panel
+> and task creation on approval have all shipped. Not available yet: **Save
+> design to repo** (shown as "Coming soon" in the approval panel), a "From design"
+> chip on build cards, "Build progress" on the design task and the pipeline gate
+> caption.
 
 ## Filing a design
 
@@ -77,13 +77,38 @@ plus a total); click a row to open that run's logs. Needs you lists the task as
 "Design ready for review: rev N, X docs, Y mockups, Z proposed tasks" and its
 review popup links to the Design tab. Board cards show a "Design · rev N" chip.
 
+The **Design** tab replaces Diff on design tasks (`?tab=design` deep-links it).
+Choose a revision and a "Compare with" revision at the top. Files are grouped
+into Docs, Mockups and Other with changed/new/unchanged dots. Markdown has
+Rendered and Source views plus a Changes mode. Mockups render in a sandboxed
+frame with Desktop (1280), Tablet (820) and Phone (390) widths, zoom-to-fit and
+open-in-new-tab; images show inline. The proposed tasks table is read-only.
+
+### Approving a design
+
+**Approve** at the gate opens a drawer (a bottom sheet on phones) titled
+"Approve design · Rev N":
+
+- **Tasks to create:** tick the tasks to build. Unticking a task unticks its
+  dependents; re-ticking one asks to start it without its blocker and drops that
+  dependency edge. Titles and descriptions are editable and kept as browser
+  drafts until approval.
+- **Send to:** the target Workflow and Start label, with a line saying what will
+  happen.
+- **Keep the design:** Save to repo, marked "Coming soon".
+- **Note (optional):** recorded in the task history.
+
+The button reads "Approve and create N tasks" or "Approve without tasks". A
+revision that was already approved shows "Already approved". What the approval
+does on the server is described in [Where approved tasks go](#where-approved-tasks-go).
+
 ## Where approved tasks go
 
 Each design workflow has a target workflow and start label. The seed uses
 Default and `work`. To point it at another workflow (for example Agent-filed),
 change the workflow settings or `design_target_workflow` in the workflow YAML.
 
-Approval is `POST /tasks/{id}/design/approve` (see [api.md](api.md)). In one
+Approval (from the panel above) is `POST /tasks/{id}/design/approve` (see [api.md](api.md)). In one
 transaction it creates the kept proposed tasks in the target workflow on the
 start label, adds a dependency edge for each `depends_on`, stores file scopes,
 links `also_touches` repos as related repos (a multi-repo task), records the
@@ -93,3 +118,11 @@ the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
+
+## Follow-up designs
+
+Approved designs are never reopened. A design task on its terminal label can't be moved (force-move included), rerun, approved or rejected: the API answers `409` ("approved designs can't be reopened; start a new design from it") and the UI hides Move and Rerun. To change an approved design, start a new one from it.
+
+On an approved design, **New design from this** (or `POST /tasks/{id}/design/follow-up`) creates a task in the same design workflow on its `idea` label, titled `Follow-up: <title>`, that references the approved revision. You can also reference approved designs when creating a task with `reference_design_task_ids` (`POST /tasks`, MCP `create_task`); anything that isn't an approved design is rejected. The Design tab shows **Based on** and **Follow-up designs** links.
+
+When a design task with references runs, the designer gets a `REFERENCE DESIGN` section per reference: the approved revision, its file index, the states of the build tasks created from it (label, PR, done) and its `spec.md` capped at 24 KiB, marked as untrusted. The reference files are copied read-only under `DESIGN_REF/<n>/` next to `DESIGN_OUT`. `DESIGN_OUT` itself starts empty: the designer copies what it reuses.

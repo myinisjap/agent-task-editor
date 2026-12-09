@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import DesignTab from './DesignTab'
 import { api, type DesignView, type DesignArtifact } from '../../api/client'
 
@@ -12,7 +13,7 @@ vi.mock('../../api/client', async (orig) => {
     api: {
       ...mod.api,
       tasks: { ...mod.api.tasks, previews: vi.fn() },
-      design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
+      design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn(), links: vi.fn().mockResolvedValue({ based_on: [], follow_ups: [] }) },
     },
   }
 })
@@ -59,7 +60,7 @@ describe('DesignTab', () => {
 
   it('renders groups, dots, markdown table and outline; toggles source', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     expect(await screen.findByText('Build thing')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Design files' })
     expect(within(nav).getByText('Docs')).toBeInTheDocument()
@@ -74,7 +75,7 @@ describe('DesignTab', () => {
 
   it('renders html in a sandboxed iframe', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     vi.mocked(api.design.fetchFileText).mockClear()
     await user.click(screen.getByRole('button', { name: /m\.html/ }))
@@ -86,7 +87,7 @@ describe('DesignTab', () => {
 
   it('renders images from a blob URL', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByRole('button', { name: /shot\.png/ }))
     const img = await screen.findByAltText('shot.png')
@@ -95,7 +96,7 @@ describe('DesignTab', () => {
 
   it('compare None removes dots; older revision compare recomputes', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.selectOptions(screen.getByLabelText('Compare with'), '')
     expect(screen.queryAllByRole('img', { name: /new|changed/ })).toHaveLength(0)
@@ -103,7 +104,7 @@ describe('DesignTab', () => {
 
   it('switching revision fetches that revision', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.selectOptions(screen.getByLabelText('Revision'), '1')
     await waitFor(() => expect(api.design.revision).toHaveBeenCalledWith('t1', 1))
@@ -113,13 +114,13 @@ describe('DesignTab', () => {
   it('shows the empty state on 404', async () => {
     vi.mocked(api.design.get).mockRejectedValue(new Error('no design revisions'))
     vi.mocked(api.design.revisions).mockResolvedValue([])
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     expect(await screen.findByText(/No design yet/)).toBeInTheDocument()
   })
 
   it('renders proposed tasks and expands the description', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByText('Build thing'))
     expect(screen.getByText('it').tagName).toBe('STRONG')
@@ -133,7 +134,7 @@ describe('DesignTab', () => {
     vi.mocked(api.tasks.previews).mockResolvedValue(
       capture('ok', [pimg('design/r2/m.html', 1280), pimg('design/r2/m.html', 390), pimg('design/r1/other.html', 1280)]),
     )
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     const nav = screen.getByRole('navigation', { name: 'Design files' })
     expect(await within(nav).findByAltText('m.html at 1280px')).toBeInTheDocument()
@@ -142,13 +143,13 @@ describe('DesignTab', () => {
 
   it('shows no thumbnails for another revision or a failed capture', async () => {
     vi.mocked(api.tasks.previews).mockResolvedValue(capture('ok', [pimg('design/r1/m.html', 1280)]))
-    const { unmount } = render(<DesignTab taskId="t1" />)
+    const { unmount } = render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await waitFor(() => expect(api.tasks.previews).toHaveBeenCalled())
     expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
     unmount()
     vi.mocked(api.tasks.previews).mockResolvedValue(capture('failed', [pimg('design/r2/m.html', 1280)]))
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await waitFor(() => expect(api.tasks.previews).toHaveBeenCalledTimes(2))
     expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
@@ -171,7 +172,7 @@ diff --git a/spec.md b/spec.md
   it('markdown Changes shows only this file diff; None disables it', async () => {
     const user = userEvent.setup()
     vi.mocked(api.design.diff).mockResolvedValue({ from: 1, to: 2, diff: DIFF })
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByRole('button', { name: 'Changes' }))
     expect(await screen.findByText('newline')).toBeInTheDocument()
@@ -186,7 +187,7 @@ diff --git a/spec.md b/spec.md
   it('shows diff fetch errors', async () => {
     const user = userEvent.setup()
     vi.mocked(api.design.diff).mockRejectedValue(new Error('boom diff'))
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByRole('button', { name: 'Changes' }))
     expect(await screen.findByText('boom diff')).toBeInTheDocument()
@@ -194,7 +195,7 @@ diff --git a/spec.md b/spec.md
 
   it('html Changes shows both revisions in sandboxed iframes', async () => {
     const user = userEvent.setup()
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByRole('button', { name: /m\.html/ }))
     await user.click(screen.getByRole('button', { name: 'Changes' }))
@@ -211,7 +212,7 @@ diff --git a/spec.md b/spec.md
     const a2 = view(2, [art('spec.md', 'markdown', '2'), art('n.html', 'html', '1')])
     vi.mocked(api.design.get).mockResolvedValue(a2)
     vi.mocked(api.design.revision).mockImplementation(async (_t, n) => (n === 1 ? v1 : a2))
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText('Build thing')
     await user.click(screen.getByRole('button', { name: /n\.html/ }))
     await user.click(screen.getByRole('button', { name: 'Changes' }))

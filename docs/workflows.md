@@ -297,7 +297,7 @@ Home lists pending approvals under **Auto-approving** (countdown, Hold; the Undo
 
 ## Design workflows (kind: design)
 
-The data model, YAML, save-time validation and a seeded workflow exist. Dispatcher support (the designer run) and the review UI land in later releases; see [designs.md](designs.md) and `docs/designs/design-workflow/spec.md`.
+Design workflows run the designer and critic in a read-only scratch checkout. At the gate the task opens on the Design tab and Approve opens the approval panel; approving creates build tasks in the target workflow. See [designs.md](designs.md) and `docs/designs/design-workflow/spec.md`.
 
 | Key | Level | Meaning |
 |---|---|---|

@@ -4,6 +4,7 @@ import DesignHeader from './DesignHeader'
 import DesignFileList from './DesignFileList'
 import DesignViewer from './DesignViewer'
 import ProposedTasksTable from './ProposedTasksTable'
+import DesignLinks from './DesignLinks'
 import { compareArtifacts, groupArtifacts } from './designFiles'
 import { useDesignThumbs } from './useDesignThumbs'
 
@@ -13,6 +14,9 @@ interface Props {
   /** Bumped when preview captures change (thumbnails), without reloading the tab. */
   thumbsKey?: number
   onOpenRun?: (runId: string) => void
+  /** The design is approved (terminal label): offers "New design from this". */
+  approved?: boolean
+  taskTitle?: string
 }
 
 function defaultPath(v: DesignView): string | null {
@@ -20,7 +24,7 @@ function defaultPath(v: DesignView): string | null {
   return (g.docs[0] ?? g.mockups[0] ?? g.other[0])?.path ?? null
 }
 
-export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpenRun }: Props) {
+export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpenRun, approved = false, taskTitle = '' }: Props) {
   const [revisions, setRevisions] = useState<DesignRevisionListItem[]>([])
   const [views, setViews] = useState<Record<number, DesignView>>({})
   const [selectedRev, setSelectedRev] = useState<number | null>(null)
@@ -96,7 +100,12 @@ export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpe
   if (loading) return <div className="p-4 text-sm text-fg-muted">Loading…</div>
   if (error) return <div className="p-4 text-sm text-danger">{error}</div>
   if (empty) {
-    return <div className="p-4 text-sm text-fg-muted">No design yet. The designer's first run will appear here.</div>
+    return (
+      <div className="p-4 space-y-3">
+        <DesignLinks taskId={taskId} approved={approved} taskTitle={taskTitle} />
+        <div className="text-sm text-fg-muted">No design yet. The designer's first run will appear here.</div>
+      </div>
+    )
   }
   const selItem = revisions.find((r) => r.number === selectedRev)
   if (!cur || !selItem || !cmp) return <div className="p-4 text-sm text-fg-muted">Loading…</div>
@@ -106,6 +115,7 @@ export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpe
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3">
+      <DesignLinks taskId={taskId} approved={approved} taskTitle={taskTitle} />
       <DesignHeader
         revisions={revisions}
         selected={selItem}
