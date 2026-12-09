@@ -1343,6 +1343,7 @@ func (p *Pool) setupDesign(ctx context.Context, job Job, rc *runControl, log *sl
 	job.Input.Task.Branch = ""
 	job.Input.DesignOutDir = dr.OutDir
 	job.Input.DesignCheckouts = append([]DesignCheckout{{RepoName: dr.MainName, Dir: dr.MainDir}}, dr.Related...)
+	job.Input.DesignKit = dr.KitFiles
 	job.Input.Runtime = nil
 	return job, dr, true
 }

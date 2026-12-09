@@ -1,7 +1,11 @@
 package agent
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 )
 
 // Design output limits (spec §4.3). Shared by the prompt contract and the
@@ -53,6 +57,72 @@ type DesignRun struct {
 	BaseSHA   string // default-branch sha of the main repo (ingest records it)
 	// Related lists the related-repo checkouts for the prompt (main excluded).
 	Related []DesignCheckout
+	// KitFiles are the design-kit files matched by each repo's design_kit_paths.
+	KitFiles []DesignKitFile
+}
+
+// DesignKitMaxFiles caps the kit files listed per repo.
+const DesignKitMaxFiles = 50
+
+// DesignKitFile is one design-kit file (absolute path) of a repo checkout.
+type DesignKitFile struct {
+	RepoName string
+	Path     string
+}
+
+// MatchDesignKit returns the regular files under dir whose repo-relative slash
+// path matches any newline-separated glob, sorted, capped at DesignKitMaxFiles.
+// .git and node_modules are skipped; symlinks are ignored.
+func MatchDesignKit(dir, globs string) []string {
+	var pats []string
+	for _, l := range strings.Split(globs, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			pats = append(pats, l)
+		}
+	}
+	if len(pats) == 0 {
+		return nil
+	}
+	var out []string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		for _, pat := range pats {
+			if MatchFileGlob(pat, rel) {
+				out = append(out, p)
+				break
+			}
+		}
+		return nil
+	})
+	sort.Strings(out)
+	if len(out) > DesignKitMaxFiles {
+		out = out[:DesignKitMaxFiles]
+	}
+	return out
+}
+
+func designKitFiles(repoName, dir, globs string) []DesignKitFile {
+	var r []DesignKitFile
+	for _, p := range MatchDesignKit(dir, globs) {
+		r = append(r, DesignKitFile{RepoName: repoName, Path: p})
+	}
+	return r
 }
 
 // Close removes every checkout and the temp root. Nil-safe and idempotent.

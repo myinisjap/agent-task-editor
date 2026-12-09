@@ -125,6 +125,8 @@ type RunInput struct {
 	// DesignCheckouts lists the read-only repo checkouts of a design run (main
 	// repo first, then related repos).
 	DesignCheckouts []DesignCheckout
+	// DesignKit lists design-kit files (design runs only).
+	DesignKit []DesignKitFile
 	// CurrentDesign is the previous revision index of a design run, or nil.
 	CurrentDesign *DesignIndex
 	RepoRemoteURL string // empty if no remote configured
