@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Added
+- Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 
 - **Multi-repo designs:** design runs get a read-only checkout of every repo on the design task, and the prompt says the designer can read all of them. The designer is told to write one task per repo ordered with `depends_on`, and to use `also_touches` (created as a multi-repo task with `related_repo_ids`) only when the change cannot be split. The critic flags tasks that could have been split. The approval panel shows each task's repo and "Also touches" chips and adds a per-task repo select; moving a task to one of its also-touches repos swaps the two.
 - **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).

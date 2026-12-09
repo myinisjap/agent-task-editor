@@ -893,6 +893,7 @@ export default function TaskDetailPage() {
             approved={designLocked}
             taskTitle={task.title}
             refreshKey={designKey}
+            thumbsKey={verificationKey}
             onOpenRun={(runId) => {
               setSelectedRun(runId)
               setActiveTab('logs')

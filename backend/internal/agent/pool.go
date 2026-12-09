@@ -585,6 +585,9 @@ func (p *Pool) run(ctx context.Context, job Job) {
 			TaskID: job.Input.Task.ID, RunID: job.RunID, RevisionID: ingested.ID, Number: ingested.Number,
 		})
 	}
+	if ingested != nil {
+		p.maybeCaptureDesignThumbs(ctx, job, *ingested, log)
+	}
 	design := isDesignJob(job)
 
 	p.safetyNetCommit(ctx, job, finalStatus, log)

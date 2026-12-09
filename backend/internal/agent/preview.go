@@ -49,6 +49,11 @@ type PreviewRequest struct {
 	OutDir       string
 	StartTimeout time.Duration
 	Runtime      *RuntimeSpec
+	// BaseURL, when set, is an already-running server: the capturer skips
+	// Command/Dir/Runtime and screenshots BaseURL+route.
+	BaseURL string
+	// BlockNetwork aborts every request outside BaseURL origin.
+	BlockNetwork bool
 }
 
 // PreviewShot is one captured screenshot; File is relative to OutDir.
@@ -213,7 +218,7 @@ func (p *Pool) maybeCapturePreview(ctx context.Context, job Job, resolvedLabel s
 		status, errMsg := p.runPreviewCapture(cctx, task.ID, capture.ID, PreviewRequest{
 			Command: command, Dir: dir, Routes: routes, Viewports: PreviewViewports,
 			StartTimeout: previewStartTimeout, Runtime: job.Input.Runtime,
-		}, log)
+		}, nil, log)
 		// The server context may be cancelled; record the outcome regardless.
 		fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer fcancel()
@@ -236,7 +241,10 @@ func (p *Pool) publishPreview(taskID, captureID, status string) {
 // runPreviewCapture runs the capturer and stores its images. It returns the
 // final capture status and an error line (possibly with status ok for partial
 // success).
-func (p *Pool) runPreviewCapture(ctx context.Context, taskID, captureID string, req PreviewRequest, log *slog.Logger) (string, string) {
+func (p *Pool) runPreviewCapture(ctx context.Context, taskID, captureID string, req PreviewRequest, label func(route string) string, log *slog.Logger) (string, string) {
+	if label == nil {
+		label = func(r string) string { return r }
+	}
 	outDir, err := os.MkdirTemp("", "ate-preview-*")
 	if err != nil {
 		return "failed", err.Error()
@@ -253,17 +261,17 @@ func (p *Pool) runPreviewCapture(ctx context.Context, taskID, captureID string, 
 	saved := 0
 	for _, shot := range res.Shots {
 		if shot.Err != "" || shot.File == "" {
-			failures = append(failures, fmt.Sprintf("%s@%d: %s", shot.Route, shot.Width, shot.Err))
+			failures = append(failures, fmt.Sprintf("%s@%d: %s", label(shot.Route), shot.Width, shot.Err))
 			continue
 		}
 		rel := filepath.Base(shot.File) // never trust the script's path
 		data, err := readLimited(filepath.Join(outDir, rel), previewMaxImageSize)
 		if err != nil {
-			failures = append(failures, fmt.Sprintf("%s@%d: %v", shot.Route, shot.Width, err))
+			failures = append(failures, fmt.Sprintf("%s@%d: %v", label(shot.Route), shot.Width, err))
 			continue
 		}
 		if http.DetectContentType(data) != "image/png" {
-			failures = append(failures, fmt.Sprintf("%s@%d: not a PNG", shot.Route, shot.Width))
+			failures = append(failures, fmt.Sprintf("%s@%d: not a PNG", label(shot.Route), shot.Width))
 			continue
 		}
 		if err := os.MkdirAll(destDir, 0o755); err != nil {
@@ -276,7 +284,7 @@ func (p *Pool) runPreviewCapture(ctx context.Context, taskID, captureID string, 
 		}
 		if err := p.q.CreatePreviewImage(context.WithoutCancel(ctx), gen.CreatePreviewImageParams{
 			ID: uuid.NewString(), CaptureID: captureID, TaskID: taskID,
-			Route: shot.Route, Variant: "after", Width: int64(shot.Width), Height: int64(shot.Height),
+			Route: label(shot.Route), Variant: "after", Width: int64(shot.Width), Height: int64(shot.Height),
 			Path: taskID + "/" + name,
 		}); err != nil {
 			_ = os.Remove(filepath.Join(destDir, name))

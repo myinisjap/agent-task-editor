@@ -39,6 +39,9 @@ func (c PreviewCapturer) Capture(ctx context.Context, req agent.PreviewRequest) 
 	if _, err := os.Stat(c.ScriptPath); c.ScriptPath == "" || err != nil {
 		return agent.PreviewResult{Err: errors.New("preview browser not installed (see docs/runtime.md#preview-screenshots)")}
 	}
+	if req.BaseURL != "" {
+		return c.runScript(ctx, req, req.BaseURL)
+	}
 	port, err := freePort()
 	if err != nil {
 		return agent.PreviewResult{Err: fmt.Errorf("no free port: %w", err)}
@@ -81,10 +84,10 @@ func (c PreviewCapturer) Capture(ctx context.Context, req agent.PreviewRequest) 
 		return agent.PreviewResult{Err: err}
 	}
 
-	return c.runScript(ctx, req, port)
+	return c.runScript(ctx, req, "http://127.0.0.1:"+strconv.Itoa(port))
 }
 
-func (c PreviewCapturer) runScript(ctx context.Context, req agent.PreviewRequest, port int) agent.PreviewResult {
+func (c PreviewCapturer) runScript(ctx context.Context, req agent.PreviewRequest, base string) agent.PreviewResult {
 	routesJSON, _ := json.Marshal(req.Routes)
 	vpJSON, _ := json.Marshal(req.Viewports)
 	budget := time.Duration(len(req.Routes)*len(req.Viewports)) * previewPerShotTimeout
@@ -98,11 +101,15 @@ func (c PreviewCapturer) runScript(ctx context.Context, req agent.PreviewRequest
 	if v := os.Getenv("PLAYWRIGHT_BROWSERS_PATH"); v != "" {
 		env = append(env, "PLAYWRIGHT_BROWSERS_PATH="+v)
 	}
-	cmd := newCLICommand(cctx, "node", c.ScriptPath,
-		"--base", "http://127.0.0.1:"+strconv.Itoa(port),
+	nodeArgs := []string{c.ScriptPath,
+		"--base", base,
 		"--out", req.OutDir,
 		"--routes-json", string(routesJSON),
-		"--viewports-json", string(vpJSON))
+		"--viewports-json", string(vpJSON)}
+	if req.BlockNetwork {
+		nodeArgs = append(nodeArgs, "--block-network")
+	}
+	cmd := newCLICommand(cctx, "node", nodeArgs...)
 	cmd.Env = agentuser.Env(env)
 	var stdout, stderr tailBuffer
 	stdout.max, stderr.max = 1<<20, 2048

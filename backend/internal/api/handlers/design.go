@@ -26,7 +26,7 @@ import (
 
 // DesignFileCSP is the Content-Security-Policy sent with every design artifact
 // (spec §7.4): no network, no framing escapes; scripts only inline and sandboxed.
-const DesignFileCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; sandbox allow-scripts"
+const DesignFileCSP = design.FileCSP
 
 type designRevisionJSON struct {
 	ID         string  `json:"id"`

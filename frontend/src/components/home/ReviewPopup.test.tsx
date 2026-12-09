@@ -10,11 +10,12 @@ import { useHealthStore } from '../../stores/health'
 import { useToastStore } from '../../stores/toast'
 import { flattenInbox } from '../../lib/inbox'
 
-const m = { suggestions: vi.fn(), hold: vi.fn(), undo: vi.fn(), needsMe: vi.fn(), approve: vi.fn(), reject: vi.fn(), list: vi.fn(), health: vi.fn(), reply: vi.fn() }
+const m = { previews: vi.fn(), suggestions: vi.fn(), hold: vi.fn(), undo: vi.fn(), needsMe: vi.fn(), approve: vi.fn(), reject: vi.fn(), list: vi.fn(), health: vi.fn(), reply: vi.fn() }
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
   return {
     ...actual,
+    authedRawFetch: () => Promise.resolve(new Response('x')),
     api: {
       needsMe: { get: (...a: unknown[]) => m.needsMe(...a).then((r: unknown) => (Array.isArray(r) ? { items: r, approved_by_policy: [] } : r)) },
       autonomy: { suggestions: (...a: unknown[]) => m.suggestions(...a), backtest: () => new Promise(() => undefined), hold: (...a: unknown[]) => m.hold(...a), undo: (...a: unknown[]) => m.undo(...a) },
@@ -24,9 +25,10 @@ vi.mock('../../api/client', async () => {
         reject: (...a: unknown[]) => m.reject(...a),
         replyRun: (...a: unknown[]) => m.reply(...a),
         reviewBrief: () => Promise.resolve({ human_gate: false }),
-        previews: () => Promise.resolve({ capture: null }),
+        previews: (...a: unknown[]) => m.previews(...a),
         autonomyDecision: () => Promise.resolve(null),
       },
+      uploads: { downloadUrl: (s: string) => s },
       health: { providers: (...a: unknown[]) => m.health(...a) },
     },
   }
@@ -52,7 +54,7 @@ function Detail() {
   return <div data-testid="detail">{loc.pathname + loc.search}</div>
 }
 
-function Harness({ initial, onClose }: { initial: string; onClose?: () => void }) {
+function Harness({ initial, onClose, wf }: { initial: string; onClose?: () => void; wf?: unknown }) {
   const sections = useInboxSections()
   const flat = flattenInbox(sections)
   const [key, setKey] = useState<string | undefined>(initial)
@@ -60,15 +62,15 @@ function Harness({ initial, onClose }: { initial: string; onClose?: () => void }
   return (
     <>
       <div data-testid="loc">{loc.pathname}</div>
-      <ReviewPopup flat={flat} selectedKey={key} onMove={setKey} onClose={onClose ?? (() => undefined)} workflows={[workflow] as never} />
+      <ReviewPopup flat={flat} selectedKey={key} onMove={setKey} onClose={onClose ?? (() => undefined)} workflows={[wf ?? workflow] as never} />
     </>
   )
 }
-const renderPopup = (initial = 't1', onClose?: () => void) =>
+const renderPopup = (initial = 't1', onClose?: () => void, wf?: unknown) =>
   render(
     <MemoryRouter>
       <Routes>
-        <Route path="/" element={<Harness initial={initial} onClose={onClose} />} />
+        <Route path="/" element={<Harness initial={initial} onClose={onClose} wf={wf} />} />
         <Route path="/tasks/:id" element={<Detail />} />
       </Routes>
     </MemoryRouter>,
@@ -81,6 +83,7 @@ beforeEach(() => {
   Object.values(m).forEach((f) => f.mockReset())
   m.needsMe.mockResolvedValue([gate('t1', 'Ship it'), gate('t2', 'Second')])
   m.list.mockResolvedValue({ items: [], nextCursor: null })
+  m.previews.mockResolvedValue({ capture: null })
   m.health.mockResolvedValue({ checks: [], paused_providers: [] })
   useNeedsMeStore.setState({ items: [], byTask: {}, loaded: false })
   useInboxStore.setState({ failedEffects: [], sourceEdits: [], loaded: false })
@@ -284,5 +287,31 @@ describe('ReviewPopup', () => {
       expect(onClose).not.toHaveBeenCalled()
       expect(screen.getByTestId('review-popup')).toBeInTheDocument()
     })
+  })
+
+})
+
+describe('ReviewPopup design thumbnails', () => {
+  const designCapture = {
+    capture: {
+      id: 'c', status: 'ok', error: '', created_at: '', finished_at: null,
+      images: [{ id: 'i1', route: 'design/r1/a.html', variant: 'after', width: 1280, height: 800, url: '/uploads/t1/p.png' }],
+    },
+  }
+  const renderWith = async (wf: unknown) => {
+    m.previews.mockResolvedValue(designCapture)
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    await load()
+    renderPopup('t1', undefined, wf)
+  }
+  it('shows thumbnails for a design gate', async () => {
+    await renderWith({ ...workflow, kind: 'design' })
+    expect(await screen.findByTestId('design-thumb-strip')).toBeInTheDocument()
+  })
+  it('does not for a build workflow', async () => {
+    await renderWith({ ...workflow, kind: 'build' })
+    await screen.findByTestId('inbox-preview')
+    expect(screen.queryByTestId('design-thumb-strip')).toBeNull()
   })
 })

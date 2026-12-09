@@ -10858,6 +10858,7 @@ export interface components {
         };
         TaskPreviewImage: {
             id: string;
+            /** @description For design tasks, routes look like design/r<N>/<artifact path> (mockup thumbnails). */
             route: string;
             /**
              * @description Only after is produced today.
