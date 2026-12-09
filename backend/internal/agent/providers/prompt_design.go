@@ -27,8 +27,15 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 		b.WriteString("This is a follow-up design: DESIGN_OUT starts empty. The referenced designs below are read-only context (see REFERENCE DESIGN); copy what you reuse into DESIGN_OUT.\n")
 	}
 	b.WriteString("\nRepo checkouts (READ-ONLY, default branch; do not try to modify them):\n")
-	for _, c := range input.DesignCheckouts {
-		fmt.Fprintf(b, "- %s: %s\n", stripSourceCommentsMarker(c.RepoName), c.Dir)
+	for i, c := range input.DesignCheckouts {
+		mark := ""
+		if i == 0 {
+			mark = " (design repo)"
+		}
+		fmt.Fprintf(b, "- %s%s: %s\n", stripSourceCommentsMarker(c.RepoName), mark, c.Dir)
+	}
+	if len(input.DesignCheckouts) > 1 {
+		b.WriteString("Every repo above can be read; tasks may target any of them.\n")
 	}
 	b.WriteString("\nDo NOT create git commits, branches or pull requests. Nothing outside DESIGN_OUT is kept.\n")
 	b.WriteString("\nFile rules (violations fail the run):\n")
@@ -57,6 +64,7 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	fmt.Fprintf(b, "- At most %d tasks; each description at most %d KiB.\n", agent.DesignMaxTasks, agent.DesignMaxTaskDescBytes>>10)
 	b.WriteString("- Unknown keys are rejected (e.g. `depends-on` instead of `depends_on`).\n")
 	b.WriteString("- `repo` must be the design repo or one of the related repos listed above.\n")
+	b.WriteString("- If the change spans repos, write one task per repo (each with its own `repo`) and order them with `depends_on` (e.g. the API change before the client change); cross-repo dependencies are fine.\n")
 	b.WriteString("- Use `also_touches` only when a change cannot be split per repo, and give a one-line reason in the description.\n")
 	fmt.Fprintf(b, "- `%s` is optional: omit it for a docs-only design.\n", agent.DesignTasksFile)
 	b.WriteString("\nSignal completion as usual when the design is finished.\n\n---\n\n")

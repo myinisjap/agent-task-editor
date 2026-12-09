@@ -84,3 +84,19 @@ func TestPlanApprovalRepoAndRelated(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+func TestPlanApprovalRepoSwapsWithAlsoTouches(t *testing.T) {
+	p := []Proposed{{Ordinal: 1, Title: "A", RelatedRepoIDs: []string{"B"}}}
+	got, err := PlanApproval(p, []ApproveTaskInput{{Ordinal: 1, RepoID: sp("B")}}, "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].RepoID != "B" || len(got[0].RelatedRepoIDs) != 1 || got[0].RelatedRepoIDs[0] != "design" {
+		t.Fatalf("got %q %v", got[0].RepoID, got[0].RelatedRepoIDs)
+	}
+	rel := []string{"B"}
+	_, err = PlanApproval(p, []ApproveTaskInput{{Ordinal: 1, RepoID: sp("B"), RelatedRepoIDs: &rel}}, "design")
+	if err == nil {
+		t.Fatal("explicit override containing primary must error")
+	}
+}

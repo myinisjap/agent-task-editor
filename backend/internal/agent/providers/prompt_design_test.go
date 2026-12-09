@@ -86,6 +86,20 @@ func TestDesignPromptKit(t *testing.T) {
 	}
 }
 
+func TestDesignPromptMultiRepo(t *testing.T) {
+	p := buildPrompt(designInput())
+	for _, want := range []string{"- main (design repo): /tmp/d/repo", "Every repo above can be read", "one task per repo", "also_touches"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	in := designInput()
+	in.DesignCheckouts = in.DesignCheckouts[:1]
+	if strings.Contains(buildPrompt(in), "Every repo above") {
+		t.Error("single-repo prompt has multi-repo line")
+	}
+}
+
 func TestDesignPromptReviewComments(t *testing.T) {
 	in := designInput()
 	in.OpenReviewComments = []agent.ReviewComment{

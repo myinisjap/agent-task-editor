@@ -124,6 +124,26 @@ func planOne(p Proposed, o ApproveTaskInput, designRepoID string, byOrd map[int6
 	related := p.RelatedRepoIDs
 	if o.RelatedRepoIDs != nil {
 		related = *o.RelatedRepoIDs
+	} else if o.RepoID != nil && *o.RepoID != "" {
+		// Moving the task to one of its also-touches repos swaps the two:
+		// the old primary becomes an also-touches repo.
+		old := designRepoID
+		if p.RepoID != nil && *p.RepoID != "" {
+			old = *p.RepoID
+		}
+		for _, r := range p.RelatedRepoIDs {
+			if r == t.RepoID {
+				swapped := make([]string, 0, len(p.RelatedRepoIDs))
+				for _, x := range p.RelatedRepoIDs {
+					if x == t.RepoID {
+						x = old
+					}
+					swapped = append(swapped, x)
+				}
+				related = swapped
+				break
+			}
+		}
 	}
 	seen := map[string]bool{}
 	t.RelatedRepoIDs = []string{}

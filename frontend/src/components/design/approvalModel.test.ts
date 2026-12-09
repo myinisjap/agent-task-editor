@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, effectiveDeps, explainLine,
-  initialSelection, retick, singleRepo, startsNow, untick, dependentsOf, validateSavePath, type Selection,
+  effectiveRepos, initialSelection, retick, singleRepo, startsNow, untick, dependentsOf, validateSavePath, type Selection,
 } from './approvalModel'
 
-const mk = (ordinal: number, depends_on: number[], title = `Task ${ordinal}`) => ({ ordinal, title, description: `d${ordinal}`, depends_on })
+const mk = (ordinal: number, depends_on: number[], title = `Task ${ordinal}`) => ({ ordinal, title, description: `d${ordinal}`, depends_on, repo_id: null as string | null, related_repo_ids: [] as string[] })
 // T1 <- T2 <- T3, T1 <- T4
 const tasks = [mk(1, []), mk(2, [1]), mk(3, [2]), mk(4, [1])]
 
@@ -85,6 +85,27 @@ describe('approvalModel', () => {
   it('canApprove false for a bad selection', () => {
     const bad: Selection = { included: new Set([2]), dropped: new Map(), pending: null }
     expect(canApprove(bad, tasks)).toBe(false)
+  })
+})
+
+describe('effectiveRepos', () => {
+  const t = { repo_id: 'a' as string | null, related_repo_ids: ['b'] }
+  it('keeps the task repos without a draft', () => {
+    expect(effectiveRepos(t, undefined, 'd')).toEqual({ repo: 'a', related: ['b'] })
+    expect(effectiveRepos({ repo_id: null, related_repo_ids: [] }, undefined, 'd')).toEqual({ repo: 'd', related: [] })
+  })
+  it('moves to an unrelated repo', () => {
+    expect(effectiveRepos(t, 'c', 'd')).toEqual({ repo: 'c', related: ['b'] })
+  })
+  it('swaps with an also-touches repo', () => {
+    expect(effectiveRepos(t, 'b', 'd')).toEqual({ repo: 'b', related: ['a'] })
+    expect(effectiveRepos({ repo_id: null, related_repo_ids: ['b'] }, 'b', 'd')).toEqual({ repo: 'b', related: ['d'] })
+  })
+  it('buildRequest sends repo_id only when changed', () => {
+    const sel = initialSelection([{ ...mk(1, []), ...t }])
+    const base = { revision: 1, sel, tasks: [{ ...mk(1, []), ...t }], workflowId: 'w', label: 'l', note: '' }
+    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'a' } } }).tasks?.[0]?.repo_id).toBeUndefined()
+    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'b' } } }).tasks?.[0]?.repo_id).toBe('b')
   })
 })
 

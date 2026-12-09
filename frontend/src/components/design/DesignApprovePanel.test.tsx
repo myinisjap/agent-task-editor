@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event'
 import DesignApprovePanel from './DesignApprovePanel'
 import { useWorkflowStore } from '../../stores/workflow'
 import { useReposStore } from '../../stores/repos'
+import { useTasksStore } from '../../stores/tasks'
 
 const m = vi.hoisted(() => ({ get: vi.fn(), approve: vi.fn() }))
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
-  return { ...actual, api: { design: { get: m.get } } }
+  return { ...actual, api: { design: { get: m.get }, tasks: { get: vi.fn().mockResolvedValue({}) } } }
 })
 vi.mock('./designApproveApi', () => ({ approveDesign: m.approve }))
 
@@ -97,6 +98,23 @@ describe('DesignApprovePanel', () => {
     expect(body.tasks).toEqual([
       { ordinal: 1, include: false }, { ordinal: 2, include: true, depends_on: [] }, { ordinal: 3, include: false },
     ])
+  })
+
+  it('shows the design repo on tasks without a repo and swaps repo with also-touches', async () => {
+    useTasksStore.setState({ tasks: [{ id: 't1', repo_id: 'r2' }] as never })
+    await open()
+    const rows = screen.getAllByTestId('approve-task-row')
+    expect(rows[1]).toHaveTextContent('web')
+    expect(rows[1]).not.toHaveTextContent('this repo')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    await userEvent.selectOptions(screen.getByLabelText('Repo for T1'), 'r2')
+    expect(rows[0]).toHaveTextContent('Also touches: api')
+    await userEvent.click(screen.getByRole('button', { name: 'Approve and create 3 tasks' }))
+    await waitFor(() => expect(m.approve).toHaveBeenCalled())
+    const body = m.approve.mock.calls[0][1]
+    expect(body.tasks[0].repo_id).toBe('r2')
+    expect(body.tasks[1].repo_id).toBeUndefined()
+    useTasksStore.setState({ tasks: [] })
   })
 
   it('sends edited title and the note; save is off by default', async () => {

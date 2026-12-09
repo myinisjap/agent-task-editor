@@ -334,6 +334,45 @@ func TestLoadReviewComments_DesignFields(t *testing.T) {
 	}
 }
 
+func TestDesignSetup_RelatedRepos(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	d := &Dispatcher{q: fx.q}
+	tk := fx.task(t, fx.designWF)
+	repoRow, _ := fx.q.GetRepo(ctx, fx.repoID)
+	otherPath := initRepo(t)
+	otherID := uuid.NewString()
+	if _, err := fx.q.CreateRepo(ctx, gen.CreateRepoParams{ID: otherID, Name: "other-repo", Path: otherPath, WorkflowID: &fx.buildWF}); err != nil {
+		t.Fatal(err)
+	}
+	branches := gitOut(t, otherPath, "branch")
+	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", nil, []string{otherID, fx.repoID, "missing"}, slog.Default())(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dr.Related) != 1 || dr.Related[0].RepoName != "other-repo" {
+		t.Fatalf("related %+v", dr.Related)
+	}
+	if filepath.Dir(dr.Related[0].Dir) != filepath.Dir(dr.MainDir) {
+		t.Errorf("checkouts not siblings: %s vs %s", dr.Related[0].Dir, dr.MainDir)
+	}
+	if _, err := os.Stat(filepath.Join(dr.Related[0].Dir, "README.md")); err != nil {
+		t.Errorf("related checkout missing README: %v", err)
+	}
+	if os.Geteuid() != 0 {
+		if err := os.WriteFile(filepath.Join(dr.Related[0].Dir, "new.txt"), nil, 0o644); err == nil {
+			t.Error("related checkout is writable")
+		}
+	}
+	if got := gitOut(t, otherPath, "branch"); got != branches {
+		t.Errorf("branches changed: %q -> %q", branches, got)
+	}
+	dr.Close()
+	if _, err := os.Stat(dr.Root); !os.IsNotExist(err) {
+		t.Errorf("root not removed: %v", err)
+	}
+}
+
 func TestLoadDesignReferences_AndSetup(t *testing.T) {
 	fx := newDesignFixture(t)
 	ctx := context.Background()
