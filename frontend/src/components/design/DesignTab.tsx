@@ -1,0 +1,128 @@
+import { useEffect, useMemo, useState } from 'react'
+import { api, type DesignView, type DesignRevisionListItem } from '../../api/client'
+import DesignHeader from './DesignHeader'
+import DesignFileList from './DesignFileList'
+import DesignViewer from './DesignViewer'
+import ProposedTasksTable from './ProposedTasksTable'
+import { compareArtifacts, groupArtifacts } from './designFiles'
+
+interface Props {
+  taskId: string
+  refreshKey?: number
+  onOpenRun?: (runId: string) => void
+}
+
+function defaultPath(v: DesignView): string | null {
+  const g = groupArtifacts(v.artifacts)
+  return (g.docs[0] ?? g.mockups[0] ?? g.other[0])?.path ?? null
+}
+
+export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) {
+  const [revisions, setRevisions] = useState<DesignRevisionListItem[]>([])
+  const [views, setViews] = useState<Record<number, DesignView>>({})
+  const [selectedRev, setSelectedRev] = useState<number | null>(null)
+  const [compareRev, setCompareRev] = useState<number | null>(null)
+  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [empty, setEmpty] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Initial / refresh load: revision list + latest view.
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    Promise.all([api.design.revisions(taskId), api.design.get(taskId)])
+      .then(([revs, latest]) => {
+        if (cancelled) return
+        setRevisions(revs)
+        setViews({ [latest.revision.number]: latest })
+        setSelectedRev(latest.revision.number)
+        setCompareRev(latest.previous_revision_number)
+        setSelectedPath((p) => (p && latest.artifacts.some((a) => a.path === p) ? p : defaultPath(latest)))
+        setEmpty(false)
+        setLoading(false)
+      })
+      .catch((e: Error) => {
+        if (cancelled) return
+        if (/no design revisions/i.test(e.message) || /not found/i.test(e.message)) setEmpty(true)
+        else setError(e.message)
+        setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [taskId, refreshKey])
+
+  const cur = selectedRev !== null ? views[selectedRev] : undefined
+  // Fetch the compared revision's view when it isn't cached.
+  useEffect(() => {
+    let cancelled = false
+    for (const n of [selectedRev, compareRev]) {
+      if (n === null || views[n]) continue
+      api.design
+        .revision(taskId, n)
+        .then((v) => !cancelled && setViews((m) => ({ ...m, [n]: v })))
+        .catch((e: Error) => !cancelled && setError(e.message))
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [taskId, selectedRev, compareRev, views])
+
+  const cmpView = compareRev !== null ? views[compareRev] : undefined
+  const cmp = useMemo(
+    () => (cur ? compareArtifacts(cur.artifacts, compareRev !== null && cmpView ? cmpView.artifacts : null) : null),
+    [cur, compareRev, cmpView],
+  )
+
+  const onSelectRev = (n: number) => {
+    setSelectedRev(n)
+    setCompareRev(n > 1 ? n - 1 : null)
+    const v = views[n]
+    if (v) setSelectedPath((p) => (p && v.artifacts.some((a) => a.path === p) ? p : defaultPath(v)))
+  }
+
+  // Once a newly selected revision loads, make sure the selected path exists.
+  useEffect(() => {
+    if (!cur) return
+    setSelectedPath((p) => (p && cur.artifacts.some((a) => a.path === p) ? p : defaultPath(cur)))
+  }, [cur])
+
+  if (loading) return <div className="p-4 text-sm text-fg-muted">Loading…</div>
+  if (error) return <div className="p-4 text-sm text-danger">{error}</div>
+  if (empty) {
+    return <div className="p-4 text-sm text-fg-muted">No design yet. The designer's first run will appear here.</div>
+  }
+  const selItem = revisions.find((r) => r.number === selectedRev)
+  if (!cur || !selItem || !cmp) return <div className="p-4 text-sm text-fg-muted">Loading…</div>
+  const artifact = cur.artifacts.find((a) => a.path === selectedPath)
+  // While the compare view loads, show no dots rather than wrong ones.
+  const dots = compareRev !== null && !cmpView ? undefined : cmp.dots
+
+  return (
+    <div className="h-full overflow-y-auto p-4 space-y-3">
+      <DesignHeader
+        revisions={revisions}
+        selected={selItem}
+        compareRev={compareRev}
+        onSelectRev={onSelectRev}
+        onSelectCompare={setCompareRev}
+        fileCount={cur.artifacts.length}
+        changed={cmp.changed}
+        added={cmp.added}
+        proposedCount={cur.proposed_tasks.length}
+        onOpenRun={onOpenRun}
+      />
+      <div className="flex flex-col md:flex-row gap-3">
+        <DesignFileList artifacts={cur.artifacts} dots={dots} selectedPath={selectedPath} onSelect={setSelectedPath} />
+        {artifact ? (
+          <DesignViewer taskId={taskId} revNumber={cur.revision.number} artifact={artifact} />
+        ) : (
+          <div className="flex-1 text-sm text-fg-muted">No files in this revision.</div>
+        )}
+      </div>
+      <ProposedTasksTable tasks={cur.proposed_tasks} />
+    </div>
+  )
+}

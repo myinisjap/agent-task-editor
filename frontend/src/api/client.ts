@@ -68,6 +68,12 @@ export type AgentRun = Schemas['AgentRun']
 export type RunVerification = Schemas['RunVerification']
 export type TaskPreviewCapture = Schemas['TaskPreviewCapture']
 export type TaskPreviewImage = Schemas['TaskPreviewImage']
+export type DesignView = Schemas['DesignView']
+export type DesignRevision = Schemas['DesignRevision']
+export type DesignRevisionListItem = Schemas['DesignRevisionListItem']
+export type DesignArtifact = Schemas['DesignArtifact']
+export type DesignProposedTask = Schemas['DesignProposedTask']
+export type DesignApproval = Schemas['DesignApproval']
 export type ReviewBrief = Schemas['ReviewBrief']
 export type AutonomyDecision = Schemas['AutonomyDecision']
 export type AutonomyReason = Schemas['AutonomyReason']
@@ -256,7 +262,24 @@ async function listAllPages<T>(path: string): Promise<T[]> {
   return items
 }
 
+async function designFile(taskId: string, n: number, path: string): Promise<Response> {
+  const encoded = path.split('/').map(encodeURIComponent).join('/')
+  const res = await authedRawFetch(`${BASE}/tasks/${taskId}/design/revisions/${n}/files/${encoded}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? res.statusText)
+  }
+  return res
+}
+
 export const api = {
+  design: {
+    get: (taskId: string) => request<DesignView>(`/tasks/${taskId}/design`),
+    revisions: (taskId: string) => request<DesignRevisionListItem[]>(`/tasks/${taskId}/design/revisions`),
+    revision: (taskId: string, n: number) => request<DesignView>(`/tasks/${taskId}/design/revisions/${n}`),
+    fetchFileText: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).text(),
+    fetchFileBlob: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).blob(),
+  },
   tasks: {
     similar: (repoId: string, q: string, signal?: AbortSignal) =>
       request<PossibleDuplicate[]>(`/tasks/similar?repo_id=${encodeURIComponent(repoId)}&q=${encodeURIComponent(q)}`, { signal }),

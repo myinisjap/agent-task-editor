@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- Design tab on Task Detail for design-workflow tasks (replaces Diff): revision and compare-with selectors, file list grouped Docs/Mockups/Other with changed/new/unchanged dots, markdown viewer (GFM tables, heading outline, Rendered/Source toggle), inline images, and a read-only proposed tasks table. HTML mockups show a placeholder until the sandboxed viewer lands.
 - **Design read API:** `GET /tasks/{id}/design`, `/design/revisions`, `/design/revisions/{n}`, `/design/revisions/{n}/files/{path}` (served with a sandboxing CSP, nosniff, inline only for HTML; SVG never as HTML) and `/design/diff?from=&to=` (unified diff of text artifacts).
 - Per-repo `design_kit_paths` setting: designer runs get a DESIGN KIT prompt section listing the matching files so mockups use the app's real tokens.
 
