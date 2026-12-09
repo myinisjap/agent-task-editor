@@ -38,6 +38,9 @@ type taskResponse struct {
 	// parent and its non-archived children (>= 2), or 0 for every other task
 	// (ADR 0041). Derived on read.
 	ChangeSetRepoCount int64 `json:"change_set_repo_count"`
+	// DesignRevisionNumber is the latest design revision number, or 0 when the
+	// task has none. Derived on read.
+	DesignRevisionNumber int64 `json:"design_revision_number"`
 	// ForeignChild is true when this task is a child whose repo differs from
 	// its parent's (a change-set member, ADR 0041). Derived on read.
 	ForeignChild bool `json:"foreign_child"`
@@ -310,6 +313,25 @@ func floatPtrToInt(f *float64) int64 {
 		return 0
 	}
 	return int64(*f)
+}
+
+// designRevisionMap returns the latest design revision number per task id.
+// Best effort: nil on error.
+func (h *TasksHandler) designRevisionMap(ctx context.Context) map[string]int64 {
+	rows, err := h.q.ListLatestDesignRevisionNumbers(ctx)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	m := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		m[r.TaskID] = r.Number
+	}
+	return m
+}
+
+func applyDesignRevision(resp taskResponse, revs map[string]int64) taskResponse {
+	resp.DesignRevisionNumber = revs[resp.ID]
+	return resp
 }
 
 // applyRollup sets the derived subtask rollup on a response from the map.

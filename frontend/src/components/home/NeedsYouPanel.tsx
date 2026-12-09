@@ -3,6 +3,7 @@ import type { Workflow } from '../../api/client'
 import { entryKey, entrySince, inboxCount, SECTION_META, type InboxEntry, type InboxSections } from '../../lib/inbox'
 import { countedNonEmptySections, entryTitle, formatCompactAge, isStale, oldestSince, sectionTitle } from '../../lib/homeInbox'
 import { Badge, Card, cx } from '../ui'
+import { designGateText } from '../../lib/needsMe'
 import AutoApprovingRow from './AutoApprovingRow'
 import PolicyApprovalRow from './PolicyApprovalRow'
 
@@ -72,6 +73,11 @@ export default function NeedsYouPanel({ sections, onSelect, limit, highlight, wo
                   <Badge tone={SECTION_META[key]?.tone ?? 'neutral'} size="xs" className="shrink-0">{sectionTitle(key)}</Badge>
                   <span className="flex-1 min-w-0 truncate text-sm text-fg">
                     {entryTitle(e)}
+                    {e.kind === 'needs_me' && e.item.design && (
+                      <span data-testid="design-gate-summary" className="text-fg-muted">
+                        {' '}· {designGateText(e.item.design)}
+                      </span>
+                    )}
                     {e.kind === 'needs_me' && e.item.reason === 'change_set_partial' && e.item.change_set && (
                       <span data-testid="change-set-partial-summary" className="text-fg-muted">
                         {' '}· {e.item.change_set.merged.length} merged, {e.item.change_set.failed.length} not merged

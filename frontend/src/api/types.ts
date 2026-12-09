@@ -8902,6 +8902,13 @@ export interface components {
             /** @description Images in the latest preview capture. human_gate and auto_approving items only, when the review brief could be built; omitted when 0. */
             preview_count?: number;
             change_set?: components["schemas"]["NeedsMeChangeSet"];
+            /** @description Set for human_gate/auto_approving items on a design_gate label with at least one revision. */
+            design?: {
+                revision: number;
+                docs: number;
+                mockups: number;
+                proposed_tasks: number;
+            };
         };
         NeedsMeChangeSetPR: {
             /** @description The child task */
@@ -9492,6 +9499,8 @@ export interface components {
             subtask_conflicts?: number;
             /** @description Derived: distinct repos across a multi-repo parent and its non-archived children (always >= 2), or 0 for every other task. */
             change_set_repo_count?: number;
+            /** @description Derived: latest design revision number; 0 when the task has none (design workflows only). */
+            design_revision_number?: number;
             /** @description Derived: true when this task is a child whose repo differs from its parent's (a change-set member). */
             foreign_child?: boolean;
             /**

@@ -64,6 +64,17 @@ type Item struct {
 	Undoable   bool
 	// ChangeSet is set for ReasonChangeSetPartial items.
 	ChangeSet *ChangeSetPartial
+	// Design summarises the latest design revision for human_gate and
+	// auto_approving items on a design_gate label; nil otherwise.
+	Design *DesignSummary
+}
+
+// DesignSummary counts the latest design revision's contents.
+type DesignSummary struct {
+	Revision      int
+	Docs          int
+	Mockups       int
+	ProposedTasks int
 }
 
 // WorkflowDef is the label/transition graph of one workflow.
@@ -139,7 +150,8 @@ func Classify(task gen.Task, run *gen.AgentRun, wf WorkflowDef, pending *gen.Aut
 // parked there are not awaiting a decision.
 func isHumanGate(wf WorkflowDef, label string) bool {
 	for _, l := range wf.Labels {
-		if l.Name == label && l.AgentIgnore != 0 {
+		// A design_gate label is a gate even though it is agent_ignore.
+		if l.Name == label && l.AgentIgnore != 0 && l.DesignGate == 0 {
 			return false
 		}
 	}
@@ -152,6 +164,46 @@ func isHumanGate(wf WorkflowDef, label string) bool {
 		}
 	}
 	return false
+}
+
+func isDesignGate(wf WorkflowDef, label string) bool {
+	for _, l := range wf.Labels {
+		if l.Name == label && l.DesignGate != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// designSummary counts the latest revision's docs, mockups and proposed tasks.
+// It returns nil when the task has no revision.
+func designSummary(ctx context.Context, q *gen.Queries, taskID string) (*DesignSummary, error) {
+	rev, err := q.GetLatestDesignRevision(ctx, taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	arts, err := q.ListDesignArtifacts(ctx, rev.ID)
+	if err != nil {
+		return nil, err
+	}
+	ds := &DesignSummary{Revision: int(rev.Number)}
+	for _, a := range arts {
+		switch a.Kind {
+		case "markdown":
+			ds.Docs++
+		case "html", "image":
+			ds.Mockups++
+		}
+	}
+	pts, err := q.ListDesignProposedTasks(ctx, rev.ID)
+	if err != nil {
+		return nil, err
+	}
+	ds.ProposedTasks = len(pts)
+	return ds, nil
 }
 
 func firstNonEmpty(ps ...*string) string {
@@ -241,6 +293,13 @@ func Compute(ctx context.Context, q *gen.Queries) ([]Item, error) {
 			}
 		}
 		if it, ok := Classify(t, run, wf, pending[t.ID], partials[t.ID]); ok {
+			if (it.Reason == ReasonHumanGate || it.Reason == ReasonAutoApproving) && isDesignGate(wf, t.Label) {
+				ds, err := designSummary(ctx, q, t.ID)
+				if err != nil {
+					return nil, err
+				}
+				it.Design = ds
+			}
 			out = append(out, it)
 		}
 	}

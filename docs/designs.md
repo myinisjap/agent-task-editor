@@ -60,6 +60,14 @@ are never reopened. A follow-up is a new design that references the approved
 one (spec §3.1), so the designer sees it as a REFERENCE DESIGN. Changes that
 span repos are split into one task per repo where possible (spec §5.6).
 
+### Reviewing a design
+
+At `design-review` the task page opens on the Design tab. The right rail shows
+the critic's latest notes and a Revisions list (one row per run with its cost,
+plus a total); click a row to open that run's logs. Needs you lists the task as
+"Design ready for review: rev N, X docs, Y mockups, Z proposed tasks" and its
+review popup links to the Design tab. Board cards show a "Design · rev N" chip.
+
 ## Where approved tasks go
 
 Each design workflow has a target workflow and start label. The seed uses
