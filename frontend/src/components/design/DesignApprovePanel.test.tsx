@@ -152,3 +152,18 @@ describe('DesignApprovePanel save to repo', () => {
     expect(m.approve.mock.calls[0][1].save).toEqual({ enabled: true, path: 'docs/mine', mode: 'own_pr' })
   })
 })
+
+describe('DesignApprovePanel save with the first task', () => {
+  it('enables first_task for a single-repo design and sends the mode', async () => {
+    m.get.mockResolvedValue({ ...view, proposed_tasks: [pt(1, []), pt(2, [1])] })
+    await open()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Save design to repo/ }))
+    const radio = screen.getByRole('radio', { name: /first task/ })
+    expect(radio).toBeEnabled()
+    await userEvent.click(radio)
+    expect(screen.getByText(/committed onto T1/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Approve/ }))
+    await waitFor(() => expect(m.approve).toHaveBeenCalled())
+    expect(m.approve.mock.calls[0][1].save).toMatchObject({ enabled: true, mode: 'first_task' })
+  })
+})

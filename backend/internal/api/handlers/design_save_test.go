@@ -170,3 +170,38 @@ func TestApproveDesign_SaveNoRemote(t *testing.T) {
 		t.Fatal("mutated")
 	}
 }
+
+func TestApproveDesign_SaveFirstTask(t *testing.T) {
+	f := newApproveFixture(t)
+	f.initGit(t)
+	var calls atomic.Int32
+	f.h.SetDesignSaveFn(func(ctx context.Context, taskID, approvalID string) (string, error) {
+		calls.Add(1)
+		return "", nil
+	})
+	w := f.approve(`{"revision":1,"save":{"enabled":true,"mode":"first_task","path":"design/x"}}`)
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	f.h.WaitDesignSave()
+	got := f.approval(t)
+	if got["save_status"] != "waiting_task" || got["save_path"] != "design/x" || got["save_to_repo"] != true {
+		t.Fatalf("%v", got)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("background save ran %d times", calls.Load())
+	}
+	// Retry while waiting conflicts.
+	if w := f.post("/tasks/"+f.taskID+"/design/save", ""); w.Code != 409 {
+		t.Fatalf("retry on waiting_task: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestApproveDesign_SaveFirstTaskNeedsOneRepo(t *testing.T) {
+	f := newApproveFixture(t)
+	f.initGit(t)
+	w := f.approve(`{"revision":1,"tasks":[{"ordinal":1,"repo_id":"nope"}],"save":{"enabled":true,"mode":"first_task"}}`)
+	if w.Code != 400 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
