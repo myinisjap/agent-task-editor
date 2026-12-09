@@ -712,6 +712,8 @@ func main() {
 	// before every run (see logretention.NewWithSettingsFunc). Unlike
 	// backup (gated by BACKUP_DIR), there's no deploy-time enable gate here:
 	// the pruner always runs and simply no-ops while days=0.
+	// design_revisions_keep (0 = off) is read the same way; on a DB error it
+	// falls back to 0 so nothing is pruned.
 	logPruner := logretention.NewWithSettingsFunc(termQ, cfg.LogArchiveDir, func() logretention.Settings {
 		row, err := termQ.GetLogRetentionSettings(context.Background())
 		if err != nil {
@@ -725,6 +727,7 @@ func main() {
 			Interval:             time.Duration(row.IntervalSeconds) * time.Second,
 			ArchiveEnabled:       row.ArchiveEnabled != 0,
 			ArchiveRetentionDays: int(row.ArchiveRetentionDays),
+			DesignRevisionsKeep:  int(row.DesignRevisionsKeep),
 		}
 	})
 	slog.Info("agent log retention pruner starting; effective settings are DB-backed and editable via PUT /api/v1/log-retention/settings (see docs/backup.md#agent-log-retention)", "seed_default_days", cfg.LogRetentionDays, "log_archive_dir", cfg.LogArchiveDir)

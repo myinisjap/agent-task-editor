@@ -19,6 +19,11 @@
 // the DB; if the dir is unset or unwritable nothing is deleted. Archive files
 // themselves expire archive_retention_days after logs_archived_at (0 = keep
 // forever), independent of whether archiving is still enabled.
+//
+// Design revision retention: the same tick also trims old design revisions
+// (design.PruneRevisions): the newest DesignRevisionsKeep revisions per design
+// task stay in full, older ones keep only markdown artifacts. 0 disables it.
+// It does not depend on Days or on archiving.
 package logretention
 
 import (
@@ -31,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/design"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
 
@@ -52,6 +58,9 @@ type Settings struct {
 	// ArchiveRetentionDays is how long archive files are kept, counted from
 	// agent_runs.logs_archived_at (0 = forever).
 	ArchiveRetentionDays int
+	// DesignRevisionsKeep is how many newest revisions per design task keep
+	// all artifacts; older ones keep only markdown (0 disables).
+	DesignRevisionsKeep int
 }
 
 // batchSize bounds how many runs are listed per query while archiving or
@@ -127,9 +136,27 @@ func (p *Pruner) Run(ctx context.Context) {
 // nothing is deleted (data is never lost) and an error is logged.
 func (p *Pruner) RunOnce(ctx context.Context) error {
 	s := p.currentSettings()
-	if s.Days <= 0 && s.ArchiveRetentionDays <= 0 {
+	if s.Days <= 0 && s.ArchiveRetentionDays <= 0 && s.DesignRevisionsKeep <= 0 {
 		return nil
 	}
+	var errs []error
+	if err := p.pruneLogs(ctx, s); err != nil {
+		errs = append(errs, err)
+	}
+	if s.DesignRevisionsKeep > 0 {
+		revs, arts, err := design.PruneRevisions(ctx, p.q, s.DesignRevisionsKeep, batchSize)
+		if revs > 0 {
+			slog.Info("logretention: pruned old design revision artifacts", "revisions", revs, "artifacts", arts, "keep", s.DesignRevisionsKeep)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("prune design revisions: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// pruneLogs handles agent_logs archiving/deletion and archive expiry.
+func (p *Pruner) pruneLogs(ctx context.Context, s Settings) error {
 	now := p.now().UTC()
 
 	if s.Days > 0 {

@@ -22,6 +22,7 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - **Design approve:** `POST /tasks/{id}/design/approve` creates the design's tasks in the target build workflow with dependency edges, file scopes and multi-repo links, records the approval, and moves the design to approved in one transaction (idempotent per revision; 409 if the design moved or a newer revision exists). Plain `POST /tasks/{id}/approve` on a design gate now returns 400, and design gates can't be set to Auto. New WebSocket event `task.design_approved`.
+- **Design revision retention:** the log-retention pruner keeps the newest 10 revisions per design task in full and trims older ones to their markdown files; approved and referenced revisions are never trimmed. Configurable (`design_revisions_keep`, 0 disables) on the Health page's log retention form (migration 108).
 - **Design read API:** `GET /tasks/{id}/design`, `/design/revisions`, `/design/revisions/{n}`, `/design/revisions/{n}/files/{path}` (served with a sandboxing CSP, nosniff, inline only for HTML; SVG never as HTML) and `/design/diff?from=&to=` (unified diff of text artifacts).
 - Per-repo `design_kit_paths` setting: designer runs get a DESIGN KIT prompt section listing the matching files so mockups use the app's real tokens.
 

@@ -397,6 +397,7 @@ type LogRetentionSetting struct {
 	UpdatedAt            time.Time `json:"updated_at"`
 	ArchiveEnabled       int64     `json:"archive_enabled"`
 	ArchiveRetentionDays int64     `json:"archive_retention_days"`
+	DesignRevisionsKeep  int64     `json:"design_revisions_keep"`
 }
 
 type ModelPricing struct {

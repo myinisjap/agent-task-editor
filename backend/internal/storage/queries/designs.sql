@@ -66,3 +66,24 @@ UPDATE tasks SET design_task_id = ?, design_revision_id = ?, updated_at = CURREN
 
 -- name: ListTasksByDesignTask :many
 SELECT * FROM tasks_full WHERE design_task_id = ? ORDER BY created_at ASC;
+
+-- name: ListPrunableDesignRevisions :many
+-- Revisions outside the newest `keep` for their task that still have
+-- non-markdown artifacts and aren't approved/referenced/task-origin.
+SELECT r.id FROM design_revisions r
+WHERE r.id > sqlc.arg(cursor)
+  AND (SELECT COUNT(*) FROM design_revisions r2
+       WHERE r2.task_id = r.task_id AND r2.number > r.number) >= CAST(sqlc.arg(keep) AS INTEGER)
+  AND NOT EXISTS (SELECT 1 FROM design_approvals a WHERE a.revision_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM design_references d WHERE d.revision_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.design_revision_id = r.id)
+  AND EXISTS (SELECT 1 FROM design_artifacts x WHERE x.revision_id = r.id AND x.kind <> 'markdown')
+ORDER BY r.id LIMIT sqlc.arg(lim);
+
+-- name: DeleteNonMarkdownDesignArtifacts :execrows
+DELETE FROM design_artifacts WHERE revision_id = ? AND kind <> 'markdown';
+
+-- name: RecomputeDesignRevisionBytes :exec
+UPDATE design_revisions SET total_bytes =
+  (SELECT COALESCE(SUM(size),0) FROM design_artifacts WHERE revision_id = design_revisions.id)
+WHERE design_revisions.id = ?;

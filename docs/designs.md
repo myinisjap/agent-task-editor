@@ -74,3 +74,5 @@ approval and moves the design to its approved label. Excluding a task that a
 kept task depends on is rejected unless the request drops that edge. Approving
 the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
+
+Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).

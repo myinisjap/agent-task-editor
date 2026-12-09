@@ -8202,6 +8202,8 @@ export interface paths {
                         archive_enabled?: boolean;
                         /** @description Optional; 0 = keep archives forever. Omitted keeps the stored value. */
                         archive_retention_days?: number;
+                        /** @description Optional; 0 disables design revision pruning. Omitted keeps the stored value. */
+                        design_revisions_keep?: number;
                     };
                 };
             };
@@ -8214,7 +8216,7 @@ export interface paths {
                         "application/json": components["schemas"]["LogRetentionSettings"];
                     };
                 };
-                /** @description days below 0, archive_retention_days below 0, or interval_seconds below 60 */
+                /** @description days below 0, archive_retention_days below 0, design_revisions_keep below 0, or interval_seconds below 60 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -10094,7 +10096,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description DB-backed settings for the automatic agent-log retention pruner (see docs/backup.md#agent-log-retention). It deletes agent_logs rows belonging to runs in a terminal status (completed/failed/ waiting_human) whose completed_at is older than `days` days ago. Changes take effect on the pruner's next scheduled run without a restart. Unlike backup, there is no separate deploy-time enable gate — days=0 fully disables cleanup via this settings row alone. With archive_enabled, logs are first archived to gzipped JSONL files (see archive_retention_days for how long the files are kept). */
+        /** @description DB-backed settings for the automatic agent-log retention pruner (see docs/backup.md#agent-log-retention). It deletes agent_logs rows belonging to runs in a terminal status (completed/failed/ waiting_human) whose completed_at is older than `days` days ago. Changes take effect on the pruner's next scheduled run without a restart. Unlike backup, there is no separate deploy-time enable gate — days=0 fully disables cleanup via this settings row alone. With archive_enabled, logs are first archived to gzipped JSONL files (see archive_retention_days for how long the files are kept). The same pruner also trims old design revisions (design_revisions_keep). */
         LogRetentionSettings: {
             /** @description Delete terminal-run logs older than this many days. 0 disables cleanup (logs are kept forever). Minimum 0. Default 30 on fresh installs (existing installs keep their stored value). */
             days: number;
@@ -10110,6 +10112,11 @@ export interface components {
              * @default 0
              */
             archive_retention_days: number;
+            /**
+             * @description Keep this many newest revisions per design task in full; older revisions keep only markdown artifacts. Approved revisions and ones referenced by design_approvals/design_references (or as a task's origin) are never pruned. 0 disables design pruning.
+             * @default 10
+             */
+            design_revisions_keep: number;
             /** @description Whether the server has LOG_ARCHIVE_DIR set. */
             readonly archive_dir_configured: boolean;
             /** Format: date-time */
