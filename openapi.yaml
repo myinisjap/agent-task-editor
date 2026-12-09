@@ -8,6 +8,80 @@ servers:
 
 components:
   schemas:
+    DesignRevision:
+      type: object
+      required: [id, number, summary, base_sha, total_bytes, run_id, created_at]
+      properties:
+        id: { type: string }
+        number: { type: integer }
+        summary: { type: string }
+        base_sha: { type: string }
+        total_bytes: { type: integer }
+        run_id: { type: string, nullable: true }
+        created_at: { type: string }
+    DesignRevisionListItem:
+      allOf:
+        - $ref: "#/components/schemas/DesignRevision"
+        - type: object
+          required: [artifact_count, proposed_task_count]
+          properties:
+            artifact_count: { type: integer }
+            proposed_task_count: { type: integer }
+    DesignArtifact:
+      type: object
+      required: [path, kind, size, sha256, change]
+      properties:
+        path: { type: string }
+        kind: { type: string, enum: [markdown, html, image, text] }
+        size: { type: integer }
+        sha256: { type: string }
+        change: { type: string, enum: [new, changed, unchanged] }
+    DesignProposedTask:
+      type: object
+      required: [id, ordinal, title, description, type, phase, repo_id, related_repo_ids, depends_on, file_scope, artifact_refs]
+      properties:
+        id: { type: string }
+        ordinal: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        type: { type: string }
+        phase: { type: string }
+        repo_id: { type: string, nullable: true }
+        related_repo_ids: { type: array, items: { type: string } }
+        depends_on: { type: array, items: { type: integer } }
+        file_scope: { type: array, items: { type: string } }
+        artifact_refs: { type: array, items: { type: string } }
+    DesignApproval:
+      type: object
+      required: [id, revision_id, actor_id, target_workflow_id, target_label, created_task_ids, save_to_repo, save_path, save_status, save_pr_url, save_error, note, created_at]
+      properties:
+        id: { type: string }
+        revision_id: { type: string }
+        actor_id: { type: string }
+        target_workflow_id: { type: string }
+        target_label: { type: string }
+        created_task_ids: { type: array, items: { type: string } }
+        save_to_repo: { type: boolean }
+        save_path: { type: string }
+        save_status: { type: string }
+        save_pr_url: { type: string }
+        save_error: { type: string }
+        note: { type: string }
+        created_at: { type: string }
+    DesignView:
+      type: object
+      required: [revision, revision_count, previous_revision_number, artifacts, removed_paths, proposed_tasks, approval]
+      properties:
+        revision: { $ref: "#/components/schemas/DesignRevision" }
+        revision_count: { type: integer }
+        previous_revision_number: { type: integer, nullable: true }
+        artifacts: { type: array, items: { $ref: "#/components/schemas/DesignArtifact" } }
+        removed_paths: { type: array, items: { type: string } }
+        proposed_tasks: { type: array, items: { $ref: "#/components/schemas/DesignProposedTask" } }
+        approval:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DesignApproval"
     NeedsMeResponse:
       type: object
       required: [items, approved_by_policy]
@@ -4765,6 +4839,108 @@ paths:
                 properties:
                   branch: { type: string }
                   diff:   { type: string }
+
+  /tasks/{id}/design:
+    get:
+      summary: Latest design revision of a task
+      description: 404 with "no design revisions" when the task has none.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignView" }
+        "404": { description: Task not found or no design revisions }
+
+  /tasks/{id}/design/revisions:
+    get:
+      summary: List design revisions (oldest first) with artifact and proposed-task counts
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DesignRevisionListItem" }
+        "404": { description: Task not found }
+
+  /tasks/{id}/design/revisions/{n}:
+    get:
+      summary: One design revision by number
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignView" }
+        "400": { description: Invalid revision number }
+        "404": { description: Task or revision not found }
+
+  /tasks/{id}/design/revisions/{n}/files/{path}:
+    get:
+      summary: Fetch one design artifact
+      description: >
+        Served with Content-Security-Policy "default-src 'none'; style-src
+        'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src
+        data:; sandbox allow-scripts" and X-Content-Type-Options nosniff. The
+        content type is chosen by file extension only. Content-Disposition is
+        inline only for .html; every other type (including SVG, which is never
+        served as HTML) is an attachment.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - name: path
+          in: path
+          required: true
+          description: Artifact path relative to the revision; may contain `/`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Artifact content
+          headers:
+            Content-Security-Policy: { schema: { type: string } }
+            X-Content-Type-Options: { schema: { type: string } }
+            Content-Disposition: { schema: { type: string } }
+          content:
+            text/html: { schema: { type: string, format: binary } }
+            text/markdown: { schema: { type: string, format: binary } }
+            text/plain: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        "400": { description: Invalid revision number or path }
+        "404": { description: Task, revision or file not found }
+
+  /tasks/{id}/design/diff:
+    get:
+      summary: Unified diff of text artifacts between two revisions
+      description: Same git unified format as GET /tasks/{id}/diff; text artifacts only (images skipped).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: to, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, diff]
+                properties:
+                  from: { type: integer }
+                  to: { type: integer }
+                  diff: { type: string }
+        "400": { description: Missing or invalid from/to }
+        "404": { description: Task or revision not found }
 
   /tasks/{id}/pr-url:
     get:

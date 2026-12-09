@@ -2213,6 +2213,280 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/design": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest design revision of a task
+         * @description 404 with "no design revisions" when the task has none.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignView"];
+                    };
+                };
+                /** @description Task not found or no design revisions */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List design revisions (oldest first) with artifact and proposed-task counts */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignRevisionListItem"][];
+                    };
+                };
+                /** @description Task not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/revisions/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One design revision by number */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    n: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignView"];
+                    };
+                };
+                /** @description Invalid revision number */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Task or revision not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/revisions/{n}/files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetch one design artifact
+         * @description Served with Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; sandbox allow-scripts" and X-Content-Type-Options nosniff. The content type is chosen by file extension only. Content-Disposition is inline only for .html; every other type (including SVG, which is never served as HTML) is an attachment.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    n: number;
+                    /** @description Artifact path relative to the revision; may contain `/`. */
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Artifact content */
+                200: {
+                    headers: {
+                        "Content-Security-Policy"?: string;
+                        "X-Content-Type-Options"?: string;
+                        "Content-Disposition"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "text/markdown": string;
+                        "text/plain": string;
+                        "image/png": string;
+                        "image/jpeg": string;
+                        "image/svg+xml": string;
+                    };
+                };
+                /** @description Invalid revision number or path */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unified diff of text artifacts between two revisions
+         * @description Same git unified format as GET /tasks/{id}/diff; text artifacts only (images skipped).
+         */
+        get: {
+            parameters: {
+                query: {
+                    from: number;
+                    to: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            from: number;
+                            to: number;
+                            diff: string;
+                        };
+                    };
+                };
+                /** @description Missing or invalid from/to */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Task or revision not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/pr-url": {
         parameters: {
             query?: never;
@@ -8483,6 +8757,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DesignRevision: {
+            id: string;
+            number: number;
+            summary: string;
+            base_sha: string;
+            total_bytes: number;
+            run_id: string | null;
+            created_at: string;
+        };
+        DesignRevisionListItem: components["schemas"]["DesignRevision"] & {
+            artifact_count: number;
+            proposed_task_count: number;
+        };
+        DesignArtifact: {
+            path: string;
+            /** @enum {string} */
+            kind: "markdown" | "html" | "image" | "text";
+            size: number;
+            sha256: string;
+            /** @enum {string} */
+            change: "new" | "changed" | "unchanged";
+        };
+        DesignProposedTask: {
+            id: string;
+            ordinal: number;
+            title: string;
+            description: string;
+            type: string;
+            phase: string;
+            repo_id: string | null;
+            related_repo_ids: string[];
+            depends_on: number[];
+            file_scope: string[];
+            artifact_refs: string[];
+        };
+        DesignApproval: {
+            id: string;
+            revision_id: string;
+            actor_id: string;
+            target_workflow_id: string;
+            target_label: string;
+            created_task_ids: string[];
+            save_to_repo: boolean;
+            save_path: string;
+            save_status: string;
+            save_pr_url: string;
+            save_error: string;
+            note: string;
+            created_at: string;
+        };
+        DesignView: {
+            revision: components["schemas"]["DesignRevision"];
+            revision_count: number;
+            previous_revision_number: number | null;
+            artifacts: components["schemas"]["DesignArtifact"][];
+            removed_paths: string[];
+            proposed_tasks: components["schemas"]["DesignProposedTask"][];
+            approval: components["schemas"]["DesignApproval"] | null;
+        };
         NeedsMeResponse: {
             items: components["schemas"]["NeedsMeItem"][];
             /** @description Tasks the autonomy policy approved in the last 24 hours (newest first), for the Inbox "Approved for you" section. Always present. */
