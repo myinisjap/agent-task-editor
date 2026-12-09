@@ -15,6 +15,7 @@ import { rejectDisabled, rejectPlaceholder } from './TaskActions'
 import { Badge, Button, Field, controlClasses, Icon } from '../ui'
 import { isReviewSource } from '../../lib/prReview'
 import DesignTab from '../design/DesignTab'
+import DesignApprovePanel from '../design/DesignApprovePanel'
 import { DesignCriticCard, DesignRevisionRunsCard, useDesignRevisions } from '../design/DesignReviewRail'
 
 type MainTab = 'plan' | 'diff' | 'logs' | 'details' | 'design'
@@ -80,6 +81,7 @@ export default function ReviewLayout({
   const defaultTab: MainTab = isDesignGate ? 'design' : mode === 'plan' ? 'plan' : 'diff'
   const designRevisions = useDesignRevisions(isDesignGate ? task.id : undefined, designRefreshKey)
   const [tab, setTab] = useState<MainTab>(defaultTab)
+  const [approveOpen, setApproveOpen] = useState(false)
   const [showRejectForm, setShowRejectForm] = useState(false)
   const [briefVerification, setBriefVerification] = useState<string | null>(null)
   const onBriefLoaded = (b: { verification?: { status: string } | null } | null) =>
@@ -141,6 +143,9 @@ export default function ReviewLayout({
     <Button size="sm" variant="secondary" onClick={onHold} className={cls}>Hold</Button>
   ) : null)
   const stacked = variant !== 'desktop'
+  const approvePanel = approveOpen && isDesignGate ? (
+    <DesignApprovePanel taskId={task.id} workflowId={task.workflow_id} variant={variant} onClose={() => setApproveOpen(false)} />
+  ) : null
 
   const commentsNote = openCommentsCount > 0 && (
     <p className="text-xs text-warning">
@@ -187,8 +192,8 @@ export default function ReviewLayout({
           )}
           {holdButton('')}
           {canApprove && (
-            <Button size="sm" variant="primary" onClick={onApprove} disabled={actionPending}>
-              {approveLabel}
+            <Button size="sm" variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} disabled={actionPending}>
+              {isDesignGate ? 'Approve and create tasks…' : approveLabel}
             </Button>
           )}
         </div>
@@ -349,6 +354,7 @@ export default function ReviewLayout({
   if (variant === 'desktop') {
     return (
       <div data-testid="review-layout" data-variant={variant} className="flex flex-col h-full overflow-hidden min-w-0">
+        {approvePanel}
         {header}
         {showRejectForm && canReject && rejectForm}
         <div className="flex-1 min-h-0 grid grid-cols-3">
@@ -364,6 +370,7 @@ export default function ReviewLayout({
   if (variant === 'tablet') {
     return (
       <div data-testid="review-layout" data-variant={variant} className="flex flex-col h-full overflow-hidden min-w-0">
+        {approvePanel}
         {header}
         {showRejectForm && canReject && rejectForm}
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -378,6 +385,7 @@ export default function ReviewLayout({
 
   return (
     <div data-testid="review-layout" data-variant={variant} className="flex flex-col h-full overflow-hidden min-w-0">
+      {approvePanel}
       {header}
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="p-3">
@@ -407,8 +415,8 @@ export default function ReviewLayout({
           )}
           {holdButton('min-h-[44px]')}
           {canApprove && (
-            <Button variant="primary" onClick={onApprove} disabled={actionPending} className="min-h-[44px]">
-              {approveLabel}
+            <Button variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} disabled={actionPending} className="min-h-[44px]">
+              {isDesignGate ? 'Approve and create tasks…' : approveLabel}
             </Button>
           )}
         </div>
