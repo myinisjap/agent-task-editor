@@ -50,6 +50,9 @@ type Dispatcher struct {
 	// RepoMap supplies the generated REPO MAP prompt section (optional - nil
 	// disables it). See repomap.Service.PromptSection and docs/repo-map.md.
 	RepoMap RepoMapSource
+	// BoardBaseURL is cfg.NotifyBaseURL, used for the design link in the DESIGN
+	// CONTEXT prompt section ("" = no link).
+	BoardBaseURL string
 	// Publisher broadcasts WS events (optional — no-op when nil). Used by the
 	// cost-budget guard (see checkCostBudget) to publish task.needs_human
 	// when a sweep-dispatch is skipped for budget-exhaustion, mirroring how
@@ -1139,6 +1142,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			Runtime:              runtimeSpec,
 			RepoMap:              d.repoMapSection(ctx, t, matched.ID),
 			ChangeSet:            d.changeSetSection(ctx, t, matched.ID),
+			DesignContext:        d.designContextSection(ctx, t),
 			CrossRepoSubtasks:    d.crossRepoSubtasksSection(ctx, t, agentCfg, matched.ID),
 			PRReview:             prReview,
 			CurrentDesign:        currentDesign,
