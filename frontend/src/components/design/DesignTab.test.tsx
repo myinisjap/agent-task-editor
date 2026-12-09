@@ -9,7 +9,7 @@ vi.mock('../../api/client', async (orig) => {
   const mod = await orig<typeof import('../../api/client')>()
   return {
     ...mod,
-    authedRawFetch: vi.fn(async () => new Response(new Blob(['x']))),
+    authedRawFetch: vi.fn(async () => new Response('x')),
     api: {
       ...mod.api,
       tasks: { ...mod.api.tasks, previews: vi.fn(), reviewComments: vi.fn(), addReviewComment: vi.fn(), deleteReviewComment: vi.fn(), updateReviewComment: vi.fn() },

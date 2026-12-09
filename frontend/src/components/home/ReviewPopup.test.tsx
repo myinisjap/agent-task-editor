@@ -15,7 +15,7 @@ vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
   return {
     ...actual,
-    authedRawFetch: () => Promise.resolve(new Response(new Blob(['x']))),
+    authedRawFetch: () => Promise.resolve(new Response('x')),
     api: {
       needsMe: { get: (...a: unknown[]) => m.needsMe(...a).then((r: unknown) => (Array.isArray(r) ? { items: r, approved_by_policy: [] } : r)) },
       autonomy: { suggestions: (...a: unknown[]) => m.suggestions(...a), backtest: () => new Promise(() => undefined), hold: (...a: unknown[]) => m.hold(...a), undo: (...a: unknown[]) => m.undo(...a) },
