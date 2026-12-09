@@ -218,8 +218,10 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 		verdicts := h.intakeVerdicts(r.Context(), ids)
 		prSources := h.prReviewMap(r.Context(), ids)
 		fanouts := h.fanoutMap(r.Context(), ids)
+		designRevs := h.designRevisionMap(r.Context())
 		resp := toTaskResponses(children)
 		for i := range resp {
+			resp[i] = applyDesignRevision(resp[i], designRevs)
 			resp[i] = h.withVerdict(resp[i], verdicts)
 			resp[i] = applySideEffects(resp[i], effects)
 			resp[i] = applyAutoMerge(resp[i], autoMerges)
@@ -268,8 +270,10 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 	pendings := h.sourcePendingMap(r.Context(), ids)
 	verdicts := h.intakeVerdicts(r.Context(), ids)
 	prSources := h.prReviewMap(r.Context(), ids)
+	designRevs := h.designRevisionMap(r.Context())
 	resp := toTaskResponses(tasks)
 	for i := range resp {
+		resp[i] = applyDesignRevision(resp[i], designRevs)
 		resp[i] = h.withVerdict(resp[i], verdicts)
 		resp[i] = applySideEffects(resp[i], effects)
 		resp[i] = applyForeignChild(resp[i], foreigns)
@@ -345,6 +349,7 @@ func (h *TasksHandler) Get(w http.ResponseWriter, r *http.Request) {
 	resp := applyDepCounts(toTaskResponse(task), h.dependencyCountMap(r.Context(), ids))
 	resp = applyRollup(resp, h.subtaskRollupMap(r.Context(), ids))
 	resp = applyFanout(resp, h.fanoutMap(r.Context(), ids))
+	resp = applyDesignRevision(resp, h.designRevisionMap(r.Context()))
 	resp = applyQueuePosition(resp, h.queuePositionMap(r.Context()))
 	resp = applyBlockReason(resp, h.blockReasonMap(r.Context(), []gen.Task{task}))
 	resp = applyActiveRunStatus(resp, h.activeRunStatusMap(r.Context(), ids))
@@ -616,6 +621,10 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	_ = decode(r, &body) // optional body
 
 	taskID := chi.URLParam(r, "id")
+	if h.onDesignGate(r.Context(), taskID) {
+		Err(w, http.StatusBadRequest, "design gates are approved with POST /api/v1/tasks/{id}/design/approve")
+		return
+	}
 	// Approve follows the "success" human transition defined for the current
 	// label. The shared path lives in the engine so the autonomy policy
 	// approves identically.

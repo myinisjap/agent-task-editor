@@ -22,6 +22,7 @@ GET  /api/v1/providers/{provider}/login   ProviderLoginHandler.Terminal (admin-t
   tasks/{id}/dependencies/*    DependenciesHandler (dispatch-gating peer task dependencies)
   tasks/{id}/subtasks          SubtasksHandler (create_subtask MCP tool; optional `repo_id` makes a foreign child, gated by `cross_repo_subtasks_enabled` — [ADR 0041](../../../docs/adr/0041-multi-repo-work-as-parent-with-per-repo-children.md))
   tasks/{id}/design[/revisions[/{n}[/files/*]]|/diff]  TasksHandler (design.go; read-only design revisions, files served with sandbox CSP)
+  POST tasks/{id}/design/approve  TasksHandler.ApproveDesign (design_approve.go; creates tasks+edges, approval row, gate transition in one tx; idempotent per revision)
   tasks/{id}/change-set        TasksHandler.ChangeSet (task_change_set.go; read-only multi-repo change-set view: per-child verify/diff stats/merge order/auto-merge; id may be parent or child; ADR 0041)
   tasks (POST)                 TasksHandler.Create (tasks_create.go): optional `related_repo_ids`/`children` create a multi-repo task in one tx via the shared `insertSubtaskTx` (subtasks.go); naming repos is the per-task cross-repo opt-in (`task_related_repos`)
   tasks/{id}/review-comments/* ReviewCommentsHandler (inline diff review comments)

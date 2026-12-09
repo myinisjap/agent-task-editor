@@ -268,6 +268,21 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		gt = append(gt, autoGateTransition{t.FromLabel, t.ToLabel, t.TriggerType})
 	}
 	gates := gateSet(gl, gt)
+	prevLabels, err := h.q.ListWorkflowLabels(r.Context(), wfID)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	prevGate := map[string]bool{}
+	for _, pl := range prevLabels {
+		prevGate[pl.Name] = pl.DesignGate != 0
+	}
+	isDesignGate := func(name string, set *bool) bool {
+		if set != nil {
+			return *set
+		}
+		return prevGate[name]
+	}
 	for i, l := range body.Labels {
 		dn, err := validateLabelDisplayName(l.Name, l.DisplayName)
 		if err != nil {
@@ -292,7 +307,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 				in.HoldSeconds = *l.Autonomy.HoldSeconds
 			}
 		}
-		ac, err := resolveLabelAutonomy(l.Name, in, gates[l.Name])
+		ac, err := resolveLabelAutonomy(l.Name, in, gates[l.Name], isDesignGate(l.Name, l.DesignGate))
 		if err != nil {
 			Err(w, http.StatusBadRequest, err.Error())
 			return
@@ -323,15 +338,6 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if savePath == "" {
 		savePath = workflow.DefaultDesignSavePath
-	}
-	prevLabels, err := h.q.ListWorkflowLabels(r.Context(), wfID)
-	if err != nil {
-		Err(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	prevGate := map[string]bool{}
-	for _, pl := range prevLabels {
-		prevGate[pl.Name] = pl.DesignGate != 0
 	}
 	designGates := make([]bool, len(body.Labels))
 	dLabels := make([]gen.WorkflowLabel, len(body.Labels))

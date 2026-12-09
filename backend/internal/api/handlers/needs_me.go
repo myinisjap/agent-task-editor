@@ -57,6 +57,15 @@ type needsMeItem struct {
 	DecisionID string  `json:"decision_id,omitempty"`
 	// ChangeSet lists merged and failed PRs; change_set_partial items only.
 	ChangeSet *needsMeChangeSet `json:"change_set,omitempty"`
+	// Design is set for design_gate items with at least one revision.
+	Design *needsMeDesign `json:"design,omitempty"`
+}
+
+type needsMeDesign struct {
+	Revision      int `json:"revision"`
+	Docs          int `json:"docs"`
+	Mockups       int `json:"mockups"`
+	ProposedTasks int `json:"proposed_tasks"`
 }
 
 type needsMeChangeSetPR struct {
@@ -129,6 +138,9 @@ func (h *NeedsMeHandler) List(w http.ResponseWriter, r *http.Request) {
 		if it.EscalationReason != "" {
 			er := it.EscalationReason
 			v.EscalationReason = &er
+		}
+		if it.Design != nil {
+			v.Design = &needsMeDesign{Revision: it.Design.Revision, Docs: it.Design.Docs, Mockups: it.Design.Mockups, ProposedTasks: it.Design.ProposedTasks}
 		}
 		if it.ChangeSet != nil {
 			v.ChangeSet = toNeedsMeChangeSet(it.ChangeSet)

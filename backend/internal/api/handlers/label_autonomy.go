@@ -19,7 +19,7 @@ import (
 // resolveLabelAutonomy validates a label's autonomy block. A nil block or mode
 // ask yields the ask config with defaults (allowed on any label); any other
 // mode requires isGate. Every error is prefixed with the label name.
-func resolveLabelAutonomy(label string, in *autonomy.Config, isGate bool) (autonomy.Config, error) {
+func resolveLabelAutonomy(label string, in *autonomy.Config, isGate, isDesignGate bool) (autonomy.Config, error) {
 	ask := autonomy.Config{Mode: autonomy.ModeAsk, AskOn: []string{}, HoldSeconds: autonomy.DefaultHoldSeconds}
 	if in == nil {
 		return ask, nil
@@ -33,6 +33,11 @@ func resolveLabelAutonomy(label string, in *autonomy.Config, isGate bool) (auton
 	}
 	if cfg.AskOn == nil {
 		cfg.AskOn = []string{}
+	}
+	if isDesignGate {
+		if err := cfg.ValidateDesignGate(); err != nil {
+			return ask, fmt.Errorf("label %q: %w", label, err)
+		}
 	}
 	if cfg.Mode == autonomy.ModeAsk {
 		return ask, nil
@@ -139,7 +144,7 @@ type yamlAutonomy struct {
 // resolveYAMLAutonomy converts and validates a YAML label's autonomy block.
 func resolveYAMLAutonomy(l yamlLabel, isGate bool) (autonomy.Config, error) {
 	if l.Autonomy == nil {
-		return resolveLabelAutonomy(l.Name, nil, isGate)
+		return resolveLabelAutonomy(l.Name, nil, isGate, l.DesignGate)
 	}
 	cfg := autonomy.Config{Mode: autonomy.Mode(l.Autonomy.Mode), AskOn: l.Autonomy.AskOn, HoldSeconds: autonomy.DefaultHoldSeconds, MaxCostUSD: l.Autonomy.MaxCostUSD}
 	if l.Autonomy.Hold != "" {
@@ -149,7 +154,7 @@ func resolveYAMLAutonomy(l yamlLabel, isGate bool) (autonomy.Config, error) {
 		}
 		cfg.HoldSeconds = sec
 	}
-	return resolveLabelAutonomy(l.Name, &cfg, isGate)
+	return resolveLabelAutonomy(l.Name, &cfg, isGate, l.DesignGate)
 }
 
 // yamlGateSet computes gate-ness over a submitted YAML workflow.

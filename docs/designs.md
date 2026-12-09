@@ -69,10 +69,27 @@ are never reopened. A follow-up is a new design that references the approved
 one (spec §3.1), so the designer sees it as a REFERENCE DESIGN. Changes that
 span repos are split into one task per repo where possible (spec §5.6).
 
+### Reviewing a design
+
+At `design-review` the task page opens on the Design tab. The right rail shows
+the critic's latest notes and a Revisions list (one row per run with its cost,
+plus a total); click a row to open that run's logs. Needs you lists the task as
+"Design ready for review: rev N, X docs, Y mockups, Z proposed tasks" and its
+review popup links to the Design tab. Board cards show a "Design · rev N" chip.
+
 ## Where approved tasks go
 
 Each design workflow has a target workflow and start label. The seed uses
 Default and `work`. To point it at another workflow (for example Agent-filed),
 change the workflow settings or `design_target_workflow` in the workflow YAML.
+
+Approval is `POST /tasks/{id}/design/approve` (see [api.md](api.md)). In one
+transaction it creates the kept proposed tasks in the target workflow on the
+start label, adds a dependency edge for each `depends_on`, stores file scopes,
+links `also_touches` repos as related repos (a multi-repo task), records the
+approval and moves the design to its approved label. Excluding a task that a
+kept task depends on is rejected unless the request drops that edge. Approving
+the same revision again returns the existing approval. Plain approve on the
+design gate is rejected, and design gates can't be set to Auto.
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).

@@ -23,6 +23,7 @@ const (
 	TypeTaskNeedsHuman           = "task.needs_human"
 	TypeTaskCostWarning          = "task.cost_warning"
 	TypeTaskDesignRevision       = "task.design_revision"
+	TypeTaskDesignApproved       = "task.design_approved"
 	TypeSystemCostBudgetTripped  = "system.cost_budget_tripped"
 	TypeTaskReviewCommentsChange = "task.review_comments_changed"
 	TypeTaskVerification         = "task.verification"
@@ -108,6 +109,15 @@ type TaskDesignRevision struct {
 	RunID      string `json:"run_id"`
 	RevisionID string `json:"revision_id"`
 	Number     int64  `json:"number"`
+}
+
+// TaskDesignApproved is the payload of task.design_approved: a design revision
+// was approved and its tasks were created.
+type TaskDesignApproved struct {
+	TaskID         string   `json:"task_id"`
+	RevisionID     string   `json:"revision_id"`
+	ApprovalID     string   `json:"approval_id"`
+	CreatedTaskIDs []string `json:"created_task_ids"`
 }
 
 // SystemCostBudgetTripped is the payload of system.cost_budget_tripped.
