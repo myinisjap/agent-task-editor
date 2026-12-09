@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+
+- **Board MCP:** `list_dependencies` (readonly and up), `add_dependency` and `remove_dependency` (full and up) tools to link tasks so they dispatch in order; `get_task` documents `blocked_by_count` / `blocking_count`.
+
 ### Changed
 
 - **Dependency updates:** frontend `typescript` 5.8.3→5.9.3 (latest 5.x; `openapi-typescript` needs `^5.x`). Go modules in `go.mod` already current; `go get -u ./...` changed nothing. Skipped: TypeScript 6/7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope), outdated modules that appear only in golang-migrate's module graph (never compiled into the build).

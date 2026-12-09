@@ -45,7 +45,7 @@ and `admin` are the remote connector's sets, see the remote connector section be
 | Auth | per-session scoped token (revoked when the session ends), never `API_TOKEN` | `API_TOKEN` in the client's `env` | Google sign-in + built-in OAuth (`MCP_ALLOWED_EMAILS`) |
 | Profile env var | `MCP_BOARD_TOOL_PROFILE` (backend; passed on as `TOOL_PROFILE`) | `TOOL_PROFILE` (in the client's `env`) | `MCP_TOOL_PROFILE` (backend) |
 | Default profile | `full` | `create` | `readonly` |
-| Default tools | `full`: every `readonly` tool plus `create_task` and the task write tools (`reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`) | `list_repos`, `list_workflows`, `create_task` | `readonly`: the read tools only (`list_tasks`, `get_task`, `list_runs`, `get_run_logs`, `get_diff`, `list_needs_me`, `get_costs`, and the board-setup reads such as `get_workflow`, `list_agents`, `get_repo`, `list_templates`, `list_schedules`) |
+| Default tools | `full`: every `readonly` tool plus `create_task` and the task write tools (`reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`, `add_dependency`, `remove_dependency`) | `list_repos`, `list_workflows`, `create_task` | `readonly`: the read tools only (`list_tasks`, `get_task`, `list_dependencies`, `list_runs`, `get_run_logs`, `get_diff`, `list_needs_me`, `get_costs`, and the board-setup reads such as `get_workflow`, `list_agents`, `get_repo`, `list_templates`, `list_schedules`) |
 
 The Chat tab defaults to `full` because it is driven by you, but it reads repo
 code that can contain prompt injection; set `MCP_BOARD_TOOL_PROFILE=create` (or
@@ -118,7 +118,7 @@ Notes:
   `MCP_BOARD_PATH` to the built binary to enable it.
 - Leaving `MCP_BOARD_PATH` unset simply launches chat sessions as before (no
   board tools).
-- Chat sessions default to the `full` profile (the remote connector's read tools plus create_task, reply_to_run, approve_task, reject_task, move_task, archive_task). A chat reads repo code that can contain prompt injection, so set `MCP_BOARD_TOOL_PROFILE=create` (the three create tools) or `readonly` to narrow it, or `admin` to widen it. The value is passed to `mcp-board` as `TOOL_PROFILE`, and the session token is widened to the exact method+path pairs the profile's tools call (no DELETE, no other routes) unless the profile is `create`.
+- Chat sessions default to the `full` profile (the remote connector's read tools plus create_task, reply_to_run, approve_task, reject_task, move_task, archive_task, add_dependency, remove_dependency). A chat reads repo code that can contain prompt injection, so set `MCP_BOARD_TOOL_PROFILE=create` (the three create tools) or `readonly` to narrow it, or `admin` to widen it. The value is passed to `mcp-board` as `TOOL_PROFILE`, and the session token is widened to the exact method+path pairs the profile's tools call (the only DELETE is `remove_dependency`'s edge route, no other routes) unless the profile is `create`.
 
 ## External chat client
 
@@ -179,7 +179,7 @@ admits the emails in `MCP_ALLOWED_EMAILS`.
 | Profile | Adds |
 |---|---|
 | `readonly` (default) | `list_repos`, `list_workflows` and the read tools below (`list_tasks` … `list_schedules`) |
-| `full` | `create_task` and the task write tools (`reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`) |
+| `full` | `create_task` and the task write tools (`reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`, `add_dependency`, `remove_dependency`) |
 | `admin` | Board configuration: `create_workflow`, `update_workflow`, `add_repo`, `update_repo`, `create_agent`, `update_agent`, and recurring work: `create_template`, `update_template`, `create_schedule`, `update_schedule` |
 
 The full profile has everything the stdio server has, plus (read tools first):
@@ -187,7 +187,8 @@ The full profile has everything the stdio server has, plus (read tools first):
 | Tool | What it does |
 |---|---|
 | `list_tasks` | List tasks, filtered by `q`, `label`, `repo_id`, `type` (compact fields, newest first) |
-| `get_task` | One task in full |
+| `get_task` | One task in full, including `blocked_by_count` / `blocking_count` |
+| `list_dependencies` | A task's `blocked_by` (each with `satisfied`) and `blocking` tasks; a task with an unsatisfied blocker is not dispatched to agents |
 | `list_runs` | A task's agent runs; `waiting_human` means an agent is blocked on you |
 | `get_run_logs` | The latest log entries of a run (defaults to the task's current run) |
 | `get_diff` | The task branch's diff (capped at 100 KB) |
@@ -206,6 +207,8 @@ The full profile has everything the stdio server has, plus (read tools first):
 | `steer_run` | Send a steering note to a run that is currently `running` (defaults to the task's active run); the run is interrupted gracefully and a follow-up run resumes with the note |
 | `approve_task` / `reject_task` | Follow the workflow's `success` / `failure` human transition, with a note |
 | `move_task` | Move a task to another label (must be an allowed transition) |
+| `add_dependency` | Make `task_id` wait on `depends_on_task_id` (same workflow, blocker workflow needs a terminal label); the server's error for cycles, cross-workflow and self-edges is returned as-is |
+| `remove_dependency` | Remove the edge from `task_id` to the blocker `dependency_id` (the blocker's task id); idempotent |
 | `archive_task` | Archive a task (or unarchive it with `archived: false`); works on any label and removes the task's worktree |
 | `cancel_run` | Stop a running agent run (defaults to the task's active run) |
 | `rerun_task` | Clear the active run and failure count so an agent picks the task up again |
@@ -310,10 +313,10 @@ exposed, in any profile.
 - Tool profile: by default (`MCP_TOOL_PROFILE=readonly`) only the read tools
   (`list_repos`, `list_workflows`, `list_tasks`, `get_task`, `list_runs`,
   `get_run_logs`, `get_diff`, `get_workflow`, `list_agents`, `get_repo`, `get_repo_map`,
-  `detect_repo_runtime`, `list_needs_me`, `get_costs`, `list_provider_configs`, `get_agent`, `list_templates`, `list_schedules`) are exposed, because run logs, diffs and task
+  `detect_repo_runtime`, `list_needs_me`, `get_costs`, `list_provider_configs`, `get_agent`, `list_templates`, `list_schedules`, `list_dependencies`) are exposed, because run logs, diffs and task
   bodies contain text an attacker can influence and could steer a model into
   calling write tools. `MCP_TOOL_PROFILE=full` also exposes `create_task`,
-  `reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task` and `create_pr`; if you enable
+  `reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`, `add_dependency` and `remove_dependency`; if you enable
   it, keep claude.ai's per-tool "ask before running" and avoid "always allow"
   on those tools. `MCP_TOOL_PROFILE=admin` further exposes workflow editing, agent configs,
   repo onboarding and recurring work. A repo's `verify_command` runs as a shell command on the

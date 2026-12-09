@@ -84,13 +84,14 @@ var ReadOnlyRemoteTools = []string{
 	"list_repos", "list_workflows", "list_tasks", "get_task", "list_runs", "get_run_logs", "get_diff",
 	"get_workflow", "list_agents", "get_repo", "get_repo_map", "detect_repo_runtime",
 	"list_needs_me", "get_costs", "list_provider_configs", "get_agent", "list_templates", "list_schedules",
+	"list_dependencies",
 }
 
 // RemoteTools is the "full" remote MCP profile: ticket creation plus
 // reading tasks/runs and unblocking agents that wait on a human.
 var RemoteTools = append(slices.Clone(ReadOnlyRemoteTools),
 	"create_task", "reply_to_run", "steer_run", "approve_task", "reject_task", "move_task", "archive_task",
-	"cancel_run", "rerun_task", "create_pr",
+	"cancel_run", "rerun_task", "create_pr", "add_dependency", "remove_dependency",
 )
 
 // AdminRemoteTools is the "admin" remote MCP profile: everything in
@@ -200,7 +201,7 @@ func init() {
 	})
 	register(Tool{
 		Name:        "get_task",
-		Description: "Get one task in full: description, label, agent notes, branch, PR URL, cost, and its active/current run ids.",
+		Description: "Get one task in full: description, label, agent notes, branch, PR URL, cost, its active/current run ids, and blocked_by_count / blocking_count (use list_dependencies for the detail).",
 		InputSchema: obj(map[string]any{"task_id": str("Task ID")}, "task_id"),
 		ReadOnly:    true,
 		call: func(c *Client, args json.RawMessage) (string, bool) {
