@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, effectiveDeps, explainLine,
-  initialSelection, retick, startsNow, untick, dependentsOf, type Selection,
+  initialSelection, retick, startsNow, untick, dependentsOf, validateSavePath, type Selection,
 } from './approvalModel'
 
 const mk = (ordinal: number, depends_on: number[], title = `Task ${ordinal}`) => ({ ordinal, title, description: `d${ordinal}`, depends_on })
@@ -58,6 +58,20 @@ describe('approvalModel', () => {
       { ordinal: 4, include: false },
     ])
     expect(buildRequest({ revision: 1, sel, tasks, drafts: {}, workflowId: 'w', label: 'x', note: ' ' }).note).toBeUndefined()
+  })
+
+  it('buildRequest sends save fields only when enabled', () => {
+    const sel = initialSelection(tasks)
+    const base = { revision: 1, sel, tasks, drafts: {}, workflowId: 'w', label: 'x', note: '' }
+    expect(buildRequest({ ...base, save: { enabled: false, path: 'docs/x' } }).save).toEqual({ enabled: false })
+    expect(buildRequest({ ...base, save: { enabled: true, path: ' docs/x/ ' } }).save).toEqual({ enabled: true, path: 'docs/x/', mode: 'own_pr' })
+  })
+
+  it('validateSavePath', () => {
+    for (const bad of ['', '  ', '/abs', 'a\\b', '../x', 'a/../b', '.git/x', 'a/.GIT', '.', './', 'C:/x']) {
+      expect(validateSavePath(bad), bad).not.toBeNull()
+    }
+    expect(validateSavePath('docs/designs/foo/')).toBeNull()
   })
 
   it('explainLine plurals', () => {

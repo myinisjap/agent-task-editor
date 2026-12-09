@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
@@ -115,6 +116,11 @@ type TasksHandler struct {
 	// logArchiveDir is LOG_ARCHIVE_DIR (SetLogArchiveDir); empty disables the
 	// log archive download endpoint.
 	logArchiveDir string
+
+	// Design save-to-repo jobs (design_save.go). designSaveFn is a test seam.
+	designSaving sync.Map // approval id -> struct{}
+	designSaveWG sync.WaitGroup
+	designSaveFn func(ctx context.Context, taskID, approvalID string) (prURL string, err error)
 }
 
 // DispatchWaker requests an immediate dispatcher sweep (the dispatcher).

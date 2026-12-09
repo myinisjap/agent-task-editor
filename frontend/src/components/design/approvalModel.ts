@@ -120,6 +120,7 @@ export function buildRequest(a: {
   workflowId: string
   label: string
   note: string
+  save?: { enabled: boolean; path: string }
 }): DesignApproveRequest {
   const tasks: DesignApproveTask[] = a.tasks.map((t) => {
     const include = a.sel.included.has(t.ordinal)
@@ -137,8 +138,27 @@ export function buildRequest(a: {
     target_workflow_id: a.workflowId,
     target_label: a.label,
     tasks,
-    save: { enabled: false },
+    save: a.save?.enabled ? { enabled: true, path: a.save.path.trim(), mode: 'own_pr' } : { enabled: false },
   }
   if (a.note.trim()) req.note = a.note.trim()
   return req
+}
+
+/**
+ * validateSavePath mirrors the server's CleanSavePath for instant feedback
+ * (the server stays authoritative). Returns an error message or null.
+ */
+export function validateSavePath(p: string): string | null {
+  const v = p.trim()
+  if (!v) return 'Enter a path'
+  if (v.startsWith('/') || /^[A-Za-z]:/.test(v)) return 'Use a path relative to the repo'
+  if (v.includes('\\')) return 'Use forward slashes'
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(v)) return 'Path has control characters'
+  const segs = v.split('/')
+  if (segs.includes('..')) return "Path must not contain '..'"
+  if (segs.some((s) => s.toLowerCase() === '.git')) return 'Path must not contain .git'
+  if (segs.every((s) => s === '' || s === '.')) return 'Path must not be the repo root'
+  if (v.length > 255) return 'Path is too long'
+  return null
 }

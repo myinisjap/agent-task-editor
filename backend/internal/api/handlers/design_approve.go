@@ -34,12 +34,8 @@ type designApproveBody struct {
 	TargetWorkflowID string                  `json:"target_workflow_id"`
 	TargetLabel      string                  `json:"target_label"`
 	Tasks            []designApproveTaskBody `json:"tasks"`
-	Save             struct {
-		Enabled bool   `json:"enabled"`
-		Path    string `json:"path"`
-		Mode    string `json:"mode"`
-	} `json:"save"`
-	Note string `json:"note"`
+	Save             designSaveBody          `json:"save"`
+	Note             string                  `json:"note"`
 }
 
 type approveFail struct {
@@ -88,6 +84,7 @@ type approveCtx struct {
 	actor       string
 	note        string
 	createdIDs  []string
+	save        *saveSpec
 }
 
 // ApproveDesign implements POST /tasks/{id}/design/approve (spec §8).
@@ -153,6 +150,9 @@ func (h *TasksHandler) ApproveDesign(w http.ResponseWriter, r *http.Request) {
 	}
 	h.wakeDispatcher()
 	h.publishApproved(ac, *created)
+	if ac.save != nil {
+		h.startDesignSave(task.ID, created.ID)
+	}
 	JSON(w, http.StatusCreated, toApprovalJSON(*created))
 }
 
@@ -188,8 +188,11 @@ func (h *TasksHandler) prepareApproval(ctx context.Context, task gen.Task, wf ge
 	if err != nil {
 		return nil, failf(http.StatusBadRequest, "%s", err.Error())
 	}
+	var save *saveSpec
 	if body.Save.Enabled {
-		return nil, failf(http.StatusBadRequest, "saving the design to the repo is not available yet")
+		if save, err = h.prepareDesignSave(ctx, task, wf, rev, body.Save); err != nil {
+			return nil, err
+		}
 	}
 	targetWF, targetLabel, err := h.resolveDesignTarget(ctx, wf, body)
 	if err != nil {
@@ -201,7 +204,7 @@ func (h *TasksHandler) prepareApproval(ctx context.Context, task gen.Task, wf ge
 	}
 	return &approveCtx{task: task, rev: rev, gate: gate, successTo: successTo, targetWF: targetWF,
 		targetLabel: targetLabel, planned: planned, labels: labels,
-		actor: middleware.ActorFromContext(ctx), note: body.Note}, nil
+		actor: middleware.ActorFromContext(ctx), note: body.Note, save: save}, nil
 }
 
 func (h *TasksHandler) resolveDesignTarget(ctx context.Context, wf gen.Workflow, body designApproveBody) (string, string, error) {
@@ -304,10 +307,15 @@ func (h *TasksHandler) commitApproval(ctx context.Context, ac *approveCtx) error
 	}
 	idJSON, _ := json.Marshal(ids)
 	ac.createdIDs = ids
+	saveToRepo, savePath, saveStatus := int64(0), "", "none"
+	if ac.save != nil {
+		saveToRepo, savePath, saveStatus = 1, ac.save.path, "pending"
+	}
 	if _, err := tq.CreateDesignApproval(ctx, gen.CreateDesignApprovalParams{
+		SaveToRepo: saveToRepo, SavePath: savePath,
 		ID: uuid.NewString(), TaskID: ac.task.ID, RevisionID: ac.rev.ID, ActorID: ac.actor,
 		TargetWorkflowID: ac.targetWF, TargetLabel: ac.targetLabel, CreatedTaskIds: string(idJSON),
-		SaveStatus: "none", Note: ac.note, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		SaveStatus: saveStatus, Note: ac.note, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}); err != nil {
 		return err
 	}
