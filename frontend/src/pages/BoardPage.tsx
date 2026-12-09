@@ -203,7 +203,8 @@ export default function BoardPage() {
         event.type === 'task.label_changed' ||
         event.type === 'task.created' ||
         event.type === 'task.git_state_changed' ||
-        event.type === 'task.pr_mergeable_changed'
+        event.type === 'task.pr_mergeable_changed' ||
+        event.type === 'task.design_revision'
       ) {
         // These payloads carry only partial fields (or, for task.created, a
         // subset the sender says to refetch) — get the full task from the

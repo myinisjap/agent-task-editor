@@ -17,6 +17,7 @@ import type { Task } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import { useReposStore } from '../../stores/repos'
 import { useNeedsMeStore } from '../../stores/needsMe'
+import { useWorkflowStore } from '../../stores/workflow'
 
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
@@ -586,5 +587,17 @@ describe('TaskCard multi-repo chips (ADR 0041)', () => {
     renderCard(baseTask({ change_set_repo_count: 0, foreign_child: false }))
     expect(screen.queryByTestId('repo-chip')).toBeNull()
     expect(screen.queryByTestId('repos-badge')).toBeNull()
+  })
+
+  it('shows a Design · rev N chip only for design workflows', () => {
+    useWorkflowStore.setState({ workflows: [{ id: 'wd', kind: 'design' }, { id: 'wb', kind: 'build' }] as never })
+    renderCard(baseTask({ workflow_id: 'wd', design_revision_number: 2 }))
+    expect(screen.getByTestId('design-chip')).toHaveTextContent('Design · rev 2')
+  })
+
+  it('shows no design chip for build workflows', () => {
+    useWorkflowStore.setState({ workflows: [{ id: 'wd', kind: 'design' }, { id: 'wb', kind: 'build' }] as never })
+    renderCard(baseTask({ workflow_id: 'wb', design_revision_number: 0 }))
+    expect(screen.queryByTestId('design-chip')).toBeNull()
   })
 })

@@ -17,6 +17,7 @@ import AutoMergeBadge from '../shared/AutoMergeBadge'
 import MergeOrderBadge from '../shared/MergeOrderBadge'
 import { PRIORITY_LEVELS, priorityLabel, toPriority, type PriorityValue } from '../../lib/priority'
 import { useNeedsMeStore } from '../../stores/needsMe'
+import { useWorkflowStore } from '../../stores/workflow'
 import { needsMeReasonLabel } from '../../lib/needsMe'
 import { escalationInfo } from '../../lib/escalation'
 import { blockReasonLabel, isTransientBlockReason } from '../../lib/blockReason'
@@ -64,6 +65,7 @@ function TaskCard({
   const navigate = useNavigate()
   const needsMe = useNeedsMeStore((st) => st.byTask[task.id])
   const upsert = useTasksStore((s) => s.upsert)
+  const isDesign = useWorkflowStore((s) => s.workflows.find((w) => w.id === task.workflow_id)?.kind === 'design')
   const repoName = useReposStore((s) => s.byId(task.repo_id))?.name
   // A task with any unsatisfied blocker is gated from dispatch; mute it and show
   // a badge so an idle-looking card isn't mysterious.
@@ -413,6 +415,11 @@ function TaskCard({
             >
               <Icon icon={CornerDownRight} size="xs" />subtask
             </button>
+          )}
+          {isDesign && (
+            <Badge size="xs" tone="neutral" data-testid="design-chip">
+              Design{task.design_revision_number ? ` · rev ${task.design_revision_number}` : ''}
+            </Badge>
           )}
           {(() => {
             const b = prReviewBadge(task)

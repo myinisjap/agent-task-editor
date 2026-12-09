@@ -110,4 +110,10 @@ describe('NeedsYouPanel change_set_partial', () => {
     render(<NeedsYouPanel sections={buildInbox([item], [], [], [])} onSelect={vi.fn()} workflows={[wf]} />)
     expect(screen.getByTestId('change-set-partial-summary')).toHaveTextContent('1 merged, 2 not merged')
   })
+
+  it('shows the design-gate summary on a design human_gate row', () => {
+    const item = { ...human, design: { revision: 3, docs: 4, mockups: 3, proposed_tasks: 7 } } as NeedsMeItem
+    render(<NeedsYouPanel sections={buildInbox([item], [], [], [])} onSelect={vi.fn()} workflows={[wf]} />)
+    expect(screen.getByTestId('design-gate-summary')).toHaveTextContent('Design ready for review: rev 3, 4 docs, 3 mockups, 7 proposed tasks')
+  })
 })

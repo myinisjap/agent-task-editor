@@ -10,6 +10,7 @@ import { useNeedsMeStore } from '../../stores/needsMe'
 import { useInboxActions } from '../../lib/useInboxActions'
 import { useInboxKeyboard, type InboxKeyAction } from '../../lib/inboxKeys'
 import { entryKey, entryTaskId, isCountedEntry, itemActions, neighborKey, nextAfterRemoval, type InboxEntry } from '../../lib/inbox'
+import { needsMeOpenPath } from '../../lib/needsMe'
 
 const ICON_BTN = 'p-1.5 rounded text-fg-subtle hover:text-fg disabled:opacity-40 disabled:hover:text-fg-subtle'
 const ALL_CLEAR_MS = 1500
@@ -63,7 +64,7 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
       case 'open': {
         if (!entry) return
         const id = entryTaskId(entry)
-        return navigate(id ? `/tasks/${id}` : '/settings/health')
+        return navigate(id ? needsMeOpenPath(id, entry.kind === 'needs_me' && !!entry.item.design) : '/settings/health')
       }
       case 'hold': {
         if (entry?.kind === 'needs_me' && entry.item.reason === 'auto_approving' && !actions.isBusy(entry)) void actions.hold(entry)

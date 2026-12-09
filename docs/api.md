@@ -1451,6 +1451,7 @@ decision_id, pr_url?, undoable, changed?`; `changed` is the diff size `{files, a
 - `waiting_human` — the task's active run is `waiting_human`; `run_id` and
   `message` (run feedback, else notes) are set when present.
 - `change_set_partial` — reported on a multi-repo **parent** (ADR 0041): at least one foreign child's PR is merged and another failed (PR closed unmerged, or never landed after a permanent push/PR failure). Item carries `message` and `change_set: { merged: [...], failed: [...] }`, each entry `{ task_id, title, repo_id, pr_url?, state }` with `state` `pr_merged`, `pr_closed` or `land_failed`. Shown even when the parent is paused or terminal. ATE never reverts merged work; rerun the failed child or archive it to clear.
+- Design gate: a `human_gate`/`auto_approving` item on a `design_gate` label with at least one revision also carries `design: { revision, docs, mockups, proposed_tasks }` (latest revision; docs = markdown files, mockups = html/image files). Task objects carry a derived `design_revision_number` (latest revision, `0` when none).
 - `pr_conflict` — `git_state` is `pr_open` and `pr_mergeable` is `conflicting`.
 - `auto_approving` — a pending auto-approval exists for the task's current gate
   label; `due_at` is when it will be approved and `decision_id` the decision.
