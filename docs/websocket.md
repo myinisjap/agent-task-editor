@@ -142,6 +142,23 @@ An agent run completed (any terminal run status).
 }
 ```
 
+### `task.design_approved`
+A design revision was approved and its tasks were created
+(`POST /tasks/{id}/design/approve`). `task.created` is published for each new
+task and `task.label_changed` for the design task.
+
+```json
+{
+  "type": "task.design_approved",
+  "payload": {
+    "task_id": "uuid",
+    "revision_id": "uuid",
+    "approval_id": "uuid",
+    "created_task_ids": ["uuid"]
+  }
+}
+```
+
 ### `task.needs_human`
 The agent called `request_human` and is waiting for input. Also published on
 cost-budget exhaustion (pre-dispatch, or a mid-run kill by a provider's cost

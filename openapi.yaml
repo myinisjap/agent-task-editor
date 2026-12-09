@@ -3184,6 +3184,7 @@ components:
         - $ref: "#/components/schemas/WsTaskNeedsHumanEvent"
         - $ref: "#/components/schemas/WsTaskCostWarningEvent"
         - $ref: "#/components/schemas/WsTaskDesignRevisionEvent"
+        - $ref: "#/components/schemas/WsTaskDesignApprovedEvent"
         - $ref: "#/components/schemas/WsSystemCostBudgetTrippedEvent"
         - $ref: "#/components/schemas/WsTaskReviewCommentsChangedEvent"
         - $ref: "#/components/schemas/WsTaskVerificationEvent"
@@ -3219,6 +3220,7 @@ components:
           task.needs_human: "#/components/schemas/WsTaskNeedsHumanEvent"
           task.cost_warning: "#/components/schemas/WsTaskCostWarningEvent"
           task.design_revision: "#/components/schemas/WsTaskDesignRevisionEvent"
+          task.design_approved: "#/components/schemas/WsTaskDesignApprovedEvent"
           system.cost_budget_tripped: "#/components/schemas/WsSystemCostBudgetTrippedEvent"
           task.review_comments_changed: "#/components/schemas/WsTaskReviewCommentsChangedEvent"
           task.verification: "#/components/schemas/WsTaskVerificationEvent"
@@ -3484,6 +3486,52 @@ components:
         revision_id: { type: string }
         number:      { type: integer, format: int64 }
       required: [task_id, run_id, revision_id, number]
+
+    DesignApproveRequest:
+      type: object
+      properties:
+        revision:           { type: integer, format: int64, minimum: 1 }
+        target_workflow_id: { type: string, description: Defaults to the design workflow's configured target. }
+        target_label:       { type: string, description: Defaults to the design workflow's configured target label. }
+        tasks:
+          type: array
+          items: { $ref: "#/components/schemas/DesignApproveTask" }
+        save:
+          type: object
+          description: Saving to the repo is not available yet; `enabled` true returns 400.
+          properties:
+            enabled: { type: boolean }
+            path:    { type: string }
+            mode:    { type: string, enum: [own_pr, first_task] }
+        note: { type: string }
+      required: [revision]
+    DesignApproveTask:
+      type: object
+      description: Per-task override. Proposed tasks missing from the list are kept unchanged.
+      properties:
+        ordinal:           { type: integer, format: int64 }
+        include:           { type: boolean, description: Defaults to true. }
+        title:             { type: string }
+        description:       { type: string }
+        repo_id:           { type: string }
+        related_repo_ids:  { type: array, items: { type: string } }
+        depends_on:        { type: array, items: { type: integer, format: int64 }, description: Replaces the proposed edges when present. }
+      required: [ordinal]
+    WsTaskDesignApprovedEvent:
+      type: object
+      properties:
+        type: { type: string, enum: [task.design_approved] }
+        payload: { $ref: "#/components/schemas/WsTaskDesignApprovedPayload" }
+      required: [type, payload]
+    WsTaskDesignApprovedPayload:
+      type: object
+      description: A design revision was approved and its tasks were created.
+      properties:
+        task_id:          { type: string }
+        revision_id:      { type: string }
+        approval_id:      { type: string }
+        created_task_ids: { type: array, items: { type: string } }
+      required: [task_id, revision_id, approval_id, created_task_ids]
 
     WsSystemCostBudgetTrippedEvent:
       type: object
@@ -4673,6 +4721,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "400":
+          description: >
+            No human success transition from the current label, or the task is
+            on a design gate (use `POST /tasks/{id}/design/approve`).
         "409":
           description: >
             An agent run on this task is `pending` (claimed but not yet
@@ -4867,6 +4919,40 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DesignView" }
         "404": { description: Task not found or no design revisions }
+
+  /tasks/{id}/design/approve:
+    post:
+      summary: Approve a design revision and create its tasks
+      description: >-
+        In one transaction: creates the included proposed tasks in the target
+        build workflow (with `design_task_id` / `design_revision_id`, file
+        scopes, related repos and dependency edges), records the approval and
+        takes the design gate's success transition. Idempotent per revision:
+        approving an already-approved revision returns 200 with the existing
+        approval. 409 when the task is not on the design gate, the revision is
+        not the latest, or an agent run is live. 400 when a kept task depends
+        on an excluded one (unless its `depends_on` override drops the edge).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DesignApproveRequest" }
+      responses:
+        "201":
+          description: Approved; tasks created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignApproval" }
+        "200":
+          description: Revision was already approved (idempotent replay)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignApproval" }
+        "400": { description: Invalid body, not a design task, bad target, or invalid task overrides }
+        "404": { description: Task or revision not found }
+        "409": { description: Task not on the design gate, stale revision, or live agent run }
 
   /tasks/{id}/design/revisions:
     get:

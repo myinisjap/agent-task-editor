@@ -74,4 +74,13 @@ Each design workflow has a target workflow and start label. The seed uses
 Default and `work`. To point it at another workflow (for example Agent-filed),
 change the workflow settings or `design_target_workflow` in the workflow YAML.
 
+Approval is `POST /tasks/{id}/design/approve` (see [api.md](api.md)). In one
+transaction it creates the kept proposed tasks in the target workflow on the
+start label, adds a dependency edge for each `depends_on`, stores file scopes,
+links `also_touches` repos as related repos (a multi-repo task), records the
+approval and moves the design to its approved label. Excluding a task that a
+kept task depends on is rejected unless the request drops that edge. Approving
+the same revision again returns the existing approval. Plain approve on the
+design gate is rejected, and design gates can't be set to Auto.
+
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).

@@ -142,3 +142,19 @@ func TestWorkflows_Update_DesignInvalidTarget(t *testing.T) {
 		t.Fatalf("want 200, got %d %s", w.Code, w.Body)
 	}
 }
+
+func TestWorkflowYAML_DesignGateAutonomyRejected(t *testing.T) {
+	for _, mode := range []string{"auto", "on_flags"} {
+		r, q := setupWorkflowRouter(t)
+		before, _ := q.ListWorkflows(t.Context())
+		body := strings.Replace(designYAML, "    design_gate: true\n", "    design_gate: true\n    autonomy:\n      mode: "+mode+"\n", 1)
+		w := doYAML(r, http.MethodPost, "/workflows/import", body)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "design gates are always ask") {
+			t.Fatalf("%s: %d %s", mode, w.Code, w.Body)
+		}
+		after, _ := q.ListWorkflows(t.Context())
+		if len(after) != len(before) {
+			t.Fatal("nothing should be created")
+		}
+	}
+}
