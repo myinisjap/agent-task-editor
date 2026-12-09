@@ -6,18 +6,10 @@ checks it; a human approves it. Full specification:
 [designs/design-workflow/spec.md](designs/design-workflow/spec.md). Workflow
 settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
 
-<<<<<<< HEAD
 > **Status.** The designer and critic runs, the Design tab, the approval panel,
 > task creation on approval, build progress and the "From design" chip on build
-> cards have all shipped. Not available yet: **Save design to repo** (shown as
-> "Coming soon" in the approval panel) and the pipeline gate caption.
-=======
-> **Status.** The designer and critic runs, the Design tab, the approval panel
-> and task creation on approval have all shipped. Not available yet: **Save
-> design to repo** (own docs PR or with the first task's PR), a "From design"
-> chip on build cards, "Build progress" on the design task and the pipeline gate
-> caption.
->>>>>>> origin/main
+> cards have all shipped. Not available yet: **Save design to repo** (own docs
+> PR or with the first task's PR) and the pipeline gate caption.
 
 ## Filing a design
 
@@ -125,7 +117,6 @@ Tick "Save design to repo" in the approval panel to keep the design in git. Afte
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
 
-<<<<<<< HEAD
 ## Build progress
 
 Once a design is approved, its Overview tab shows a Build progress panel
@@ -141,11 +132,10 @@ The board MCP exposes `get_design` (readonly profile: package, proposed tasks
 and build progress) and `approve_design` (full profile); see
 [board-mcp.md](board-mcp.md). `approve_design` does not expose the docs save
 option.
-=======
+
 ## Commenting on designs
 
 On the Design tab, select markdown **Source** view and use the `+` gutter button (or select lines) to leave a line comment. HTML mockups and images take whole-file comments through the "Comments on this file" box under the viewer; markdown files accept them too, and line comments left on other revisions are listed there with their revision. The file list shows a badge with each file's open-comment count. Open comments reach the designer's next run under OPEN REVIEW COMMENTS with the artifact path, line (or "whole file") and revision, and the designer resolves them with `resolve_comment`. Line comments in the Changes view are not wired up yet.
->>>>>>> origin/main
 
 ## Follow-up designs
 
