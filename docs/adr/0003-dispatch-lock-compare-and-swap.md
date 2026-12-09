@@ -20,8 +20,9 @@ before a transition landed. The same ownership-bug class appeared in
   read. Zero rows affected rolls back the new run row and returns
   `ErrDispatchConflict` (sweep skips quietly; reply handler returns 409).
 - Release on behalf of a run uses `ClearActiveAgentRunIfOwner` (requires the
-  caller's own run id). The unscoped `ClearActiveAgentRun` is reserved for
-  `Rerun`'s human force-clear. `SetTaskActiveRun`/`SetTaskActiveRunOnly` are
+  caller's own run id). The unscoped `ClearActiveAgentRun` is unused and must not be called;
+  `Rerun` returns 409 while the active run is `pending`/`running` and otherwise
+  releases the lock with `ClearActiveAgentRunIfOwner` on the run id it read. `SetTaskActiveRun`/`SetTaskActiveRunOnly` are
   for escalation bookkeeping on a lock the run already owns.
 - On a `completed` run that transitions, the pool does not pre-clear the lock;
   `engine.Transition`'s CAS clears it atomically with the label move.

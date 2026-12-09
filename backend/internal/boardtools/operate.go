@@ -30,7 +30,7 @@ func init() {
 	})
 	register(Tool{
 		Name:        "rerun_task",
-		Description: "Re-run a task: clears its active run and resets its consecutive-failure count so an agent can pick it up again from its current label.",
+		Description: "Re-run a task: refuses (409) while a run is pending/running (use cancel_run first); otherwise releases the dispatch lock and resets its consecutive-failure count so an agent can pick it up again from its current label.",
 		InputSchema: obj(map[string]any{"task_id": str("Task ID")}, "task_id"),
 		call:        (*Client).rerunTask,
 	})
@@ -98,6 +98,9 @@ func (c *Client) rerunTask(args json.RawMessage) (string, bool) {
 		return errMsg, true
 	}
 	if status, err := c.do(http.MethodPost, "/api/v1/tasks/"+url.PathEscape(id)+"/rerun", nil, nil); err != nil {
+		if status == http.StatusConflict {
+			return fmt.Sprintf("rerun_task: %s. If a run is in progress, use cancel_run on it first, then rerun_task.", err.Error()), true
+		}
 		return fmt.Sprintf("rerun_task failed (%d): %s", status, err.Error()), true
 	}
 	return fmt.Sprintf("Task %s will be picked up again.", id), false

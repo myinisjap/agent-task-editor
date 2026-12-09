@@ -221,7 +221,7 @@ Update the task's agent notes directly. Useful for UI or tooling that wants to s
 If `append` is `true`, new content is appended to existing notes with a blank line separator.
 
 ### `POST /tasks/{id}/rerun`
-Clears `active_agent_run_id` to allow the dispatcher to re-dispatch the task. Use when a run got stuck.
+Releases the dispatch lock (`active_agent_run_id`) and resets the consecutive-failure count so the dispatcher re-dispatches the task. Returns `409` ("task has a run in progress; cancel it first") while the active run is `pending`/`running` — cancel it first via `POST /tasks/{id}/runs/{run_id}/cancel`. The lock is released only if it still points at the run that was read (compare-and-swap); if a new run claimed it meanwhile, the call is a `409` and changes nothing. A `running` run with no live process is cleared by restarting the server (startup recovery marks it interrupted).
 
 Returns `204 No Content`.
 

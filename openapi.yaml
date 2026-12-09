@@ -4885,12 +4885,12 @@ paths:
 
   /tasks/{id}/rerun:
     post:
-      summary: Clear a task's active agent run so it can be re-dispatched
+      summary: Release a task's dispatch lock so it can be re-dispatched
       description: >
-        Clears active_agent_run_id without changing the task's label, letting
-        the dispatcher pick it up again on the next sweep. Does not cancel any
-        currently in-flight process; use POST /tasks/{id}/runs/{run_id}/cancel
-        for that first if needed.
+        Releases active_agent_run_id (owner-scoped: only if it still points at
+        the run that was read) and resets the failure count, without changing
+        the label. Refused with 409 while the active run is pending/running;
+        cancel it first via POST /tasks/{id}/runs/{run_id}/cancel.
       parameters:
         - name: id
           in: path
@@ -4899,7 +4899,7 @@ paths:
       responses:
         "204": { description: Rerun requested }
         "404": { description: Task not found }
-        "409": { description: "Approved design (design-workflow task on its terminal label) can't be rerun" }
+        "409": { description: "Task has a run in progress (pending/running; cancel it first), the lock was claimed by a new run meanwhile, or approved design (design-workflow task on its terminal label) can't be rerun" }
 
   /tasks/{id}/review-comments:
     get:

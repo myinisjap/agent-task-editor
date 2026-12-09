@@ -304,3 +304,16 @@ func TestCreateTask_ReferenceDesignTaskIDsForwarded(t *testing.T) {
 		t.Error("sent when unset")
 	}
 }
+
+func TestRerunTask_ConflictMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"task has a run in progress; cancel it first"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	text, isErr := c.Call(Select(RemoteTools), "rerun_task", json.RawMessage(`{"task_id":"t1"}`))
+	if !isErr || !strings.Contains(text, "task has a run in progress; cancel it first") || !strings.Contains(text, "cancel_run") {
+		t.Fatalf("got %q (err=%v)", text, isErr)
+	}
+}

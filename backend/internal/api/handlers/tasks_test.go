@@ -3458,28 +3458,112 @@ func TestTasks_UpdateNotes_InvalidBody(t *testing.T) {
 	}
 }
 
+func rerunReq(r http.Handler, taskID string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/tasks/"+taskID+"/rerun", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
 func TestTasks_Rerun_ClearsActiveRun(t *testing.T) {
+	ctx := context.Background()
 	r, q, wfID, repoID := setupTaskRouter(t)
-	taskID, runID := seedRunningRun(t, q, wfID, repoID, "running")
-	if err := q.SetTaskActiveRun(context.Background(), gen.SetTaskActiveRunParams{
+	taskID, runID := seedRunningRun(t, q, wfID, repoID, "waiting_human")
+	if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{
 		ID: taskID, CurrentAgentRunID: &runID, ActiveAgentRunID: &runID,
 	}); err != nil {
 		t.Fatalf("set active run: %v", err)
 	}
+	if _, err := q.IncrementTaskFailureCount(ctx, taskID); err != nil {
+		t.Fatalf("incr: %v", err)
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/tasks/"+taskID+"/rerun", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusNoContent {
+	if w := rerunReq(r, taskID); w.Code != http.StatusNoContent {
 		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body)
 	}
-	task, err := q.GetTask(context.Background(), taskID)
+	task, err := q.GetTask(ctx, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
 	if task.ActiveAgentRunID != nil {
 		t.Errorf("expected active run cleared, got %v", *task.ActiveAgentRunID)
+	}
+	if task.ConsecutiveFailureCount != 0 {
+		t.Errorf("failure count = %d, want 0", task.ConsecutiveFailureCount)
+	}
+}
+
+func TestTasks_Rerun_NoActiveRun(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	taskID, _ := seedRunningRun(t, q, wfID, repoID, "failed")
+	if w := rerunReq(r, taskID); w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body)
+	}
+}
+
+func TestTasks_Rerun_InProgressRun_Conflict(t *testing.T) {
+	for _, status := range []string{"running", "pending"} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			r, q, wfID, repoID := setupTaskRouter(t)
+			taskID, runID := seedRunningRun(t, q, wfID, repoID, status)
+			if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{
+				ID: taskID, CurrentAgentRunID: &runID, ActiveAgentRunID: &runID,
+			}); err != nil {
+				t.Fatalf("set active run: %v", err)
+			}
+			if _, err := q.IncrementTaskFailureCount(ctx, taskID); err != nil {
+				t.Fatalf("incr: %v", err)
+			}
+			w := rerunReq(r, taskID)
+			if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "run in progress") {
+				t.Fatalf("expected 409 run in progress, got %d: %s", w.Code, w.Body)
+			}
+			task, _ := q.GetTask(ctx, taskID)
+			if task.ActiveAgentRunID == nil || *task.ActiveAgentRunID != runID {
+				t.Errorf("active run changed: %v", task.ActiveAgentRunID)
+			}
+			if task.ConsecutiveFailureCount != 1 {
+				t.Errorf("failure count = %d, want 1", task.ConsecutiveFailureCount)
+			}
+		})
+	}
+}
+
+// A run claimed between Rerun's read and its release must not be dropped.
+func TestTasks_Rerun_RaceNewRunClaimed(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	wfs, _ := q.ListWorkflows(ctx)
+	wfID := wfs[0].ID
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "r", Path: t.TempDir(), WorkflowID: &wfID}); err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+	h := handlers.NewTasksHandler(q, workflow.New(db.SQL(), noopPub{}), t.TempDir(), &fakeCanceller{found: map[string]bool{}}, nil, nil)
+	router := chi.NewRouter()
+	router.Post("/tasks/{id}/rerun", h.Rerun)
+
+	taskID, r1 := seedRunningRun(t, q, wfID, repoID, "waiting_human")
+	if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{ID: taskID, CurrentAgentRunID: &r1, ActiveAgentRunID: &r1}); err != nil {
+		t.Fatalf("set active: %v", err)
+	}
+	r2 := uuid.NewString()
+	if _, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: r2, TaskID: taskID}); err != nil {
+		t.Fatalf("create r2: %v", err)
+	}
+	h.SetBeforeRerunRelease(func() {
+		if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{ID: taskID, CurrentAgentRunID: &r2, ActiveAgentRunID: &r2}); err != nil {
+			t.Errorf("swap active: %v", err)
+		}
+	})
+	if w := rerunReq(router, taskID); w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body)
+	}
+	task, _ := q.GetTask(ctx, taskID)
+	if task.ActiveAgentRunID == nil || *task.ActiveAgentRunID != r2 {
+		t.Errorf("active run = %v, want %s", task.ActiveAgentRunID, r2)
 	}
 }
 

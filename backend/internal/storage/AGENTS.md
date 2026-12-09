@@ -49,7 +49,7 @@ Long or paginated queries use positional `?N` params, not `@named` (ADR 0020). A
 **Dispatch lock (ADR 0001–0003)**
 - `UpdateTaskLabel` always sets `active_agent_run_id = NULL`. The engine's transition write is an equivalent raw-SQL **compare-and-swap** (`AND label = ?`) on the tx, because sqlc miscompiles the extra param (ADR 0020); the generated query is for tests/other callers.
 - `SetTaskActiveRun` sets `current_` and `active_` run ids atomically. `SetTaskActiveRunOnly` sets only `active_agent_run_id`; use it for synthetic escalation runs (cost-budget phantom runs) that must not become the WS replay run or the source of rework feedback. The nil-provider escalation uses `SetTaskActiveRun` with `CurrentAgentRunID` restored.
-- `ClearActiveAgentRun` (task id only) is reserved for `Rerun`'s human force-clear; every cleanup on behalf of a run uses `ClearActiveAgentRunIfOwner` (requires the caller's run id, `:execrows`).
+- `ClearActiveAgentRun` (task id only) is unused and must not be called (`Rerun` is owner-scoped too); every cleanup on behalf of a run uses `ClearActiveAgentRunIfOwner` (requires the caller's run id, `:execrows`).
 - `ClaimTaskActiveRunIfFree` / `ClaimTaskActiveRunIfHeldBy` are the dispatch CAS claims.
 
 **Pickup (ADR 0027)**
