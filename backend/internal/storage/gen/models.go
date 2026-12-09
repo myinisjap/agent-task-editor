@@ -784,23 +784,25 @@ type TaskRelatedRepo struct {
 }
 
 type TaskReviewComment struct {
-	ID              string     `json:"id"`
-	TaskID          string     `json:"task_id"`
-	FilePath        string     `json:"file_path"`
-	Side            string     `json:"side"`
-	StartLine       int64      `json:"start_line"`
-	EndLine         int64      `json:"end_line"`
-	QuotedText      string     `json:"quoted_text"`
-	Body            string     `json:"body"`
-	Status          string     `json:"status"`
-	ResolutionNote  *string    `json:"resolution_note"`
-	ResolvedByRunID *string    `json:"resolved_by_run_id"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	ExternalID      *string    `json:"external_id"`
-	Source          string     `json:"source"`
-	ReplyExternalID *string    `json:"reply_external_id"`
-	ReplyPostedAt   *time.Time `json:"reply_posted_at"`
+	ID               string     `json:"id"`
+	TaskID           string     `json:"task_id"`
+	FilePath         string     `json:"file_path"`
+	Side             string     `json:"side"`
+	StartLine        int64      `json:"start_line"`
+	EndLine          int64      `json:"end_line"`
+	QuotedText       string     `json:"quoted_text"`
+	Body             string     `json:"body"`
+	Status           string     `json:"status"`
+	ResolutionNote   *string    `json:"resolution_note"`
+	ResolvedByRunID  *string    `json:"resolved_by_run_id"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	ExternalID       *string    `json:"external_id"`
+	Source           string     `json:"source"`
+	ReplyExternalID  *string    `json:"reply_external_id"`
+	ReplyPostedAt    *time.Time `json:"reply_posted_at"`
+	DesignRevisionID *string    `json:"design_revision_id"`
+	ArtifactPath     *string    `json:"artifact_path"`
 }
 
 type TaskSchedule struct {

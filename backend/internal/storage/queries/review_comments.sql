@@ -1,6 +1,6 @@
 -- name: CreateTaskReviewComment :one
-INSERT INTO task_review_comments (id, task_id, file_path, side, start_line, end_line, quoted_text, body)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO task_review_comments (id, task_id, file_path, side, start_line, end_line, quoted_text, body, design_revision_id, artifact_path)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: CreateForgeTaskReviewComment :one

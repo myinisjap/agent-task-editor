@@ -118,6 +118,10 @@ Tick "Save design to repo" in the approval panel to keep the design in git. Afte
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
 
+## Commenting on designs
+
+On the Design tab, select markdown **Source** view and use the `+` gutter button (or select lines) to leave a line comment. HTML mockups and images take whole-file comments through the "Comments on this file" box under the viewer; markdown files accept them too, and line comments left on other revisions are listed there with their revision. The file list shows a badge with each file's open-comment count. Open comments reach the designer's next run under OPEN REVIEW COMMENTS with the artifact path, line (or "whole file") and revision, and the designer resolves them with `resolve_comment`. Line comments in the Changes view are not wired up yet.
+
 ## Follow-up designs
 
 Approved designs are never reopened. A design task on its terminal label can't be moved (force-move included), rerun, approved or rejected: the API answers `409` ("approved designs can't be reopened; start a new design from it") and the UI hides Move and Rerun. To change an approved design, start a new one from it.

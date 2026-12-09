@@ -408,6 +408,8 @@ Add a persistent, file/line-anchored review comment to the task's diff:
 }
 ```
 
+Design-file comments add `design_revision_id` and `artifact_path` (both or neither; `file_path` is then set to `artifact_path`). The revision must belong to the task and contain the artifact. `start_line`/`end_line` of `0`/`0` means a whole-file comment (any artifact kind); line comments (`>= 1`) are only accepted on `markdown`/`text` artifacts. Responses and list entries carry `design_revision_id`/`artifact_path` (null for diff comments). Line `0` is otherwise invalid.
+
 While a comment is **open**, it is injected into every subsequent agent run's prompt under `"OPEN REVIEW COMMENTS"` with its `comment_id`. Agents address the comment and resolve it via the MCP sidecar's `resolve_comment` tool; the server applies resolutions only when the run completes successfully. Humans can resolve/reopen via `PATCH`.
 
 ### `PATCH /tasks/{id}/review-comments/{comment_id}`

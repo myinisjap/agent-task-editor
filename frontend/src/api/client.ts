@@ -376,7 +376,7 @@ export const api = {
     createSubtask: (id: string, body: { title: string; description?: string; type?: string; label?: string }) =>
       request<Task>(`/tasks/${id}/subtasks`, { method: 'POST', body: JSON.stringify(body) }),
     reviewComments: (id: string) => request<ReviewComment[]>(`/tasks/${id}/review-comments`),
-    addReviewComment: (id: string, body: { file_path: string; side: 'old' | 'new'; start_line: number; end_line: number; quoted_text?: string; body: string }) =>
+    addReviewComment: (id: string, body: { file_path: string; side: 'old' | 'new'; start_line: number; end_line: number; quoted_text?: string; body: string; design_revision_id?: string; artifact_path?: string }) =>
       request<ReviewComment>(`/tasks/${id}/review-comments`, { method: 'POST', body: JSON.stringify(body) }),
     updateReviewComment: (id: string, commentId: string, body: { status: 'resolved' | 'open'; resolution_note?: string }) =>
       request<ReviewComment>(`/tasks/${id}/review-comments/${commentId}`, { method: 'PATCH', body: JSON.stringify(body) }),

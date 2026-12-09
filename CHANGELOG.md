@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design comments:** line comments on markdown design files (Source view) and whole-file comments on HTML mockups and images; open-comment counts in the Design file list; the designer's OPEN REVIEW COMMENTS section lists the artifact path (and line) and `resolve_comment` resolves them (migration 109). Changes-view line comments will follow with the Changes mode.
 - **Design workflow: save to repo.** Ticking "Save design to repo" on approval commits the design to a `design/<slug>` branch and opens a docs PR (best-effort, after the approval commits). The approved design shows the docs PR state with a Retry button; `POST /tasks/{id}/design/save` retries. `GET /tasks/{id}/design` returns `save_default_path`.
 - **Help and docs for design review:** In-app help on Task Detail now covers the Design tab and the design approval panel; `docs/designs.md`, `workflows.md` and the screenshots runbook are updated for the shipped design review flow.
 - Build tasks created from an approved design now get a fenced, untrusted DESIGN CONTEXT prompt section at the top of every run (task description from tasks.yaml, the spec.md sections named in `implements` capped at 24 KiB, mockup file names, where the full design lives) ending with a drift-check instruction (Design workflow 13).

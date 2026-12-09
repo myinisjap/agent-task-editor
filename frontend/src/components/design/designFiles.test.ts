@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { DesignArtifact } from '../../api/client'
-import { groupArtifacts, compareArtifacts, headingOutline } from './designFiles'
+import { groupArtifacts, compareArtifacts, headingOutline, sourceAsFileDiff, openCommentCounts } from './designFiles'
 
 const art = (path: string, kind: DesignArtifact['kind'], sha = 'a'): DesignArtifact => ({
   path, kind, size: 1, sha256: sha, change: 'unchanged',
@@ -31,5 +31,27 @@ describe('designFiles', () => {
   it('builds heading outline skipping fenced code and deduping slugs', () => {
     const md = '# Title\n\n```\n# not a heading\n```\n\n## Dup\n\n## Dup\n\n#### deep\n'
     expect(headingOutline(md).map((o) => [o.level, o.id])).toEqual([[1, 'title'], [2, 'dup'], [2, 'dup-1']])
+  })
+})
+
+describe('sourceAsFileDiff / openCommentCounts', () => {
+  it('numbers lines from 1 as context', () => {
+    const d = sourceAsFileDiff('a.md', 'x\ny\n')
+    expect(d.newPath).toBe('a.md')
+    expect(d.hunks[0].lines.map((l) => [l.type, l.newNo, l.content])).toEqual([
+      ['context', 1, 'x'],
+      ['context', 2, 'y'],
+    ])
+  })
+  it('counts only open design comments', () => {
+    const base = { side: 'new' as const, startLine: 0, endLine: 0, quotedText: '', comment: 'c' }
+    const m = openCommentCounts([
+      { ...base, id: '1', filePath: 'a', artifactPath: 'a.md', status: 'open' },
+      { ...base, id: '2', filePath: 'a', artifactPath: 'a.md', status: 'open' },
+      { ...base, id: '3', filePath: 'a', artifactPath: 'a.md', status: 'resolved' },
+      { ...base, id: '4', filePath: 'x.go', status: 'open' },
+    ])
+    expect(m.get('a.md')).toBe(2)
+    expect(m.size).toBe(1)
   })
 })
