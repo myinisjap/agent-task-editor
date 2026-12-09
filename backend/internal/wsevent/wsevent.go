@@ -22,6 +22,7 @@ const (
 	TypeTaskAgentDone            = "task.agent_done"
 	TypeTaskNeedsHuman           = "task.needs_human"
 	TypeTaskCostWarning          = "task.cost_warning"
+	TypeTaskDesignRevision       = "task.design_revision"
 	TypeSystemCostBudgetTripped  = "system.cost_budget_tripped"
 	TypeTaskReviewCommentsChange = "task.review_comments_changed"
 	TypeTaskVerification         = "task.verification"
@@ -98,6 +99,15 @@ type TaskCostWarning struct {
 	RunID     string  `json:"run_id,omitempty"`
 	SpentUSD  float64 `json:"spent_usd"`
 	BudgetUSD float64 `json:"budget_usd"`
+}
+
+// TaskDesignRevision is the payload of task.design_revision: a design run's
+// output was ingested as a new revision.
+type TaskDesignRevision struct {
+	TaskID     string `json:"task_id"`
+	RunID      string `json:"run_id"`
+	RevisionID string `json:"revision_id"`
+	Number     int64  `json:"number"`
 }
 
 // SystemCostBudgetTripped is the payload of system.cost_budget_tripped.

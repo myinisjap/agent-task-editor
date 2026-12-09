@@ -22,6 +22,9 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - Per-repo `design_kit_paths` setting: designer runs get a DESIGN KIT prompt section listing the matching files so mockups use the app's real tokens.
+
+- Design workflow: a design run's output (`DESIGN_OUT`) is validated (no symlinks/traversal, allowed extensions, size limits, `tasks.yaml` schema) and stored as a design revision with artifacts and proposed tasks. Invalid output fails the run (counts toward the consecutive-failure limit). New `task.design_revision` WebSocket event.
+
 - **Design run preparation:** tasks in a `kind=design` workflow run in a read-only scratch checkout of the repo's default branch (plus one per related repo) instead of a worktree, with no branch, safety-net commit, verify command or PR. The agent writes to a fresh `DESIGN_OUT` dir outside the checkout (pre-filled from the latest revision when one exists), described by new `DESIGN OUTPUT CONTRACT` and `CURRENT DESIGN` prompt sections; checkout and dir are removed after the run.
 - **Design workflow seed:** a "Design" workflow (`kind: design`; idea → design → design-critique → design-review → approved) is seeded on new and existing installs (once; skipped if a "Design" workflow already exists), targeting Default/`work`. Adds Designer and Design critic agent templates and `docs/designs.md`. Design workflows are never chosen as the board default. On existing installs the new `design`/`design-critique` labels show as unstaffed in Get Started until you apply the templates or delete the Design workflow.
 - **Design workflow foundations:** workflows have a `kind` (`build`/`design`) with design target and save-path settings, a `design_gate` label flag with save-time validation, and new tables for design revisions, artifacts, proposed tasks, approvals and references (migration 106). Workflow YAML round-trips the new fields.

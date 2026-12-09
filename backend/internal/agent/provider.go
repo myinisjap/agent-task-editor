@@ -58,6 +58,9 @@ type Result struct {
 	// verify is set by the pool (never by providers) when the repo verify
 	// command did not pass; see verify.go.
 	verify *verifyVerdict
+	// designIngestErr is set by the pool when design output ingest rejected
+	// the run; persisted as the run-row notes.
+	designIngestErr string
 	// InputTokens/OutputTokens are the total tokens consumed across the run
 	// (summed across every turn of a multi-turn agentic loop, where
 	// applicable). Zero if the provider does not report usage.
