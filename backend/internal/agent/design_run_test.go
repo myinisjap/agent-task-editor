@@ -1,0 +1,302 @@
+package agent
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
+	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
+)
+
+type designFixture struct {
+	q                 *gen.Queries
+	db                *storage.DB
+	repo              string
+	repoID            string
+	designWF, buildWF string
+}
+
+func newDesignFixture(t *testing.T) *designFixture {
+	t.Helper()
+	f, err := os.CreateTemp("", "design-run-*.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	t.Cleanup(func() { _ = os.Remove(f.Name()) })
+	db, err := storage.Open(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	q := gen.New(db.SQL())
+	fx := &designFixture{q: q, db: db, repo: initRepo(t), repoID: uuid.NewString()}
+	mk := func(name string) string {
+		id := uuid.NewString()
+		if _, err := q.CreateWorkflow(ctx, gen.CreateWorkflowParams{ID: id, Name: name}); err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range []string{"ready", "next"} {
+			if _, err := q.CreateWorkflowLabel(ctx, gen.CreateWorkflowLabelParams{ID: uuid.NewString(), WorkflowID: id, Name: l, Color: "#000000", SortOrder: int64(i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p := "success"
+		if _, err := q.CreateWorkflowTransition(ctx, gen.CreateWorkflowTransitionParams{ID: uuid.NewString(), WorkflowID: id, FromLabel: "ready", ToLabel: "next", TriggerType: "agent", Path: &p}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fx.designWF = mk("design-wf")
+	fx.buildWF = mk("build-wf")
+	if _, err := q.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{Kind: workflow.KindDesign, DesignSavePath: workflow.DefaultDesignSavePath, ID: fx.designWF}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: fx.repoID, Name: "main-repo", Path: fx.repo, WorkflowID: &fx.buildWF}); err != nil {
+		t.Fatal(err)
+	}
+	return fx
+}
+
+func (fx *designFixture) task(t *testing.T, wf string) gen.Task {
+	t.Helper()
+	tk, err := fx.q.CreateTask(context.Background(), gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wf, RepoID: fx.repoID, Label: "ready", Attachments: "[]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk
+}
+
+func (fx *designFixture) revision(t *testing.T, taskID string, files map[string]string) {
+	t.Helper()
+	ctx := context.Background()
+	rev, err := fx.q.CreateDesignRevision(ctx, gen.CreateDesignRevisionParams{ID: uuid.NewString(), TaskID: taskID, Number: 1, BaseSha: "x", CreatedAt: time.Now().UTC().Format(time.RFC3339)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, c := range files {
+		if err := fx.q.CreateDesignArtifact(ctx, gen.CreateDesignArtifactParams{ID: uuid.NewString(), RevisionID: rev.ID, Path: p, Kind: "markdown", Content: []byte(c), Size: int64(len(c)), Sha256: "s"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestIsDesignWorkflow(t *testing.T) {
+	fx := newDesignFixture(t)
+	d := &Dispatcher{q: fx.q}
+	ctx := context.Background()
+	if !d.isDesignWorkflow(ctx, fx.designWF) {
+		t.Error("design workflow not detected")
+	}
+	if d.isDesignWorkflow(ctx, fx.buildWF) {
+		t.Error("build workflow detected as design")
+	}
+	if d.isDesignWorkflow(ctx, "missing") {
+		t.Error("missing workflow must be treated as build")
+	}
+}
+
+func TestDesignSetup_PrefillAndClose(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	d := &Dispatcher{q: fx.q}
+	tk := fx.task(t, fx.designWF)
+	repoRow, _ := fx.q.GetRepo(ctx, fx.repoID)
+
+	// No revision: empty out dir.
+	revID, idx := d.loadDesignIndex(ctx, tk.ID)
+	if revID != "" || idx != nil {
+		t.Fatalf("expected no revision, got %q %+v", revID, idx)
+	}
+	branches := gitOut(t, fx.repo, "branch")
+	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", nil, slog.Default())(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(dr.OutDir); len(ents) != 0 {
+		t.Errorf("out not empty: %v", ents)
+	}
+	if _, err := os.Stat(filepath.Join(dr.MainDir, "README.md")); err != nil {
+		t.Errorf("checkout missing README: %v", err)
+	}
+	if os.Geteuid() != 0 {
+		if err := os.WriteFile(filepath.Join(dr.MainDir, "new.txt"), nil, 0o644); err == nil {
+			t.Error("checkout is writable")
+		}
+	}
+	if got := gitOut(t, fx.repo, "branch"); got != branches {
+		t.Errorf("branches changed: %q -> %q", branches, got)
+	}
+	if dr.BaseSHA == "" {
+		t.Error("BaseSHA empty")
+	}
+	root := dr.Root
+	dr.Close()
+	dr.Close()
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("root left behind: %v", err)
+	}
+	if out := gitOut(t, fx.repo, "worktree", "list"); len(out) == 0 || out[len(out)-1] != '\n' || countLines(out) != 1 {
+		t.Errorf("worktree entry left behind:\n%s", out)
+	}
+
+	// With a revision: files are pre-filled with exact content.
+	fx.revision(t, tk.ID, map[string]string{"spec.md": "# Spec\n", "mock/a.html": "<p>hi</p>"})
+	revID, idx = d.loadDesignIndex(ctx, tk.ID)
+	if revID == "" || idx == nil || len(idx.Files) != 2 || idx.Number != 1 {
+		t.Fatalf("index = %q %+v", revID, idx)
+	}
+	dr, err = d.designSetup(tk, repoRow, nil, "", "", revID, nil, slog.Default())(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dr.Close()
+	for p, want := range map[string]string{"spec.md": "# Spec\n", "mock/a.html": "<p>hi</p>"} {
+		got, err := os.ReadFile(filepath.Join(dr.OutDir, p))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+	}
+}
+
+func countLines(s string) int {
+	n := 0
+	for _, r := range s {
+		if r == '\n' {
+			n++
+		}
+	}
+	return n
+}
+
+// designProbe records the RunInput and whether the dirs exist during the run.
+type designProbe struct {
+	mu     sync.Mutex
+	inputs []RunInput
+	outOK  []bool
+	repoOK []bool
+}
+
+func (p *designProbe) Run(_ context.Context, in RunInput, _ chan<- LogEntry) (Result, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.inputs = append(p.inputs, in)
+	if in.DesignOutDir != "" {
+		_, e1 := os.Stat(in.DesignOutDir)
+		_, e2 := os.Stat(in.RepoPath)
+		p.outOK = append(p.outOK, e1 == nil)
+		p.repoOK = append(p.repoOK, e2 == nil)
+		_ = os.WriteFile(filepath.Join(in.DesignOutDir, "spec.md"), []byte("x"), 0o644)
+	}
+	return Result{Status: "completed", Outcome: "success"}, nil
+}
+
+// TestDispatch_DesignBranchSelection runs one design task and one build task
+// through a real sweep and pool.
+func TestDispatch_DesignBranchSelection(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	pcID := uuid.NewString()
+	if _, err := fx.q.CreateProviderConfig(ctx, gen.CreateProviderConfigParams{ID: pcID, Name: "pc", Provider: "fake", Model: "none", Env: `{}`}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{ID: uuid.NewString(), Name: "a", ProviderConfigID: pcID, Labels: `["ready"]`, MaxRetries: 1, RetryBackoffSecs: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// Verify command that would fail loudly if it ever ran.
+	if _, err := fx.db.SQL().ExecContext(ctx, `UPDATE repos SET verify_command = 'exit 1' WHERE id = ?`, fx.repoID); err != nil {
+		t.Fatal(err)
+	}
+	dTask := fx.task(t, fx.designWF)
+	fx.revision(t, dTask.ID, map[string]string{"spec.md": "# old\n"})
+
+	probe := &designProbe{}
+	pub := &recordingPub{}
+	engine := workflow.New(fx.db.SQL(), pub)
+	pool := NewPool(2, fx.db.SQL(), engine, pub)
+	pool.GitName, pool.GitEmail = "Test", "test@example.com"
+	d := NewDispatcher(fx.db.SQL(), pool, engine, func(AgentConfig) Provider { return probe })
+	d.Publisher = pub
+	poolCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); pool.Start(poolCtx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	headBefore := gitOut(t, fx.repo, "rev-parse", "HEAD")
+	branches := gitOut(t, fx.repo, "branch")
+	d.sweep(ctx)
+
+	deadline := time.Now().Add(10 * time.Second)
+	var got gen.Task
+	for time.Now().Before(deadline) {
+		got, _ = fx.q.GetTask(ctx, dTask.ID)
+		if got.Label == "next" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got.Label != "next" {
+		t.Fatalf("design task did not complete and transition (verify must not run): label=%q", got.Label)
+	}
+	probe.mu.Lock()
+	defer probe.mu.Unlock()
+	if len(probe.inputs) != 1 {
+		t.Fatalf("runs = %d", len(probe.inputs))
+	}
+	in := probe.inputs[0]
+	if in.DesignOutDir == "" || !probe.outOK[0] || !probe.repoOK[0] {
+		t.Errorf("design dirs missing during run: %+v out=%v repo=%v", in.DesignOutDir, probe.outOK, probe.repoOK)
+	}
+	if in.Runtime != nil || in.Task.Branch != "" {
+		t.Errorf("design run has runtime/branch: %+v %q", in.Runtime, in.Task.Branch)
+	}
+	if in.CurrentDesign == nil || len(in.CurrentDesign.Files) != 1 {
+		t.Errorf("current design = %+v", in.CurrentDesign)
+	}
+	if len(in.DesignCheckouts) != 1 || in.DesignCheckouts[0].RepoName != "main-repo" {
+		t.Errorf("checkouts = %+v", in.DesignCheckouts)
+	}
+	if _, err := os.Stat(in.DesignOutDir); !os.IsNotExist(err) {
+		t.Errorf("DESIGN_OUT not cleaned up: %v", err)
+	}
+	if got.Branch != "" || got.WorktreePath != "" {
+		t.Errorf("design task recorded branch/worktree: %q %q", got.Branch, got.WorktreePath)
+	}
+	if gitOut(t, fx.repo, "rev-parse", "HEAD") != headBefore || gitOut(t, fx.repo, "branch") != branches {
+		t.Error("repo HEAD/branches changed by a design run")
+	}
+	if countLines(gitOut(t, fx.repo, "worktree", "list")) != 1 {
+		t.Error("design worktree left behind")
+	}
+
+	// Build workflow task: worktree, no design dir.
+	bTask := fx.task(t, fx.buildWF)
+	probe.mu.Unlock()
+	d.sweep(ctx)
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		probe.mu.Lock()
+		n := len(probe.inputs)
+		probe.mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	probe.mu.Lock()
+	if len(probe.inputs) < 2 {
+		t.Fatalf("build run did not start (task %s)", bTask.ID)
+	}
+	bin := probe.inputs[1]
+	if bin.DesignOutDir != "" || bin.CurrentDesign != nil || bin.RepoPath == "" {
+		t.Errorf("build run got design input: %+v", bin)
+	}
+}

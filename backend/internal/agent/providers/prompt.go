@@ -18,6 +18,7 @@ func buildPrompt(input agent.RunInput) string {
 	writeRepoMapSection(&b, input)
 	writeGeneratedSection(&b, input.ChangeSet)
 	writeGeneratedSection(&b, input.CrossRepoSubtasks)
+	writeDesignSections(&b, input)
 	writeSubtaskConflictSection(&b, input)
 	writeSubtaskIntegrationSection(&b, input)
 	writeFileScopeSection(&b, input)
@@ -49,6 +50,7 @@ func buildPrompt(input agent.RunInput) string {
 // only the *new* information is sent as the next message.
 func buildResumePrompt(input agent.RunInput) string {
 	var b strings.Builder
+	writeDesignSections(&b, input)
 	writeHumanReplySection(&b, input)
 	writeSteeringNoteSection(&b, input)
 	writeHumanDecisionsSection(&b, input)

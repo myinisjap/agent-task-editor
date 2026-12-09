@@ -591,3 +591,13 @@ func checkArgvLimits(cli string, args []string) error {
 
 // stdinPrompt returns the prompt as a stdin reader (NULs stripped).
 func stdinPrompt(s string) io.Reader { return strings.NewReader(sanitizeNUL(s)) }
+
+// withDesignEnv appends DESIGN_OUT for design runs. Call it after mergeEnv so
+// an operator-supplied DESIGN_OUT cannot override it (the last duplicate wins
+// in a process environment).
+func withDesignEnv(env []string, input agent.RunInput) []string {
+	if input.DesignOutDir == "" {
+		return env
+	}
+	return append(env, "DESIGN_OUT="+input.DesignOutDir)
+}

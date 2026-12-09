@@ -2,10 +2,7 @@ package repomap
 
 import (
 	"context"
-	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,18 +19,11 @@ type BranchInfo struct {
 
 // DefaultBranch resolves the repo's default branch ref and its commit SHA.
 func DefaultBranch(ctx context.Context, repoPath string) (BranchInfo, error) {
-	ref, err := agent.DefaultBaseRef(ctx, repoPath)
+	ref, sha, err := agent.DefaultBranchSHA(ctx, repoPath)
 	if err != nil {
 		return BranchInfo{}, err
 	}
-	if !gitcmd.IsValidRef(ref) {
-		return BranchInfo{}, fmt.Errorf("unsafe default branch ref %q", ref)
-	}
-	out, err := gitcmd.Output(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
-	if err != nil {
-		return BranchInfo{}, fmt.Errorf("resolve %s: %w", ref, err)
-	}
-	return BranchInfo{Ref: ref, SHA: strings.TrimSpace(string(out))}, nil
+	return BranchInfo{Ref: ref, SHA: sha}, nil
 }
 
 // CommitsBehind counts commits on ref that are not in sha. -1 means unknown
@@ -84,91 +74,14 @@ func LayoutChanged(ctx context.Context, repoPath, sha, ref string) bool {
 }
 
 // Checkout is a scratch detached worktree of one commit, made read-only on
-// disk so even a run as the same OS user cannot modify it.
-type Checkout struct {
-	Dir      string
-	repoPath string
-}
+// disk. The implementation lives in the agent package (design runs reuse it;
+// repomap imports agent, so the helper cannot live here).
+type Checkout = agent.ScratchCheckout
 
 // NewCheckout adds a detached worktree of sha under a fresh temp dir. The
 // repo's own worktree dir and branches are untouched; nothing is pushed.
 func NewCheckout(ctx context.Context, repoPath, sha string) (*Checkout, error) {
-	if !gitcmd.IsValidRef(sha) {
-		return nil, fmt.Errorf("invalid sha %q", sha)
-	}
-	root, err := os.MkdirTemp("", "ate-repomap-")
-	if err != nil {
-		return nil, err
-	}
-	dir := filepath.Join(root, "repo")
-	lock := agent.RepoGitLock(repoPath)
-	lock.Lock()
-	out, err := gitcmd.Combined(ctx, repoPath, "worktree", "add", "--detach", dir, sha)
-	lock.Unlock()
-	if err != nil {
-		_ = os.RemoveAll(root)
-		return nil, fmt.Errorf("git worktree add: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	if err := os.Chmod(root, 0o755); err != nil {
-		_ = os.RemoveAll(root)
-		return nil, err
-	}
-	c := &Checkout{Dir: dir, repoPath: repoPath}
-	makeReadOnly(dir)
-	return c, nil
-}
-
-// Close removes the checkout and its git admin entry.
-func (c *Checkout) Close() {
-	if c == nil || c.Dir == "" {
-		return
-	}
-	makeWritable(c.Dir)
-	ctx := context.Background()
-	lock := agent.RepoGitLock(c.repoPath)
-	lock.Lock()
-	_ = gitcmd.Run(ctx, c.repoPath, "worktree", "remove", "--force", c.Dir)
-	_ = gitcmd.Run(ctx, c.repoPath, "worktree", "prune")
-	lock.Unlock()
-	_ = os.RemoveAll(filepath.Dir(c.Dir))
-	c.Dir = ""
-}
-
-func makeReadOnly(dir string) {
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.Type()&fs.ModeSymlink != 0 {
-			return nil
-		}
-		if info, ierr := d.Info(); ierr == nil {
-			_ = os.Chmod(p, info.Mode().Perm()&^0o222)
-		}
-		return nil
-	})
-}
-
-func makeWritable(dir string) {
-	// Directories first (top-down) so their children become reachable.
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if d != nil && d.Type()&fs.ModeSymlink == 0 {
-			if info, ierr := d.Info(); ierr == nil {
-				_ = os.Chmod(p, info.Mode().Perm()|0o200)
-			}
-		}
-		return nil
-	})
-}
-
-// IsReadOnly reports whether the checkout root rejects new files (used by
-// tests and as a post-condition before a run).
-func (c *Checkout) IsReadOnly() bool {
-	f, err := os.CreateTemp(c.Dir, ".probe-")
-	if err == nil {
-		name := f.Name()
-		_ = f.Close()
-		_ = os.Remove(name)
-		return false
-	}
-	return true
+	return agent.NewScratchCheckout(ctx, repoPath, sha, agent.ScratchOptions{})
 }
 
 // ExistingDocs returns the top-level doc files (AGENTS.md, CLAUDE.md, README*)

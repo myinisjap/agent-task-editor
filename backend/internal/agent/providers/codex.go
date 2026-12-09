@@ -317,6 +317,7 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 	}
 
 	env := mergeEnv(providerBaseEnv(codexEnvAllowlist), input.AgentConfig.Env)
+	env = withDesignEnv(env, input)
 	if envOverridesKey(input.AgentConfig.Env, "OPENAI_BASE_URL") {
 		// Custom endpoint from the provider config: don't send the backend's
 		// own inherited OpenAI key there (a key the config supplies is kept).

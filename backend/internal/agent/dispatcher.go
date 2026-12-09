@@ -919,12 +919,17 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	if err != nil {
 		return "", fmt.Errorf("get repo: %w", err)
 	}
+	isDesign := d.isDesignWorkflow(ctx, t.WorkflowID)
 
 	// Only a local stat happens here. A missing worktree is provisioned later,
 	// from the pool worker (see worktreeSetup / Pool.setupWorktree), because
 	// provisioning runs `git fetch --prune`, which can block on the network and
 	// must never stall the single-threaded sweep or a DispatchReply request.
-	workDir, haveWorktree := existingWorktree(t)
+	var workDir string
+	var haveWorktree bool
+	if !isDesign {
+		workDir, haveWorktree = existingWorktree(t)
+	}
 
 	runID := uuid.NewString()
 	log = log.With("run_id", runID)
@@ -955,9 +960,12 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	// Pool.prepareRuntime) so a slow/cold install can never block the
 	// single-threaded sweep loop or a DispatchReply request. A malformed
 	// stored config is still caught here, before the job is ever submitted.
-	runtimeSpec, err := d.resolveRuntimeSpec(repo, workDir)
-	if err != nil {
-		return "", d.escalateRuntimePrepFailure(ctx, t, runID, err, log)
+	var runtimeSpec *RuntimeSpec
+	if !isDesign { // design checkouts are read-only: no toolchain prep
+		runtimeSpec, err = d.resolveRuntimeSpec(repo, workDir)
+		if err != nil {
+			return "", d.escalateRuntimePrepFailure(ctx, t, runID, err, log)
+		}
 	}
 
 	// Record the human's reply at the top of the new run's log so the
@@ -1000,7 +1008,13 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 		}
 	}
 	var setup func(context.Context) (WorktreeResult, error)
-	if prReview != nil {
+	var setupDesign func(context.Context) (*DesignRun, error)
+	var currentDesign *DesignIndex
+	if isDesign {
+		var revID string
+		revID, currentDesign = d.loadDesignIndex(ctx, t.ID)
+		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, d.relatedRepoIDs(ctx, t.ID), log)
+	} else if prReview != nil {
 		// Always (re)provision: a re-review must reset to the new PR head.
 		setup = d.prWorktreeSetup(t, repo, prReview, agentCfg.Provider, matched.ID, log)
 	} else if !haveWorktree {
@@ -1068,7 +1082,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	// work agent the conflict context so it resolves the merges on this branch.
 	var subtaskIntegration *string
 	var subtaskConflicts *string
-	if d.Subtasks != nil {
+	if d.Subtasks != nil && !isDesign {
 		subtaskIntegration = d.Subtasks.BuildIntegrationContext(ctx, t.ID, repo.VerifyCommand)
 		if subtaskIntegration == nil {
 			subtaskConflicts = d.Subtasks.BuildConflictContext(ctx, t.ID)
@@ -1098,6 +1112,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 		RunID:         runID,
 		Provider:      provider,
 		SetupWorktree: setup,
+		SetupDesign:   setupDesign,
 		SelectLessons: d.lessonSelector(t, log),
 		Input: RunInput{
 			RunID:                runID,
@@ -1126,6 +1141,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			ChangeSet:            d.changeSetSection(ctx, t, matched.ID),
 			CrossRepoSubtasks:    d.crossRepoSubtasksSection(ctx, t, agentCfg, matched.ID),
 			PRReview:             prReview,
+			CurrentDesign:        currentDesign,
 		},
 	})
 	if !enqueued {
