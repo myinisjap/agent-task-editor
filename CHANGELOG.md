@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- Design tab: Changes mode compares the selected revision with the "Compare with" revision. Markdown docs show a line diff like the Diff tab, and HTML mockups show both revisions side by side in sandboxed frames.
 - **Sandboxed HTML mockup viewer** in the Design tab: mockups render in an `<iframe sandbox="allow-scripts">` (never same-origin) via `srcdoc`, with the design CSP injected as a meta tag, a Desktop 1280 / Tablet 820 / Phone 390 viewport toggle, zoom-to-fit, and open-in-new-tab (a noopener blob wrapper that keeps the mockup sandboxed).
 - Design tab on Task Detail for design-workflow tasks (replaces Diff): revision and compare-with selectors, file list grouped Docs/Mockups/Other with changed/new/unchanged dots, markdown viewer (GFM tables, heading outline, Rendered/Source toggle), inline images, and a read-only proposed tasks table.
 - **Design revision retention:** the log-retention pruner keeps the newest 10 revisions per design task in full and trims older ones to their markdown files; approved and referenced revisions are never trimmed. Configurable (`design_revisions_keep`, 0 disables) on the Health page's log retention form (migration 108).

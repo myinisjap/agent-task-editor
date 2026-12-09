@@ -10,7 +10,7 @@ vi.mock('../../api/client', async (orig) => {
     ...mod,
     api: {
       ...mod.api,
-      design: { get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
+      design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
     },
   }
 })
@@ -120,5 +120,69 @@ describe('DesignTab', () => {
     await screen.findByText('Build thing')
     await user.click(screen.getByText('Build thing'))
     expect(screen.getByText('it').tagName).toBe('STRONG')
+  })
+
+  const DIFF = `diff --git a/other.md b/other.md
+--- a/other.md
++++ b/other.md
+@@ -1,1 +1,1 @@
+-zzold
++zznew
+diff --git a/spec.md b/spec.md
+--- a/spec.md
++++ b/spec.md
+@@ -1,1 +1,1 @@
+-oldline
++newline
+`
+
+  it('markdown Changes shows only this file diff; None disables it', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.design.diff).mockResolvedValue({ from: 1, to: 2, diff: DIFF })
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await user.click(screen.getByRole('button', { name: 'Changes' }))
+    expect(await screen.findByText('newline')).toBeInTheDocument()
+    expect(screen.getByText('oldline')).toBeInTheDocument()
+    expect(screen.queryByText('zznew')).not.toBeInTheDocument()
+    expect(api.design.diff).toHaveBeenCalledWith('t1', 1, 2)
+    await user.selectOptions(screen.getByLabelText('Compare with'), '')
+    expect(screen.getByRole('button', { name: 'Changes' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rendered' })).toHaveAttribute('aria-pressed', 'true'))
+  })
+
+  it('shows diff fetch errors', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.design.diff).mockRejectedValue(new Error('boom diff'))
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await user.click(screen.getByRole('button', { name: 'Changes' }))
+    expect(await screen.findByText('boom diff')).toBeInTheDocument()
+  })
+
+  it('html Changes shows both revisions in sandboxed iframes', async () => {
+    const user = userEvent.setup()
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await user.click(screen.getByRole('button', { name: /m\.html/ }))
+    await user.click(screen.getByRole('button', { name: 'Changes' }))
+    await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(2))
+    document.querySelectorAll('iframe').forEach((f) => expect(f.getAttribute('sandbox')).toBe('allow-scripts'))
+    expect(screen.getAllByText('Rev 1').some((e) => e.tagName === 'P')).toBe(true)
+    expect(screen.getByText('Rev 2 (current)')).toBeInTheDocument()
+    expect(api.design.fetchFileText).toHaveBeenCalledWith('t1', 1, 'm.html')
+    expect(api.design.fetchFileText).toHaveBeenCalledWith('t1', 2, 'm.html')
+  })
+
+  it('html new in current revision shows Not in rev', async () => {
+    const user = userEvent.setup()
+    const a2 = view(2, [art('spec.md', 'markdown', '2'), art('n.html', 'html', '1')])
+    vi.mocked(api.design.get).mockResolvedValue(a2)
+    vi.mocked(api.design.revision).mockImplementation(async (_t, n) => (n === 1 ? v1 : a2))
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await user.click(screen.getByRole('button', { name: /n\.html/ }))
+    await user.click(screen.getByRole('button', { name: 'Changes' }))
+    expect(await screen.findByText('Not in rev 1')).toBeInTheDocument()
   })
 })
