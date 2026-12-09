@@ -214,7 +214,7 @@ The full profile has everything the stdio server has, plus (read tools first):
 | `approve_design` | Approve a design gate at `revision` (must be the latest; see `get_design`) and create its build tasks; optional `target_workflow_id`, `target_label`, per-task `tasks` overrides and `note`. The only way to approve a design gate (`approve_task` returns 400 there). The repo-save option is not exposed. Chat tokens are allowed `POST /tasks/{id}/design/approve` and the three design GET routes |
 | `archive_task` | Archive a task (or unarchive it with `archived: false`); works on any label and removes the task's worktree |
 | `cancel_run` | Stop a running agent run (defaults to the task's active run) |
-| `rerun_task` | Clear the active run and failure count so an agent picks the task up again |
+| `rerun_task` | Release the dispatch lock and reset the failure count so an agent picks the task up again; fails (409) while a run is pending/running, so `cancel_run` first |
 | `create_pr` | Push the task's branch and open a GitHub PR, returning its URL; idempotent (returns the existing PR). Needs a provisioned branch and a GitHub remote |
 
 The admin profile adds:

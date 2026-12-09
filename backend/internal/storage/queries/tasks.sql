@@ -173,9 +173,8 @@ UPDATE tasks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 UPDATE task_git SET worktree_path = '' WHERE task_id = ?;
 
 -- name: ClearActiveAgentRun :exec
--- Unconditional clear, keyed only on task id. Reserved for Rerun (an explicit
--- human "force re-run" that must clear the lock even if it belongs to a
--- stale/foreign run). Every other caller that acts on behalf of a specific
+-- UNUSED -- do not call (ADR 0003). Unconditional clear, keyed only on task id.
+-- Rerun is owner-scoped too. Any caller acting on behalf of a specific
 -- run must use the owner-scoped ClearActiveAgentRunIfOwner below instead --
 -- otherwise a finished run can wipe a lock a concurrent (re-)dispatch has
 -- since taken, letting two agents share one worktree (see issue #244).

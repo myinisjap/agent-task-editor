@@ -90,18 +90,19 @@ func parsePageLimit(raw string, def, max int) int {
 }
 
 type TasksHandler struct {
-	changeSets        ChangeSetChecker
-	q                 *gen.Queries
-	engine            *workflow.Engine
-	uploadDir         string
-	designRejectedDir string
-	canceller         RunCanceller
-	dispatcher        ReplyDispatcher
-	waker             DispatchWaker
-	blockReasons      BlockReasonResolver
-	wb                *writeback.Writeback
-	pr                *prflow.Service // optional change-set-aware PR service
-	pub               TaskEventPublisher
+	beforeRerunRelease func() // test seam: between the run read and CAS release in Rerun
+	changeSets         ChangeSetChecker
+	q                  *gen.Queries
+	engine             *workflow.Engine
+	uploadDir          string
+	designRejectedDir  string
+	canceller          RunCanceller
+	dispatcher         ReplyDispatcher
+	waker              DispatchWaker
+	blockReasons       BlockReasonResolver
+	wb                 *writeback.Writeback
+	pr                 *prflow.Service // optional change-set-aware PR service
+	pub                TaskEventPublisher
 	// apub receives autonomy hold/undo events (main passes the fan-out so the
 	// notifier sees task.autonomy_held). Falls back to pub.
 	apub TaskEventPublisher
@@ -832,6 +833,13 @@ func (h *TasksHandler) DismissSideEffects(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// errRerunInProgress is the 409 message when Rerun finds a live run.
+const errRerunInProgress = "task has a run in progress; cancel it first"
+
+// Rerun releases the dispatch lock so the task is re-dispatched with a fresh
+// failure budget. It refuses (409) while the active run is pending/running, and
+// releases the lock owner-scoped (compare-and-swap on the run id it read) so a
+// run claimed in between is never dropped (ADR 0003).
 func (h *TasksHandler) Rerun(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
 	rerunTask, gerr := h.q.GetTask(r.Context(), taskID)
@@ -842,9 +850,30 @@ func (h *TasksHandler) Rerun(w http.ResponseWriter, r *http.Request) {
 	if h.rejectIfDesignLocked(r.Context(), w, rerunTask) {
 		return
 	}
-	if err := h.q.ClearActiveAgentRun(r.Context(), taskID); err != nil {
-		Err(w, http.StatusInternalServerError, err.Error())
-		return
+	if rerunTask.ActiveAgentRunID != nil {
+		activeID := *rerunTask.ActiveAgentRunID
+		run, err := h.q.GetAgentRun(r.Context(), activeID)
+		switch {
+		case err == nil && (run.Status == "running" || run.Status == "pending"):
+			Err(w, http.StatusConflict, errRerunInProgress)
+			return
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if h.beforeRerunRelease != nil {
+			h.beforeRerunRelease()
+		}
+		n, err := h.q.ClearActiveAgentRunIfOwner(r.Context(), gen.ClearActiveAgentRunIfOwnerParams{ID: taskID, ActiveAgentRunID: &activeID})
+		if err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if n == 0 {
+			// The lock moved (a new run was claimed) since we read it.
+			Err(w, http.StatusConflict, errRerunInProgress)
+			return
+		}
 	}
 	// An explicit human re-run starts with a fresh consecutive-failure budget.
 	if err := h.q.ResetTaskFailureCount(r.Context(), taskID); err != nil {

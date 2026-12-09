@@ -399,7 +399,7 @@ export default function TaskDetailPage() {
       setRetriedRunId(selectedRun)
       refreshRuns()
     } catch (e: any) {
-      setActionError(e.message ?? String(e))
+      setActionError(errMessage(e))
     } finally {
       setActionPending(false)
     }
