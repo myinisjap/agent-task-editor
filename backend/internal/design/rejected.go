@@ -25,7 +25,7 @@ const RejectedMaxAge = 30 * 24 * time.Hour
 const rejectedTmpPrefix = ".tmp-"
 
 func validTaskSegment(id string) bool {
-	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\\x00") && !strings.HasPrefix(id, ".")
+	return id != "" && id != "." && id != ".." && filepath.Base(id) == id && !strings.Contains(id, "..") && !strings.ContainsAny(id, "/\\\x00") && !strings.HasPrefix(id, ".")
 }
 
 // RejectedDir returns the retained dir for a task, or "" if disabled/invalid.
@@ -33,7 +33,7 @@ func RejectedDir(root, taskID string) string {
 	if root == "" || !validTaskSegment(taskID) {
 		return ""
 	}
-	return filepath.Join(root, taskID)
+	return filepath.Join(root, filepath.Base(taskID))
 }
 
 // existingRejectedDir resolves the retained dir by matching taskID against the
