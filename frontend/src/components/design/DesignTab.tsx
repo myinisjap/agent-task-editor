@@ -6,6 +6,7 @@ import DesignViewer from './DesignViewer'
 import ProposedTasksTable from './ProposedTasksTable'
 import { useDiffComments } from '../task-detail/useDiffComments'
 import { compareArtifacts, groupArtifacts, openCommentCounts } from './designFiles'
+import DesignSaveStatus from './DesignSaveStatus'
 import DesignLinks from './DesignLinks'
 
 interface Props {
@@ -134,6 +135,7 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun, approved 
         proposedCount={cur.proposed_tasks.length}
         onOpenRun={onOpenRun}
       />
+      {cur.approval?.save_to_repo && <DesignSaveStatus key={`${cur.approval.id}:${cur.approval.save_status}`} taskId={taskId} approval={cur.approval} />}
       <div className="flex flex-col md:flex-row gap-3">
         <DesignFileList artifacts={cur.artifacts} dots={dots} selectedPath={selectedPath} onSelect={setSelectedPath}
           commentCounts={openCommentCounts(diffComments)}

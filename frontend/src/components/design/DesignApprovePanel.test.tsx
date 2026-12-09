@@ -18,7 +18,7 @@ const pt = (ordinal: number, depends_on: number[], extra = {}) => ({
 })
 const view = {
   revision: { id: 'rv', number: 3 }, proposed_tasks: [pt(1, [], { repo_id: 'r1', related_repo_ids: ['r2'] }), pt(2, [1]), pt(3, [2])],
-  approval: null,
+  approval: null, save_default_path: 'docs/designs/my-design/',
 }
 const lbl = (name: string, is_terminal = 0) => ({ name, is_terminal })
 
@@ -99,10 +99,10 @@ describe('DesignApprovePanel', () => {
     ])
   })
 
-  it('sends edited title and the note; save checkbox is disabled', async () => {
+  it('sends edited title and the note; save is off by default', async () => {
     const onClose = await open()
-    expect(screen.getByRole('checkbox', { name: /Save design to repo/ })).toBeDisabled()
-    expect(screen.getByText('Coming soon')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Save design to repo/ })).not.toBeChecked()
+    expect(screen.queryByLabelText('Save path')).toBeNull()
     await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     const input = screen.getByLabelText('Title for T1')
     await userEvent.clear(input)
@@ -125,5 +125,30 @@ describe('DesignApprovePanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('boom')
     expect(screen.getByRole('alert')).toHaveTextContent('Reload: the design changed or moved')
     expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('DesignApprovePanel save to repo', () => {
+  const approveBtn = () => screen.getByRole('button', { name: /^Approve/ })
+
+  it('prefills the path, validates it, and sends save in the request', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Save design to repo/ }))
+    const path = screen.getByLabelText('Save path')
+    expect(path).toHaveValue('docs/designs/my-design/')
+    expect(screen.getByRole('radio', { name: /Own docs PR/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /first task/ })).toBeDisabled()
+    expect(approveBtn()).toBeEnabled()
+
+    await userEvent.clear(path)
+    await userEvent.type(path, '../x')
+    expect(screen.getByText("Path must not contain '..'")).toBeInTheDocument()
+    expect(approveBtn()).toBeDisabled()
+
+    await userEvent.clear(path)
+    await userEvent.type(path, 'docs/mine')
+    await userEvent.click(approveBtn())
+    await waitFor(() => expect(m.approve).toHaveBeenCalled())
+    expect(m.approve.mock.calls[0][1].save).toEqual({ enabled: true, path: 'docs/mine', mode: 'own_pr' })
   })
 })
