@@ -261,7 +261,7 @@ export default function DesignApprovePanel({
               value={wfId}
               onChange={(e) => { setWfId(e.target.value); setLabel(pickLabel(e.target.value)) }}
             >
-              {buildWfs.map((w) => <option key={w.id} value={w.id}>{w.display_name || w.name}</option>)}
+              {buildWfs.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           </label>
           <label className="block">
