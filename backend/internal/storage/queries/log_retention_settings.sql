@@ -5,15 +5,16 @@
 -- internal/logretention.Pruner.Run.
 
 -- name: GetLogRetentionSettings :one
-SELECT id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at FROM log_retention_settings WHERE id = 1;
+SELECT id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at FROM log_retention_settings WHERE id = 1;
 
 -- name: UpsertLogRetentionSettings :one
-INSERT INTO log_retention_settings (id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at)
-VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+INSERT INTO log_retention_settings (id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO UPDATE SET
     days = excluded.days,
     interval_seconds = excluded.interval_seconds,
     archive_enabled = excluded.archive_enabled,
     archive_retention_days = excluded.archive_retention_days,
+    design_revisions_keep = excluded.design_revisions_keep,
     updated_at = CURRENT_TIMESTAMP
-RETURNING id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at;
+RETURNING id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at;

@@ -202,6 +202,18 @@ func (q *Queries) CreateDesignRevision(ctx context.Context, arg CreateDesignRevi
 	return i, err
 }
 
+const deleteNonMarkdownDesignArtifacts = `-- name: DeleteNonMarkdownDesignArtifacts :execrows
+DELETE FROM design_artifacts WHERE revision_id = ? AND kind <> 'markdown'
+`
+
+func (q *Queries) DeleteNonMarkdownDesignArtifacts(ctx context.Context, revisionID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNonMarkdownDesignArtifacts, revisionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getDesignApprovalForTask = `-- name: GetDesignApprovalForTask :one
 SELECT id, task_id, revision_id, actor_id, target_workflow_id, target_label, created_task_ids, save_to_repo, save_path, save_status, save_pr_url, save_error, note, created_at FROM design_approvals WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1
 `
@@ -544,6 +556,49 @@ func (q *Queries) ListDesignRevisions(ctx context.Context, taskID string) ([]Des
 	return items, nil
 }
 
+const listPrunableDesignRevisions = `-- name: ListPrunableDesignRevisions :many
+SELECT r.id FROM design_revisions r
+WHERE r.id > ?1
+  AND (SELECT COUNT(*) FROM design_revisions r2
+       WHERE r2.task_id = r.task_id AND r2.number > r.number) >= CAST(?2 AS INTEGER)
+  AND NOT EXISTS (SELECT 1 FROM design_approvals a WHERE a.revision_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM design_references d WHERE d.revision_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.design_revision_id = r.id)
+  AND EXISTS (SELECT 1 FROM design_artifacts x WHERE x.revision_id = r.id AND x.kind <> 'markdown')
+ORDER BY r.id LIMIT ?3
+`
+
+type ListPrunableDesignRevisionsParams struct {
+	Cursor string `json:"cursor"`
+	Keep   int64  `json:"keep"`
+	Lim    int64  `json:"lim"`
+}
+
+// Revisions outside the newest `keep` for their task that still have
+// non-markdown artifacts and aren't approved/referenced/task-origin.
+func (q *Queries) ListPrunableDesignRevisions(ctx context.Context, arg ListPrunableDesignRevisionsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPrunableDesignRevisions, arg.Cursor, arg.Keep, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasksByDesignTask = `-- name: ListTasksByDesignTask :many
 SELECT id, title, description, type, label, repo_id, workflow_id, current_agent_run_id, agent_notes, active_agent_run_id, created_at, updated_at, branch, worktree_path, base_ref, attachments, git_state, paused, transient_retry_count, next_retry_at, source, source_ref, archived, pr_url, parent_task_id, created_by_run_id, merge_status, max_cost_usd, priority, writeback_in_progress_sent, writeback_pr_commented, writeback_closed, source_state, source_state_at, pr_mergeable, cost_warned, matched_rule_id, consecutive_failure_count, always_ask, design_task_id, design_revision_id FROM tasks_full WHERE design_task_id = ? ORDER BY created_at ASC
 `
@@ -622,6 +677,17 @@ func (q *Queries) NextDesignRevisionNumber(ctx context.Context, taskID string) (
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const recomputeDesignRevisionBytes = `-- name: RecomputeDesignRevisionBytes :exec
+UPDATE design_revisions SET total_bytes =
+  (SELECT COALESCE(SUM(size),0) FROM design_artifacts WHERE revision_id = design_revisions.id)
+WHERE design_revisions.id = ?
+`
+
+func (q *Queries) RecomputeDesignRevisionBytes(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, recomputeDesignRevisionBytes, id)
+	return err
 }
 
 const setTaskDesignOrigin = `-- name: SetTaskDesignOrigin :exec

@@ -104,6 +104,7 @@ sql:
       - "internal/storage/migrations/105_run_cost_model.up.sql"
       - "internal/storage/migrations/106_design_workflow.up.sql"
       - "internal/storage/migrations/107_repo_design_kit.up.sql"
+      - "internal/storage/migrations/108_design_revision_retention.up.sql"
     gen:
       go:
         package: "gen"

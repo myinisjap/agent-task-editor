@@ -34,16 +34,18 @@ type logRetentionSettingsResponse struct {
 	IntervalSeconds      int64     `json:"interval_seconds"`
 	ArchiveEnabled       bool      `json:"archive_enabled"`
 	ArchiveRetentionDays int       `json:"archive_retention_days"`
+	DesignRevisionsKeep  int       `json:"design_revisions_keep"`
 	ArchiveDirConfigured bool      `json:"archive_dir_configured"`
 	UpdatedAt            time.Time `json:"updated_at"`
 }
 
-func (h *LogRetentionSettingsHandler) respond(days, interval, archiveEnabled, archiveRetention int64, updatedAt time.Time) logRetentionSettingsResponse {
+func (h *LogRetentionSettingsHandler) respond(days, interval, archiveEnabled, archiveRetention, designKeep int64, updatedAt time.Time) logRetentionSettingsResponse {
 	return logRetentionSettingsResponse{
 		Days:                 int(days),
 		IntervalSeconds:      interval,
 		ArchiveEnabled:       archiveEnabled != 0,
 		ArchiveRetentionDays: int(archiveRetention),
+		DesignRevisionsKeep:  int(designKeep),
 		ArchiveDirConfigured: h.archiveDir != "",
 		UpdatedAt:            updatedAt,
 	}
@@ -58,7 +60,7 @@ func (h *LogRetentionSettingsHandler) Get(w http.ResponseWriter, r *http.Request
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.UpdatedAt))
+	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.DesignRevisionsKeep, row.UpdatedAt))
 }
 
 // logRetentionSettingsBody is the update request payload.
@@ -68,6 +70,7 @@ type logRetentionSettingsBody struct {
 	// Pointers: an omitted field keeps the stored value (old clients).
 	ArchiveEnabled       *bool `json:"archive_enabled"`
 	ArchiveRetentionDays *int  `json:"archive_retention_days"`
+	DesignRevisionsKeep  *int  `json:"design_revisions_keep"`
 }
 
 // Update validates and persists new log retention settings. The pruner
@@ -95,6 +98,10 @@ func (h *LogRetentionSettingsHandler) Update(w http.ResponseWriter, r *http.Requ
 		Err(w, http.StatusBadRequest, "archive_retention_days must be 0 (keep forever) or greater")
 		return
 	}
+	if body.DesignRevisionsKeep != nil && *body.DesignRevisionsKeep < 0 {
+		Err(w, http.StatusBadRequest, "design_revisions_keep must be 0 (disabled) or greater")
+		return
+	}
 	cur, err := h.q.GetLogRetentionSettings(r.Context())
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -112,15 +119,21 @@ func (h *LogRetentionSettingsHandler) Update(w http.ResponseWriter, r *http.Requ
 		archiveRetention = int64(*body.ArchiveRetentionDays)
 	}
 
+	designKeep := cur.DesignRevisionsKeep
+	if body.DesignRevisionsKeep != nil {
+		designKeep = int64(*body.DesignRevisionsKeep)
+	}
+
 	row, err := h.q.UpsertLogRetentionSettings(r.Context(), gen.UpsertLogRetentionSettingsParams{
 		Days:                 int64(body.Days),
 		IntervalSeconds:      body.IntervalSeconds,
 		ArchiveEnabled:       archiveEnabled,
 		ArchiveRetentionDays: archiveRetention,
+		DesignRevisionsKeep:  designKeep,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.UpdatedAt))
+	JSON(w, http.StatusOK, h.respond(row.Days, row.IntervalSeconds, row.ArchiveEnabled, row.ArchiveRetentionDays, row.DesignRevisionsKeep, row.UpdatedAt))
 }

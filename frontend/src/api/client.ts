@@ -746,7 +746,7 @@ export const api = {
   },
   logRetention: {
     getSettings: () => request<LogRetentionSettings>('/log-retention/settings'),
-    updateSettings: (body: { days: number; interval_seconds: number; archive_enabled?: boolean; archive_retention_days?: number }) =>
+    updateSettings: (body: { days: number; interval_seconds: number; archive_enabled?: boolean; archive_retention_days?: number; design_revisions_keep?: number }) =>
       request<LogRetentionSettings>('/log-retention/settings', { method: 'PUT', body: JSON.stringify(body) }),
   },
   modelPricing: {
