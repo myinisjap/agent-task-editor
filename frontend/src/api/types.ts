@@ -74,6 +74,8 @@ export interface paths {
                          * @enum {integer}
                          */
                         priority?: -1 | 0 | 1 | 2;
+                        /** @description Approved design task ids a new task in a design workflow follows up (stored in design_references; the designer receives them as read-only references, at most 5). 400 when the workflow is not a design workflow or a reference is not an approved design. */
+                        reference_design_task_ids?: string[];
                         /** @description Other repo ids this change also touches (ADR 0041). repo_id stays the primary repo. Naming repos is the per-task opt-in for cross-repo create_subtask; the planner prompt lists them and asks for one child per repo. Entries must exist, be distinct and differ from repo_id. */
                         related_repo_ids?: string[];
                         /** @description Child tasks created in the same transaction as the task, with parent→child dependency edges (like create_subtask). At most 10. Children land on the workflow's human-gate (agent_ignore) label; 422 if the workflow has none. Not supported by templates or schedules. */
@@ -92,6 +94,7 @@ export interface paths {
                         workflow_id?: string;
                         label?: string;
                         priority?: number;
+                        reference_design_task_ids?: string[];
                         related_repo_ids?: string[];
                         /** @description JSON array of {repo_id, title, description} */
                         children?: string;
@@ -144,7 +147,7 @@ export interface paths {
         put?: never;
         /**
          * Apply one action to many tasks
-         * @description Applies a single action to every task in ids. Each task is processed independently — one failure doesn't abort the rest. Returns 200 if every task succeeded, 207 if any failed; the per-task results array reports each outcome either way. "move" transitions are validated through the workflow engine exactly like PATCH /tasks/{id}/label, including refusing (as a per-task failure, not a request error) any task whose active agent run is still live (pending/running) — the same rule PATCH /tasks/{id}/label enforces with a 409.
+         * @description Applies a single action to every task in ids. Each task is processed independently — one failure doesn't abort the rest. Returns 200 if every task succeeded, 207 if any failed; the per-task results array reports each outcome either way. "move" transitions are validated through the workflow engine exactly like PATCH /tasks/{id}/label, including refusing (as a per-task failure, not a request error) any task whose active agent run is still live (pending/running) — the same rule PATCH /tasks/{id}/label enforces with a 409. Approved designs (design-workflow tasks on their terminal label) are refused the same way, with the message "approved designs can't be reopened; start a new design from it".
          */
         post: {
             parameters: {
@@ -370,7 +373,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run (POST /tasks/{id}/runs/{run_id}/cancel) before moving its label. */
+                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run (POST /tasks/{id}/runs/{run_id}/cancel) before moving its label. Also 409 for an approved design (a design-workflow task on its terminal label), force or not: "approved designs can't be reopened; start a new design from it". */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2020,6 +2023,13 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description Approved design (design-workflow task on its terminal label) can't be rerun */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -2403,6 +2413,119 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a follow-up design from an approved design
+         * @description Creates a new task in the same design workflow (on its `idea` label, else the workflow's default start label) that references the approved source design, plus any extra approved designs in `reference_task_ids` (at most 5 references in total). 409 when the source is not an approved design (a design task on its terminal label with an approval); 400 when an extra reference is unknown or not approved.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["DesignFollowUpRequest"];
+                };
+            };
+            responses: {
+                /** @description Follow-up task created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Task"];
+                    };
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Task not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Source task is not an approved design */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/design/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Designs this design is based on and designs that follow it up
+         * @description Works before the first revision exists (a fresh follow-up has no design yet, so `GET /tasks/{id}/design` is 404).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignLinks"];
+                    };
+                };
+                /** @description Task not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11329,6 +11452,27 @@ export interface components {
             revision_id: string;
             /** Format: int64 */
             number: number;
+        };
+        DesignFollowUpRequest: {
+            /** @description Defaults to 'Follow-up: <source title>' */
+            title?: string;
+            description?: string;
+            /** @description Extra approved designs to reference (the source is always referenced) */
+            reference_task_ids?: string[];
+        };
+        DesignLink: {
+            task_id: string;
+            title: string;
+            label: string;
+            /**
+             * Format: int64
+             * @description Approved revision referenced (based_on only)
+             */
+            revision_number?: number;
+        };
+        DesignLinks: {
+            based_on: components["schemas"]["DesignLink"][];
+            follow_ups: components["schemas"]["DesignLink"][];
         };
         DesignApproveRequest: {
             /** Format: int64 */

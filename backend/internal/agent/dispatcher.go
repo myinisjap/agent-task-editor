@@ -50,6 +50,9 @@ type Dispatcher struct {
 	// RepoMap supplies the generated REPO MAP prompt section (optional - nil
 	// disables it). See repomap.Service.PromptSection and docs/repo-map.md.
 	RepoMap RepoMapSource
+	// BoardBaseURL is cfg.NotifyBaseURL, used for the design link in the DESIGN
+	// CONTEXT prompt section ("" = no link).
+	BoardBaseURL string
 	// Publisher broadcasts WS events (optional — no-op when nil). Used by the
 	// cost-budget guard (see checkCostBudget) to publish task.needs_human
 	// when a sweep-dispatch is skipped for budget-exhaustion, mirroring how
@@ -1010,10 +1013,12 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	var setup func(context.Context) (WorktreeResult, error)
 	var setupDesign func(context.Context) (*DesignRun, error)
 	var currentDesign *DesignIndex
+	var designRefs []DesignReference
 	if isDesign {
 		var revID string
 		revID, currentDesign = d.loadDesignIndex(ctx, t.ID)
-		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, d.relatedRepoIDs(ctx, t.ID), log)
+		designRefs = d.loadDesignReferences(ctx, t.ID)
+		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, designRefs, d.relatedRepoIDs(ctx, t.ID), log)
 	} else if prReview != nil {
 		// Always (re)provision: a re-review must reset to the new PR head.
 		setup = d.prWorktreeSetup(t, repo, prReview, agentCfg.Provider, matched.ID, log)
@@ -1139,9 +1144,11 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			Runtime:              runtimeSpec,
 			RepoMap:              d.repoMapSection(ctx, t, matched.ID),
 			ChangeSet:            d.changeSetSection(ctx, t, matched.ID),
+			DesignContext:        d.designContextSection(ctx, t),
 			CrossRepoSubtasks:    d.crossRepoSubtasksSection(ctx, t, agentCfg, matched.ID),
 			PRReview:             prReview,
 			CurrentDesign:        currentDesign,
+			DesignReferences:     designRefs,
 		},
 	})
 	if !enqueued {

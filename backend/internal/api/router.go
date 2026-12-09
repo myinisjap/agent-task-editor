@@ -332,6 +332,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Get("/tasks/{id}/design/diff", tasksH.DesignDiff)
 			r.Post("/tasks/{id}/design/approve", tasksH.ApproveDesign)
 			r.Post("/tasks/{id}/design/save", tasksH.RetryDesignSave)
+			r.Post("/tasks/{id}/design/follow-up", tasksH.FollowUp)
+			r.Get("/tasks/{id}/design/links", tasksH.DesignLinks)
 			r.Get("/tasks/{id}/review-brief", handlers.NewReviewBriefHandler(q, briefCache).Get)
 			r.Get("/tasks/{id}/autonomy-decision", handlers.NewAutonomyHandler(q).GetDecision)
 			r.Post("/tasks/{id}/autonomy/hold", tasksH.HoldAutonomy)

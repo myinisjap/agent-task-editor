@@ -108,6 +108,12 @@ func newApproveFixture(t *testing.T) *approveFixture {
 	r.Post("/tasks/{id}/design/save", h.RetryDesignSave)
 	r.Get("/tasks/{id}/design", h.GetDesign)
 	r.Post("/tasks/{id}/approve", h.Approve)
+	r.Post("/tasks", h.Create)
+	r.Post("/tasks/bulk", h.Bulk)
+	r.Patch("/tasks/{id}/label", h.MoveLabel)
+	r.Post("/tasks/{id}/rerun", h.Rerun)
+	r.Post("/tasks/{id}/design/follow-up", h.FollowUp)
+	r.Get("/tasks/{id}/design/links", h.DesignLinks)
 	f.r = r
 	return f
 }

@@ -258,6 +258,15 @@ Approves a design revision (see [designs.md](designs.md)). Body: `{revision, tar
 Retries (or enables) saving an approved design. Optional body `{path?}` overrides the stored path. Returns `202` with the approval (`save_status` `pending`); the result lands asynchronously. `400` for a non-design task, invalid path or no forge remote, `404` when the design is not approved, `409` when the docs PR is already open/merged or a save is running.
 
 
+### `POST /tasks/{id}/design/follow-up`
+Starts a follow-up design from an approved design. Body: `{title?, description?, reference_task_ids?}`; the title defaults to `Follow-up: <source title>`. Creates a task in the same design workflow (on `idea`, else the workflow's default start label, same repo and related repos) that references the source plus any extra approved designs (at most 5 references). `201` with the task. `400` when an extra reference is unknown or not an approved design, `404` unknown task, `409` when the source is not an approved design.
+
+### `GET /tasks/{id}/design/links`
+`{based_on: [{task_id, title, label, revision_number}], follow_ups: [{task_id, title, label}]}`: the approved designs this task references and the designs that reference it. Works before the first revision exists.
+
+### Approved design lock
+A design-workflow task on its terminal label can't change label: `PATCH /tasks/{id}/label` (including `force`), `POST /tasks/{id}/rerun`, `approve`, `reject` and bulk `move` return `409` (bulk: a per-task failure) with `approved designs can't be reopened; start a new design from it`. `POST /tasks` accepts `reference_design_task_ids` (design workflows only; each must be an approved design, else `400`).
+
 ### `GET /tasks/{id}/review-brief`
 Deterministic review brief for a task waiting on a human (see
 [workflows.md § Review brief](workflows.md#review-brief)). Returns `human_gate`,

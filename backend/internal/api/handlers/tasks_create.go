@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 )
 
 // childInput is one entry of POST /tasks "children" (ADR 0041 stage 4).
@@ -28,6 +29,8 @@ type createTaskInput struct {
 	Priority                                            int
 	RelatedRepoIDs                                      []string
 	Children                                            []childInput
+	// ReferenceDesignTaskIDs are approved designs a new design task follows up.
+	ReferenceDesignTaskIDs []string
 	// hasMulti is true when related_repo_ids or children was supplied; it
 	// switches on the extra validation, transaction and response shape.
 	hasMulti bool
@@ -96,6 +99,7 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.MultipartForm != nil {
 			in.RelatedRepoIDs = r.MultipartForm.Value["related_repo_ids"]
+			in.ReferenceDesignTaskIDs = r.MultipartForm.Value["reference_design_task_ids"]
 			if in.RelatedRepoIDs != nil {
 				in.hasMulti = true
 			}
@@ -124,15 +128,16 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	// JSON body (no attachments)
 	var body struct {
-		Title          string            `json:"title"`
-		Description    string            `json:"description"`
-		Type           string            `json:"type"`
-		RepoID         string            `json:"repo_id"`
-		WorkflowID     string            `json:"workflow_id"`
-		Label          string            `json:"label"`
-		Priority       int               `json:"priority"`
-		RelatedRepoIDs []string          `json:"related_repo_ids"`
-		Children       []json.RawMessage `json:"children"`
+		Title                  string            `json:"title"`
+		Description            string            `json:"description"`
+		Type                   string            `json:"type"`
+		RepoID                 string            `json:"repo_id"`
+		WorkflowID             string            `json:"workflow_id"`
+		Label                  string            `json:"label"`
+		Priority               int               `json:"priority"`
+		RelatedRepoIDs         []string          `json:"related_repo_ids"`
+		Children               []json.RawMessage `json:"children"`
+		ReferenceDesignTaskIDs []string          `json:"reference_design_task_ids"`
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -141,8 +146,9 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	in = createTaskInput{
 		Title: body.Title, Description: body.Description, Type: body.Type, RepoID: body.RepoID,
 		WorkflowID: body.WorkflowID, Label: body.Label, Priority: body.Priority,
-		RelatedRepoIDs: body.RelatedRepoIDs,
-		hasMulti:       len(body.RelatedRepoIDs) > 0 || len(body.Children) > 0,
+		RelatedRepoIDs:         body.RelatedRepoIDs,
+		ReferenceDesignTaskIDs: body.ReferenceDesignTaskIDs,
+		hasMulti:               len(body.RelatedRepoIDs) > 0 || len(body.Children) > 0,
 	}
 	if len(body.Children) > 0 {
 		kids, msg := parseChildren(body.Children)
@@ -186,6 +192,26 @@ func (h *TasksHandler) createTask(ctx context.Context, w http.ResponseWriter, in
 		return
 	}
 
+	var designRefs []resolvedDesignRef
+	if len(in.ReferenceDesignTaskIDs) > 0 {
+		if h.db == nil {
+			Err(w, http.StatusInternalServerError, "database not configured")
+			return
+		}
+		wf, werr := h.q.GetWorkflow(ctx, in.WorkflowID)
+		if werr != nil || wf.Kind != workflow.KindDesign {
+			Err(w, http.StatusBadRequest, "reference_design_task_ids is only allowed for tasks in a design workflow")
+			return
+		}
+		var st int
+		var msg string
+		designRefs, st, msg = validateDesignReferences(ctx, h.q, in.ReferenceDesignTaskIDs)
+		if st != 0 {
+			Err(w, st, msg)
+			return
+		}
+	}
+
 	var childLabel string
 	var relatedToStore []string
 	if in.hasMulti {
@@ -227,7 +253,7 @@ func (h *TasksHandler) createTask(ctx context.Context, w http.ResponseWriter, in
 		Priority:    int64(in.Priority),
 	}
 
-	if !in.hasMulti {
+	if !in.hasMulti && len(designRefs) == 0 {
 		task, err := h.q.CreateTask(ctx, params)
 		if err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
@@ -255,6 +281,10 @@ func (h *TasksHandler) createTask(ctx context.Context, w http.ResponseWriter, in
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+	if err := insertDesignReferences(ctx, tq, task.ID, designRefs); err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	type made struct {
 		child    gen.Task

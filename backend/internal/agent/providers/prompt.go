@@ -11,6 +11,7 @@ import (
 func buildPrompt(input agent.RunInput) string {
 	var b strings.Builder
 	writeReviewPassSection(&b, input)
+	writeGeneratedSection(&b, input.DesignContext)
 	writeHumanReplySection(&b, input)
 	writeSteeringNoteSection(&b, input)
 	writeHumanDecisionsSection(&b, input)
@@ -50,6 +51,8 @@ func buildPrompt(input agent.RunInput) string {
 // only the *new* information is sent as the next message.
 func buildResumePrompt(input agent.RunInput) string {
 	var b strings.Builder
+	writeGeneratedSection(&b, input.DesignContext)
+	ctxLen := b.Len()
 	writeDesignSections(&b, input)
 	writeHumanReplySection(&b, input)
 	writeSteeringNoteSection(&b, input)
@@ -61,7 +64,7 @@ func buildResumePrompt(input agent.RunInput) string {
 	writeReviewCommentsSection(&b, input)
 	writeSourceCommentsSection(&b, input)
 	writePRReviewSection(&b, input)
-	if b.Len() == 0 {
+	if b.Len() == ctxLen {
 		fmt.Fprintf(&b, "Continue working on the task: %s\n\n", input.Task.Title)
 	}
 	b.WriteString("This session was resumed from your previous run on this task — the conversation above is your own prior work. Continue from where you left off rather than starting over.")

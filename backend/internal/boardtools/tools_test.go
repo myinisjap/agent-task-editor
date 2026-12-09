@@ -287,3 +287,20 @@ func TestCreateTask_SchemaExposedInProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateTask_ReferenceDesignTaskIDsForwarded(t *testing.T) {
+	c, calls := stubAPI(t, map[string]string{"POST /api/v1/tasks": `{"id":"t1","label":"idea"}`})
+	_, isErr := c.Call(Select(RemoteTools), "create_task", json.RawMessage(`{"title":"x","repo_id":"r1","label":"idea","reference_design_task_ids":["d1","d2"]}`))
+	if isErr {
+		t.Fatal("unexpected error")
+	}
+	ids, _ := (*calls)[0].body["reference_design_task_ids"].([]any)
+	if len(ids) != 2 || ids[0] != "d1" {
+		t.Errorf("payload = %v", (*calls)[0].body)
+	}
+	c2, calls2 := stubAPI(t, map[string]string{"POST /api/v1/tasks": `{"id":"t1","label":"work"}`})
+	_, _ = c2.Call(Select(RemoteTools), "create_task", json.RawMessage(`{"title":"x","repo_id":"r1"}`))
+	if _, ok := (*calls2)[0].body["reference_design_task_ids"]; ok {
+		t.Error("sent when unset")
+	}
+}
