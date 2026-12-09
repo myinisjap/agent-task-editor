@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
@@ -63,7 +65,7 @@ func designDirName(name string, n int) string {
 // designSetup returns the closure the pool worker runs (see Pool.setupDesign)
 // to build a design run's scratch environment. It runs `git fetch`, so it
 // must never run in the sweep.
-func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths []string, provider, agentID, revisionID string, related []string, log *slog.Logger) func(context.Context) (*DesignRun, error) {
+func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths []string, provider, agentID, revisionID string, refs []DesignReference, related []string, log *slog.Logger) func(context.Context) (*DesignRun, error) {
 	return func(ctx context.Context) (run *DesignRun, err error) {
 		root, err := os.MkdirTemp("", "ate-design-")
 		if err != nil {
@@ -133,6 +135,29 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 			dr.KitFiles = append(dr.KitFiles, designKitFiles(rr.Name, co.Dir, rr.DesignKitPaths)...)
 		}
 
+		if len(refs) > 0 {
+			refRoot := filepath.Join(root, "DESIGN_REF")
+			if err = os.Mkdir(refRoot, 0o755); err != nil {
+				return nil, err
+			}
+			if err = agentuser.ShareDir(refRoot, false); err != nil {
+				return nil, err
+			}
+			dr.RefDirs = map[int]string{}
+			for _, ref := range refs {
+				dir := filepath.Join(refRoot, strconv.Itoa(ref.N))
+				if err = os.Mkdir(dir, 0o755); err != nil {
+					return nil, err
+				}
+				if err = agentuser.ShareDir(dir, false); err != nil {
+					return nil, err
+				}
+				if err = d.writeRevisionFiles(ctx, ref.RevisionID, dir, false, log); err != nil {
+					return nil, err
+				}
+				dr.RefDirs[ref.N] = dir
+			}
+		}
 		if revisionID != "" {
 			if err = d.prefillDesignOut(ctx, revisionID, dr.OutDir, log); err != nil {
 				return nil, err
@@ -150,8 +175,16 @@ func fetchBestEffort(ctx context.Context, repoPath string) {
 }
 
 // prefillDesignOut writes the revision's artifacts into out so the agent
-// edits rather than rewrites. Paths are re-validated defensively.
+// edits rather than rewrites.
 func (d *Dispatcher) prefillDesignOut(ctx context.Context, revisionID, out string, log *slog.Logger) error {
+	return d.writeRevisionFiles(ctx, revisionID, out, true, log)
+}
+
+// writeRevisionFiles writes the revision's artifacts under dir. Paths are
+// re-validated defensively. writable=false leaves the files 0444 (read-only
+// references; dirs stay owner-writable so the temp root can be removed).
+func (d *Dispatcher) writeRevisionFiles(ctx context.Context, revisionID, dir string, writable bool, log *slog.Logger) error {
+	out := dir
 	rows, err := d.q.ListDesignArtifacts(ctx, revisionID)
 	if err != nil {
 		return fmt.Errorf("list design artifacts: %w", err)
@@ -171,13 +204,107 @@ func (d *Dispatcher) prefillDesignOut(ctx context.Context, revisionID, out strin
 		}
 		// Share every dir between out and the file so the agent user can use it.
 		for dir := filepath.Dir(dst); dir != out && strings.HasPrefix(dir, out); dir = filepath.Dir(dir) {
-			if err := agentuser.ShareDir(dir, true); err != nil {
+			if err := agentuser.ShareDir(dir, writable); err != nil {
 				return err
 			}
 		}
-		if err := os.WriteFile(dst, art.Content, agentuser.SharedFileMode()); err != nil {
+		mode := agentuser.SharedFileMode()
+		if !writable {
+			mode = 0o444
+		}
+		if err := os.WriteFile(dst, art.Content, mode); err != nil {
 			return err
+		}
+		if !writable {
+			if err := os.Chmod(dst, 0o444); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// loadDesignReferences returns the approved designs the task references, with
+// the spec (capped) and build task states. Cheap DB reads, safe in the sweep;
+// a reference that fails to load is logged and skipped.
+func (d *Dispatcher) loadDesignReferences(ctx context.Context, taskID string) []DesignReference {
+	rows, err := d.q.ListDesignReferences(ctx, taskID)
+	if err != nil {
+		slog.Warn("dispatcher: list design references", "component", "dispatcher", "task_id", taskID, "err", err)
+		return nil
+	}
+	terminal := map[string]map[string]bool{} // workflow id -> terminal label set
+	isDone := func(t gen.Task) bool {
+		set, ok := terminal[t.WorkflowID]
+		if !ok {
+			set = map[string]bool{}
+			if labels, lerr := d.q.ListWorkflowLabels(ctx, t.WorkflowID); lerr == nil {
+				for _, l := range labels {
+					if l.IsTerminal != 0 {
+						set[l.Name] = true
+					}
+				}
+			}
+			terminal[t.WorkflowID] = set
+		}
+		return set[t.Label]
+	}
+	var out []DesignReference
+	for _, row := range rows {
+		ref, ok := d.loadOneDesignReference(ctx, row, isDone)
+		if !ok {
+			continue
+		}
+		ref.N = len(out) + 1
+		out = append(out, ref)
+	}
+	return out
+}
+
+func (d *Dispatcher) loadOneDesignReference(ctx context.Context, row gen.DesignReference, isDone func(gen.Task) bool) (DesignReference, bool) {
+	warn := func(what string, err error) {
+		slog.Warn("dispatcher: load design reference: "+what, "component", "dispatcher", "referenced_task_id", row.ReferencedTaskID, "err", err)
+	}
+	t, err := d.q.GetTask(ctx, row.ReferencedTaskID)
+	if err != nil {
+		warn("task", err)
+		return DesignReference{}, false
+	}
+	rev, err := d.q.GetDesignRevision(ctx, row.RevisionID)
+	if err != nil {
+		warn("revision", err)
+		return DesignReference{}, false
+	}
+	arts, err := d.q.ListDesignArtifacts(ctx, rev.ID)
+	if err != nil {
+		warn("artifacts", err)
+		return DesignReference{}, false
+	}
+	ref := DesignReference{TaskID: t.ID, Title: t.Title, RevisionID: rev.ID, RevisionNumber: rev.Number}
+	for _, a := range arts {
+		ref.Files = append(ref.Files, DesignFile{Path: a.Path, Kind: a.Kind, Size: a.Size})
+	}
+	if spec, serr := d.q.GetDesignArtifact(ctx, gen.GetDesignArtifactParams{RevisionID: rev.ID, Path: DesignMainDoc}); serr == nil {
+		ref.Spec, ref.SpecTruncated = truncateUTF8(string(spec.Content), DesignRefSpecMaxBytes)
+	}
+	built, err := d.q.ListTasksByDesignTask(ctx, &t.ID)
+	if err != nil {
+		warn("build tasks", err)
+	}
+	for _, b := range built {
+		ref.BuildTasks = append(ref.BuildTasks, DesignBuildTask{Title: b.Title, Label: b.Label, PRURL: b.PrUrl, Done: isDone(gen.Task{WorkflowID: b.WorkflowID, Label: b.Label})})
+	}
+	return ref, true
+}
+
+// truncateUTF8 caps s at max bytes on a rune boundary.
+func truncateUTF8(s string, max int) (string, bool) {
+	if len(s) <= max {
+		return s, false
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], true
 }

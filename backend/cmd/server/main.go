@@ -476,6 +476,7 @@ func main() {
 	dispatcher.SetSkillsDir(skillsDir)
 	dispatcher.Subtasks = subtaskCoord
 	dispatcher.RepoMap = repoMaps
+	dispatcher.BoardBaseURL = cfg.NotifyBaseURL
 	repoMaps.CostTripped = func() bool { return dispatcher.GlobalCostStatus().Tripped }
 	dispatcher.Publisher = pub
 	dispatcher.MaxDailyCostUSD = cfg.MaxDailyCostUSD

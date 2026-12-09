@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
@@ -117,7 +119,7 @@ func TestDesignSetup_PrefillAndClose(t *testing.T) {
 		t.Fatalf("expected no revision, got %q %+v", revID, idx)
 	}
 	branches := gitOut(t, fx.repo, "branch")
-	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", nil, slog.Default())(ctx)
+	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", nil, nil, slog.Default())(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +156,7 @@ func TestDesignSetup_PrefillAndClose(t *testing.T) {
 	if revID == "" || idx == nil || len(idx.Files) != 2 || idx.Number != 1 {
 		t.Fatalf("index = %q %+v", revID, idx)
 	}
-	dr, err = d.designSetup(tk, repoRow, nil, "", "", revID, nil, slog.Default())(ctx)
+	dr, err = d.designSetup(tk, repoRow, nil, "", "", revID, nil, nil, slog.Default())(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +324,7 @@ func TestDesignSetup_RelatedRepos(t *testing.T) {
 		t.Fatal(err)
 	}
 	branches := gitOut(t, otherPath, "branch")
-	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", []string{otherID, fx.repoID, "missing"}, slog.Default())(ctx)
+	dr, err := d.designSetup(tk, repoRow, nil, "", "", "", nil, []string{otherID, fx.repoID, "missing"}, slog.Default())(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,5 +348,80 @@ func TestDesignSetup_RelatedRepos(t *testing.T) {
 	dr.Close()
 	if _, err := os.Stat(dr.Root); !os.IsNotExist(err) {
 		t.Errorf("root not removed: %v", err)
+	}
+}
+
+func TestLoadDesignReferences_AndSetup(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	d := &Dispatcher{q: fx.q}
+	src := fx.task(t, fx.designWF)
+	big := strings.Repeat("é", DesignRefSpecMaxBytes) // 2 bytes per rune
+	fx.revision(t, src.ID, map[string]string{"spec.md": big, "mock/a.html": "<p>hi</p>"})
+	rev, _ := fx.q.GetLatestDesignRevision(ctx, src.ID)
+	if _, err := fx.db.SQL().Exec("UPDATE workflow_labels SET is_terminal=1 WHERE workflow_id=? AND name='next'", fx.buildWF); err != nil {
+		t.Fatal(err)
+	}
+	for _, lbl := range []string{"next", "ready"} {
+		b, err := fx.q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "build-" + lbl, WorkflowID: fx.buildWF, RepoID: fx.repoID, Label: lbl, Attachments: "[]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fx.q.SetTaskDesignOrigin(ctx, gen.SetTaskDesignOriginParams{DesignTaskID: &src.ID, DesignRevisionID: &rev.ID, ID: b.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	follow := fx.task(t, fx.designWF)
+	if err := fx.q.CreateDesignReference(ctx, gen.CreateDesignReferenceParams{TaskID: follow.ID, ReferencedTaskID: src.ID, RevisionID: rev.ID, CreatedAt: "2026-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+
+	refs := d.loadDesignReferences(ctx, follow.ID)
+	if len(refs) != 1 {
+		t.Fatalf("refs = %+v", refs)
+	}
+	r := refs[0]
+	if r.N != 1 || r.TaskID != src.ID || r.RevisionNumber != 1 || len(r.Files) != 2 {
+		t.Errorf("ref = %+v", r)
+	}
+	if !r.SpecTruncated || len(r.Spec) > DesignRefSpecMaxBytes || !utf8.ValidString(r.Spec) {
+		t.Errorf("spec cap: truncated=%v len=%d valid=%v", r.SpecTruncated, len(r.Spec), utf8.ValidString(r.Spec))
+	}
+	if len(r.BuildTasks) != 2 {
+		t.Fatalf("build tasks = %+v", r.BuildTasks)
+	}
+	done := map[string]bool{}
+	for _, b := range r.BuildTasks {
+		done[b.Label] = b.Done
+	}
+	if !done["next"] || done["ready"] {
+		t.Errorf("done = %v", done)
+	}
+	if got := d.loadDesignReferences(ctx, src.ID); len(got) != 0 {
+		t.Errorf("unreferenced task got refs: %+v", got)
+	}
+
+	repoRow, _ := fx.q.GetRepo(ctx, fx.repoID)
+	dr, err := d.designSetup(follow, repoRow, nil, "", "", "", refs, nil, slog.Default())(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(dr.OutDir); len(ents) != 0 {
+		t.Errorf("follow-up DESIGN_OUT must start empty: %v", ents)
+	}
+	dir := dr.RefDirs[1]
+	if dir != filepath.Join(dr.Root, "DESIGN_REF", "1") {
+		t.Fatalf("ref dir = %q", dir)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "mock", "a.html")); err != nil || string(got) != "<p>hi</p>" {
+		t.Errorf("ref file = %q, %v", got, err)
+	}
+	if st, err := os.Stat(filepath.Join(dir, "spec.md")); err != nil || st.Mode().Perm()&0o222 != 0 {
+		t.Errorf("ref file not read-only: %v %v", st, err)
+	}
+	root := dr.Root
+	dr.Close()
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("root left behind: %v", err)
 	}
 }
