@@ -527,6 +527,9 @@ func (h *TasksHandler) MoveLabel(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "task not found")
 		return
 	}
+	if h.rejectIfDesignLocked(r.Context(), w, task) {
+		return
+	}
 	if h.rejectTransitionWhileRunLive(r.Context(), w, task) {
 		return
 	}
@@ -625,6 +628,9 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "design gates are approved with POST /api/v1/tasks/{id}/design/approve")
 		return
 	}
+	if t, gerr := h.q.GetTask(r.Context(), taskID); gerr == nil && h.rejectIfDesignLocked(r.Context(), w, t) {
+		return
+	}
 	// Approve follows the "success" human transition defined for the current
 	// label. The shared path lives in the engine so the autonomy policy
 	// approves identically.
@@ -694,6 +700,9 @@ func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if h.rejectIfDesignLocked(r.Context(), w, task) {
+		return
+	}
 	if h.rejectTransitionWhileRunLive(r.Context(), w, task) {
 		return
 	}
@@ -806,8 +815,12 @@ func (h *TasksHandler) DismissSideEffects(w http.ResponseWriter, r *http.Request
 
 func (h *TasksHandler) Rerun(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
-	if _, err := h.q.GetTask(r.Context(), taskID); err != nil {
+	rerunTask, gerr := h.q.GetTask(r.Context(), taskID)
+	if gerr != nil {
 		Err(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if h.rejectIfDesignLocked(r.Context(), w, rerunTask) {
 		return
 	}
 	if err := h.q.ClearActiveAgentRun(r.Context(), taskID); err != nil {
