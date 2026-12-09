@@ -364,7 +364,7 @@ func prefillFromRejected(src, out string) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 			return err
 		}
