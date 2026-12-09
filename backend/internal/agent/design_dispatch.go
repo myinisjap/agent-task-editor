@@ -388,3 +388,35 @@ func prefillFromRejected(src, out string) (int, error) {
 	})
 	return files, err
 }
+
+// designIngestRejectedPrefix starts the run notes of a design run whose output
+// was rejected at ingest.
+const designIngestRejectedPrefix = "Design output rejected: "
+
+const designPrevRejectionMaxBytes = 2048
+
+// loadDesignPrevRejection returns the sanitized, capped ingest-rejection reason
+// of the task's most recent prior terminal run, or "" when that run was not an
+// ingest rejection.
+func (d *Dispatcher) loadDesignPrevRejection(ctx context.Context, taskID, currentRunID string) string {
+	runs, err := d.q.ListAgentRuns(ctx, taskID)
+	if err != nil {
+		slog.Warn("design: load previous rejection", "task", taskID, "err", err)
+		return ""
+	}
+	for _, r := range runs {
+		if r.ID == currentRunID || (r.Status != "completed" && r.Status != "failed") {
+			continue
+		}
+		if r.Status != "failed" || r.Notes == nil || !strings.HasPrefix(*r.Notes, designIngestRejectedPrefix) {
+			return ""
+		}
+		reason := sanitizeDesignContext(strings.TrimPrefix(*r.Notes, designIngestRejectedPrefix))
+		reason, cut := truncateUTF8(reason, designPrevRejectionMaxBytes)
+		if cut {
+			reason += "…[truncated]"
+		}
+		return strings.TrimSpace(reason)
+	}
+	return ""
+}

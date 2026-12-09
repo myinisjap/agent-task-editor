@@ -160,3 +160,28 @@ func TestDesignPromptPrefilledFromRejected(t *testing.T) {
 		t.Errorf("prompt: %s", p)
 	}
 }
+
+func TestDesignPromptPrevRejection(t *testing.T) {
+	in := designInput()
+	if strings.Contains(buildPrompt(in), "PREVIOUS ATTEMPT REJECTED") {
+		t.Error("section present without a rejection")
+	}
+	in.DesignPrevRejection = `tasks.yaml: task T1: repo "x" is not the design repo`
+	p := buildPrompt(in)
+	for _, want := range []string{"PREVIOUS ATTEMPT REJECTED", in.DesignPrevRejection} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+	build := agent.RunInput{Task: agent.Task{Title: "b"}, DesignPrevRejection: "x"}
+	if strings.Contains(buildPrompt(build), "PREVIOUS ATTEMPT REJECTED") {
+		t.Error("build prompt has rejection section")
+	}
+}
+
+func TestDesignPromptExampleRepo(t *testing.T) {
+	p := buildPrompt(designInput())
+	if !strings.Contains(p, "repo: main ") || strings.Contains(p, "agent-task-editor") {
+		t.Errorf("example repo not taken from checkouts")
+	}
+}

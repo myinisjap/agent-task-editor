@@ -213,7 +213,7 @@ tasks:
     title: Add design tables and workflow kind
     type: feature
     phase: Foundations
-    repo: agent-task-editor   # optional, name or id; must be the design repo or a related repo
+    repo: agent-task-editor   # optional; full owner/name, unambiguous short name, or id; must be the design repo or a related repo
     # also_touches: [other-repo]  # only when this change can't be split per repo (see 5.6)
     depends_on: []
     file_scope: ["backend/internal/storage/**"]

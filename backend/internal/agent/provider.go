@@ -138,7 +138,10 @@ type RunInput struct {
 	DesignReferences []DesignReference
 	// CurrentDesign is the previous revision index of a design run, or nil.
 	CurrentDesign *DesignIndex
-	RepoRemoteURL string // empty if no remote configured
+	// DesignPrevRejection is the sanitized, capped reason the task's previous
+	// design run's output was rejected at ingest, or "" (design runs only).
+	DesignPrevRejection string
+	RepoRemoteURL       string // empty if no remote configured
 	// Available transitions from the task's current label, passed to the MCP sidecar.
 	Transitions []TransitionHint
 	// Human rejection note from a prior run, injected at the top of the prompt

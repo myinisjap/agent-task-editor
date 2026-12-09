@@ -570,7 +570,7 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	if isDesignJob(job) && result.Status == "completed" && result.Outcome == "success" {
 		rev, ierr := p.ingestDesign(ctx, job, dr, derefStr(result.Message))
 		if ierr != nil {
-			msg := "Design output rejected: " + ierr.Error()
+			msg := designIngestRejectedPrefix + ierr.Error()
 			log.Warn("pool: design ingest failed", "err", ierr)
 			result.Status = "failed"
 			result.Outcome = ""
