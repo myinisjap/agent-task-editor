@@ -258,6 +258,66 @@ type CostWarningSetting struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type DesignApproval struct {
+	ID               string `json:"id"`
+	TaskID           string `json:"task_id"`
+	RevisionID       string `json:"revision_id"`
+	ActorID          string `json:"actor_id"`
+	TargetWorkflowID string `json:"target_workflow_id"`
+	TargetLabel      string `json:"target_label"`
+	CreatedTaskIds   string `json:"created_task_ids"`
+	SaveToRepo       int64  `json:"save_to_repo"`
+	SavePath         string `json:"save_path"`
+	SaveStatus       string `json:"save_status"`
+	SavePrUrl        string `json:"save_pr_url"`
+	SaveError        string `json:"save_error"`
+	Note             string `json:"note"`
+	CreatedAt        string `json:"created_at"`
+}
+
+type DesignArtifact struct {
+	ID         string `json:"id"`
+	RevisionID string `json:"revision_id"`
+	Path       string `json:"path"`
+	Kind       string `json:"kind"`
+	Content    []byte `json:"content"`
+	Size       int64  `json:"size"`
+	Sha256     string `json:"sha256"`
+}
+
+type DesignProposedTask struct {
+	ID             string  `json:"id"`
+	RevisionID     string  `json:"revision_id"`
+	Ordinal        int64   `json:"ordinal"`
+	Title          string  `json:"title"`
+	Description    string  `json:"description"`
+	Type           string  `json:"type"`
+	RepoID         *string `json:"repo_id"`
+	RelatedRepoIds string  `json:"related_repo_ids"`
+	DependsOn      string  `json:"depends_on"`
+	FileScope      string  `json:"file_scope"`
+	ArtifactRefs   string  `json:"artifact_refs"`
+	Phase          string  `json:"phase"`
+}
+
+type DesignReference struct {
+	TaskID           string `json:"task_id"`
+	ReferencedTaskID string `json:"referenced_task_id"`
+	RevisionID       string `json:"revision_id"`
+	CreatedAt        string `json:"created_at"`
+}
+
+type DesignRevision struct {
+	ID         string  `json:"id"`
+	TaskID     string  `json:"task_id"`
+	RunID      *string `json:"run_id"`
+	Number     int64   `json:"number"`
+	Summary    string  `json:"summary"`
+	BaseSha    string  `json:"base_sha"`
+	TotalBytes int64   `json:"total_bytes"`
+	CreatedAt  string  `json:"created_at"`
+}
+
 type IntakeAssistantSetting struct {
 	ID               int64     `json:"id"`
 	Enabled          int64     `json:"enabled"`
@@ -535,6 +595,8 @@ type Task struct {
 	MatchedRuleID           *string    `json:"matched_rule_id"`
 	ConsecutiveFailureCount int64      `json:"consecutive_failure_count"`
 	AlwaysAsk               int64      `json:"always_ask"`
+	DesignTaskID            *string    `json:"design_task_id"`
+	DesignRevisionID        *string    `json:"design_revision_id"`
 }
 
 type TaskAutoMerge struct {
@@ -577,6 +639,8 @@ type TaskBase struct {
 	MatchedRuleID           *string    `json:"matched_rule_id"`
 	ConsecutiveFailureCount int64      `json:"consecutive_failure_count"`
 	AlwaysAsk               int64      `json:"always_ask"`
+	DesignTaskID            *string    `json:"design_task_id"`
+	DesignRevisionID        *string    `json:"design_revision_id"`
 }
 
 type TaskDependency struct {
@@ -802,11 +866,15 @@ type TaskWriteback struct {
 }
 
 type Workflow struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                     string    `json:"id"`
+	Name                   string    `json:"name"`
+	Description            string    `json:"description"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
+	Kind                   string    `json:"kind"`
+	DesignTargetWorkflowID *string   `json:"design_target_workflow_id"`
+	DesignTargetLabel      *string   `json:"design_target_label"`
+	DesignSavePath         string    `json:"design_save_path"`
 }
 
 type WorkflowLabel struct {
@@ -828,6 +896,7 @@ type WorkflowLabel struct {
 	AutonomyHoldSeconds int64    `json:"autonomy_hold_seconds"`
 	AutonomyMaxCostUsd  *float64 `json:"autonomy_max_cost_usd"`
 	PrFeedbackLabel     string   `json:"pr_feedback_label"`
+	DesignGate          int64    `json:"design_gate"`
 }
 
 type WorkflowTransition struct {

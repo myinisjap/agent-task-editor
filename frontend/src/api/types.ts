@@ -9771,6 +9771,8 @@ export interface components {
             pr_feedback_label?: string;
             /** @description Per-gate autonomy policy; null when the mode is ask (the default). Only human-gate labels may have a non-ask mode (every transition out of it human-triggered, at least one, not agent_ignore or terminal). Written via the labels array of PUT /workflows/{id} or the YAML autonomy block (mode, ask_on, hold such as 10m, max_cost_usd). This release only records shadow decisions; nothing is approved automatically. Invalid mode, unknown ask_on code, autonomy on a non-gate label, a missing mode or a negative hold/cost give 400. */
             autonomy?: components["schemas"]["LabelAutonomy"] | null;
+            /** @description Non-zero marks the design workflow's approval gate. Exactly one per design workflow; only allowed on kind=design. Its success transition must be human-only and land on a terminal label; autonomy is always ask. Written via the YAML design_gate key or the labels array of PUT /workflows/{id} (boolean; omitted keeps the current flag). */
+            design_gate?: number;
         };
         WorkflowTransition: {
             id: string;
@@ -9796,6 +9798,18 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * @description design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400.
+             * @default build
+             * @enum {string}
+             */
+            kind: "build" | "design";
+            /** @description Default build workflow for approved design tasks. Must be a build workflow. YAML uses design_target_workflow (the workflow name; an id is accepted on import). */
+            design_target_workflow_id?: string | null;
+            /** @description Default start label in the target workflow; must exist there and not be terminal. */
+            design_target_label?: string | null;
+            /** @description Default repo path for Save design to repo. Placeholders {slug} and {date}. Default docs/designs/{slug}/. */
+            design_save_path?: string;
             /** @description True for the board default workflow: the one named "Default", else the alphabetically-first workflow other than the seeded "PR review" workflow. Exactly one workflow is default when any exist. */
             is_default?: boolean;
         };

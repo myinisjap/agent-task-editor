@@ -295,6 +295,20 @@ The UI for this is a **Should have asked** button on "Approved for you" rows and
 Task Detail shows the decision as a banner under the review brief (inside the compact brief card on phones): green "This would auto-approve" or neutral "The gate would still ask you" with flag chips and hard stops; nothing shows in `ask` mode. Under **Details**, the "Always ask for this task" switch sets `always_ask` (with Undo).
 Home lists pending approvals under **Auto-approving** (countdown, Hold; the Undo toast after Hold approves the task immediately, since a hold can't be re-armed) and recent ones under **Approved for you today** (Undo with confirm). Neither counts toward the needs-you badge. Task Detail shows the decision as a banner under the review brief (inside the compact brief card on phones): green "This would auto-approve" or neutral "The gate would still ask you" with flag chips and hard stops; the review header shows the countdown and Hold while pending, and History shows "Approved by policy" with the reason. Under **Details**, the "Always ask for this task" switch sets `always_ask` (with Undo).
 
+## Design workflows (kind: design)
+
+Foundations only: the data model, YAML and save-time validation exist; there is no UI or dispatcher support yet (see `docs/designs/design-workflow/spec.md`).
+
+| Key | Level | Meaning |
+|---|---|---|
+| `kind` | workflow | `build` (default, omitted from export) or `design`. |
+| `design_target_workflow` | workflow | Name of the build workflow approved tasks start in (exported by name so YAML moves between instances; an id is accepted on import). Must be a `build` workflow. |
+| `design_target_label` | workflow | Start label in the target workflow; must exist and not be terminal. Needs a target workflow. |
+| `design_save_path` | workflow | Repo path for "Save design to repo"; `{slug}`/`{date}` placeholders. Default `docs/designs/{slug}/` (omitted from export when default). |
+| `design_gate` | label | Marks the approval gate. Only allowed on design workflows. |
+
+A design workflow must have exactly one `design_gate` label. It must not be terminal, its autonomy is always `ask`, and every success-path transition out of it (path unset, `success` or `either`) must be `human` and land on a terminal label, with at least one such transition. Violations return 400 on YAML import/update and `PUT /workflows/{id}`. A workflow that other design workflows target cannot become a design workflow.
+
 ## Custom Workflows
 
 Create additional workflows via Pipeline → Workflow → New Workflow in the UI, or via the REST API:
