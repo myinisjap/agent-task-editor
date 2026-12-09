@@ -41,15 +41,20 @@ type saveSpec struct {
 	repo   gen.Repo
 	slug   string
 	branch string
+	mode   string
 }
 
 // prepareDesignSave validates the save request synchronously: mode, forge
 // remote, path and overwrite check against the current default branch.
-func (h *TasksHandler) prepareDesignSave(ctx context.Context, task gen.Task, wf gen.Workflow, rev gen.DesignRevision, s designSaveBody) (*saveSpec, error) {
+func (h *TasksHandler) prepareDesignSave(ctx context.Context, task gen.Task, wf gen.Workflow, rev gen.DesignRevision, s designSaveBody, planned []design.PlannedTask) (*saveSpec, error) {
+	mode := design.SaveModeOwnPR
 	switch s.Mode {
-	case "", "own_pr":
-	case "first_task":
-		return nil, failf(http.StatusBadRequest, "saving with the first task's PR is not available yet")
+	case "", design.SaveModeOwnPR:
+	case design.SaveModeFirstTask:
+		mode = design.SaveModeFirstTask
+		if err := design.SingleRepo(task.RepoID, planned); err != nil {
+			return nil, failf(http.StatusBadRequest, "saving with the first task's PR needs exactly one repo (every task in the design's repo, no related repos)")
+		}
 	default:
 		return nil, failf(http.StatusBadRequest, "unknown save mode %q", s.Mode)
 	}
@@ -60,11 +65,13 @@ func (h *TasksHandler) prepareDesignSave(ctx context.Context, task gen.Task, wf 
 		}
 		return nil, err
 	}
-	if repo.RemoteUrl == nil {
-		return nil, failf(http.StatusBadRequest, "repo has no supported forge remote")
-	}
-	if _, _, ok := forge.ForRemote(*repo.RemoteUrl); !ok {
-		return nil, failf(http.StatusBadRequest, "repo has no supported forge remote")
+	if mode == design.SaveModeOwnPR {
+		if repo.RemoteUrl == nil {
+			return nil, failf(http.StatusBadRequest, "repo has no supported forge remote")
+		}
+		if _, _, ok := forge.ForRemote(*repo.RemoteUrl); !ok {
+			return nil, failf(http.StatusBadRequest, "repo has no supported forge remote")
+		}
 	}
 	slug := design.Slug(task.Title, task.ID)
 	p := s.Path
@@ -93,7 +100,7 @@ func (h *TasksHandler) prepareDesignSave(ctx context.Context, task gen.Task, wf 
 		}
 		return nil, err
 	}
-	return &saveSpec{path: p, repo: repo, slug: slug, branch: "design/" + slug}, nil
+	return &saveSpec{path: p, repo: repo, slug: slug, branch: "design/" + slug, mode: mode}, nil
 }
 
 // designSaveFiles lists a revision's artifacts (with content when asked).
@@ -319,7 +326,7 @@ func (h *TasksHandler) RetryDesignSave(w http.ResponseWriter, r *http.Request) {
 	if p == "" && ap.SaveToRepo != 0 {
 		p = ap.SavePath
 	}
-	spec, err := h.prepareDesignSave(ctx, task, wf, rev, designSaveBody{Enabled: true, Path: p})
+	spec, err := h.prepareDesignSave(ctx, task, wf, rev, designSaveBody{Enabled: true, Path: p}, nil)
 	if err != nil {
 		var af *approveFail
 		if errors.As(err, &af) {

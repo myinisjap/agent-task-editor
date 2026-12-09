@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, effectiveDeps, explainLine,
-  initialSelection, retick, startsNow, untick, dependentsOf, validateSavePath, type Selection,
+  initialSelection, retick, singleRepo, startsNow, untick, dependentsOf, validateSavePath, type Selection,
 } from './approvalModel'
 
 const mk = (ordinal: number, depends_on: number[], title = `Task ${ordinal}`) => ({ ordinal, title, description: `d${ordinal}`, depends_on })
@@ -85,5 +85,24 @@ describe('approvalModel', () => {
   it('canApprove false for a bad selection', () => {
     const bad: Selection = { included: new Set([2]), dropped: new Map(), pending: null }
     expect(canApprove(bad, tasks)).toBe(false)
+  })
+})
+
+describe('singleRepo', () => {
+  const t = (ordinal: number, extra: Record<string, unknown> = {}) =>
+    ({ ordinal, title: 't', description: '', depends_on: [], repo_id: null, related_repo_ids: [], ...extra }) as never
+  it('accepts design-repo tasks and rejects other repos / related repos / none', () => {
+    const tasks = [t(1), t(2, { repo_id: 'd' })]
+    const sel = initialSelection(tasks)
+    expect(singleRepo(tasks, sel, 'd')).toBe(true)
+    expect(singleRepo(tasks, sel)).toBe(false)
+    expect(singleRepo([t(1, { repo_id: 'x' })], initialSelection([t(1)]), 'd')).toBe(false)
+    expect(singleRepo([t(1, { related_repo_ids: ['x'] })], initialSelection([t(1)]), 'd')).toBe(false)
+    expect(singleRepo([], initialSelection([]))).toBe(false)
+  })
+  it('passes the mode through buildRequest', () => {
+    const tasks = [t(1)]
+    const req = buildRequest({ revision: 1, sel: initialSelection(tasks), tasks, drafts: {}, workflowId: 'w', label: 'l', note: '', save: { enabled: true, path: 'a', mode: 'first_task' } })
+    expect(req.save).toEqual({ enabled: true, path: 'a', mode: 'first_task' })
   })
 })

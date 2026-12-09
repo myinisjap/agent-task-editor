@@ -45,6 +45,8 @@ export default function DesignSaveStatus({
   }, [pending, taskId, ap.id, pollMs])
 
   if (!ap.save_to_repo) return null
+  const firstId = ap.created_task_ids?.[0]
+  const firstTask = firstId ? <a href={`/tasks/${firstId}`} className="underline">the first task</a> : <>the first task</>
 
   const retry = async () => {
     setBusy(true)
@@ -66,10 +68,16 @@ export default function DesignSaveStatus({
         </span>
       )}
       {ap.save_status === 'merged' && <span>Docs PR merged</span>}
+      {ap.save_status === 'waiting_task' && (
+        <span>Design will be committed with {firstTask}'s PR</span>
+      )}
+      {ap.save_status === 'committed' && (
+        <span>Design committed to {firstTask}'s branch; it lands in that task's PR</span>
+      )}
       {ap.save_status === 'failed' && (
         <>
-          <span role="alert" className="text-danger">Docs PR failed: {ap.save_error}</span>
-          <Button size="sm" onClick={retry} disabled={busy}>Retry</Button>
+          <span role="alert" className="text-danger">Saving design failed: {ap.save_error}</span>
+          <Button size="sm" onClick={retry} disabled={busy} title="Retry opens a separate docs PR">Retry</Button>
         </>
       )}
       <span className="text-xs text-fg-muted font-mono">{ap.save_path}</span>
