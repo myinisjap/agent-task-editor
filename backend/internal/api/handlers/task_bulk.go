@@ -191,6 +191,10 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				break
 			}
+			if h.isLockedDesign(ctx, task) {
+				err = errors.New(errApprovedDesignLocked)
+				break
+			}
 			if h.taskRunIsLive(ctx, task) {
 				err = errRunLive
 				break

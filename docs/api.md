@@ -253,6 +253,15 @@ Unified diff between two revisions, in the same git format as `GET /tasks/{id}/d
 Approves a design revision (see [designs.md](designs.md)). Body: `{revision, target_workflow_id?, target_label?, tasks?, save?, note?}`. The target defaults to the design workflow's configured target and must be a build workflow with a non-terminal label. `tasks` holds per-task overrides keyed by proposed `ordinal`: `{ordinal, include?, title?, description?, repo_id?, related_repo_ids?, depends_on?}`; proposed tasks not listed are kept unchanged. `depends_on` replaces the proposed edges. Repos must be the design's repo or one of its related repos. In one transaction it creates the kept tasks on the target label (with `design_task_id`/`design_revision_id`, file scope, related repos and `depends_on` edges), records the approval and takes the gate's `success` transition; `created_task_ids` is in ordinal order. `201` with the approval; `200` with the existing approval when this revision was already approved (idempotent). `400` for an invalid body or target, a kept task that depends on an excluded one (unless `depends_on` drops the edge), a dependency cycle, an unknown ordinal, or `save.enabled` (not available yet). `404` for an unknown task or revision. `409` when the task is not on the design gate, the revision is not the latest, or an agent run is live. Publishes `task.design_approved`. `POST /tasks/{id}/approve` on a design gate returns `400` pointing here.
 
 
+### `POST /tasks/{id}/design/follow-up`
+Starts a follow-up design from an approved design. Body: `{title?, description?, reference_task_ids?}`; the title defaults to `Follow-up: <source title>`. Creates a task in the same design workflow (on `idea`, else the workflow's default start label, same repo and related repos) that references the source plus any extra approved designs (at most 5 references). `201` with the task. `400` when an extra reference is unknown or not an approved design, `404` unknown task, `409` when the source is not an approved design.
+
+### `GET /tasks/{id}/design/links`
+`{based_on: [{task_id, title, label, revision_number}], follow_ups: [{task_id, title, label}]}`: the approved designs this task references and the designs that reference it. Works before the first revision exists.
+
+### Approved design lock
+A design-workflow task on its terminal label can't change label: `PATCH /tasks/{id}/label` (including `force`), `POST /tasks/{id}/rerun`, `approve`, `reject` and bulk `move` return `409` (bulk: a per-task failure) with `approved designs can't be reopened; start a new design from it`. `POST /tasks` accepts `reference_design_task_ids` (design workflows only; each must be an approved design, else `400`).
+
 ### `GET /tasks/{id}/review-brief`
 Deterministic review brief for a task waiting on a human (see
 [workflows.md § Review brief](workflows.md#review-brief)). Returns `human_gate`,
