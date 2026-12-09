@@ -9,6 +9,7 @@ Agent Task Editor is a self-hosted Kanban board where AI agents automatically wo
 | [overview.md](overview.md) | Architecture, core concepts, feature summary, and navigation (Home with Needs you, Board, Chat, Pipeline, Repos, Settings, Insights) |
 | [getting-started.md](getting-started.md) | Installation, environment variables, and first steps |
 | [workflows.md](workflows.md) | Workflow state machine: labels, transitions, approve/reject, verify commands, Pipeline graph editor |
+| [designs.md](designs.md) | Design workflow: plan large changes as a spec, mockups and task breakdown for approval |
 | [agents.md](agents.md) | Agent configs, providers, dispatcher, worker pool, prompt construction |
 | [providers/](providers/) | Per-provider deep-dives — `claude`, `codex_cli`, `opencode`, `qwen_code`, `antigravity` (credentials, MCP support, limitations) |
 | [mcp-tools.md](mcp-tools.md) | MCP sidecar tool reference (for `claude`, `qwen_code`, and `codex_cli` providers) |

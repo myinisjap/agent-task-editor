@@ -159,6 +159,10 @@ func main() {
 		slog.Error("failed to seed PR review workflow", "err", err)
 		os.Exit(1)
 	}
+	if err := storage.SeedDesignWorkflow(seedCtx, db); err != nil {
+		slog.Error("failed to seed design workflow", "err", err)
+		os.Exit(1)
+	}
 
 	// Mark runs left 'running'/'pending' by a previous crash as 'interrupted'
 	// (not 'failed') and clear every task's dispatch lock so they re-dispatch;

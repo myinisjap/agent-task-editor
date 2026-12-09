@@ -95,7 +95,7 @@ A task can only move to labels that have a matching transition from its current 
 
 ## Default Workflow
 
-Two workflows are seeded on first start: "Default" and "PR review". The board's default workflow (used when nothing is selected, for task creation without `workflow_id`, and flagged `is_default: true` by `GET /workflows`) is the one named "Default", else the alphabetically-first workflow other than "PR review". A user's explicit board selection is remembered and takes precedence.
+Three workflows are seeded: "Default", "PR review" and "Design". "PR review" and "Design" are each seeded once (tracked by a seed marker), so existing installs get them on upgrade; they are skipped if a workflow with that name already exists, and stay deleted if you delete them. The board's default workflow (used when nothing is selected, for task creation without `workflow_id`, and flagged `is_default: true` by `GET /workflows`) is the one named "Default", else the alphabetically-first workflow other than "PR review" and design workflows. Design workflows are never the board default. A user's explicit board selection is remembered and takes precedence.
 
 Seeded automatically on first startup:
 
@@ -297,7 +297,7 @@ Home lists pending approvals under **Auto-approving** (countdown, Hold; the Undo
 
 ## Design workflows (kind: design)
 
-Foundations only: the data model, YAML and save-time validation exist; there is no UI or dispatcher support yet (see `docs/designs/design-workflow/spec.md`).
+The data model, YAML, save-time validation and a seeded workflow exist. Dispatcher support (the designer run) and the review UI land in later releases; see [designs.md](designs.md) and `docs/designs/design-workflow/spec.md`.
 
 | Key | Level | Meaning |
 |---|---|---|
@@ -308,6 +308,25 @@ Foundations only: the data model, YAML and save-time validation exist; there is 
 | `design_gate` | label | Marks the approval gate. Only allowed on design workflows. |
 
 A design workflow must have exactly one `design_gate` label. It must not be terminal, its autonomy is always `ask`, and every success-path transition out of it (path unset, `success` or `either`) must be `human` and land on a terminal label, with at least one such transition. Violations return 400 on YAML import/update and `PUT /workflows/{id}`. A workflow that other design workflows target cannot become a design workflow.
+
+### Seeded Design workflow
+
+```
+idea ──(human)──▶ design ──(agent, success)──▶ design-critique ──(agent, success)──▶ design-review ──(human, success)──▶ approved
+                    ▲                                │ (agent, failure)                    │
+                    ├────────────────────────────────┘                                     │
+                    └──────────────────────────(human, failure)────────────────────────────┘
+```
+
+| Label | Flags |
+|---|---|
+| `idea` | agent_ignore (parking column) |
+| `design` | Designer agent; verify disabled |
+| `design-critique` | Design critic agent; verify disabled |
+| `design-review` | agent_ignore, `design_gate`, autonomy ask |
+| `approved` | terminal |
+
+Defaults: `kind: design`, target workflow "Default" (else the default build workflow, else none), target label `work` (only if the target has a non-terminal `work` label), save path `docs/designs/{slug}/`. To skip the critic, delete the `design-critique` label and add a `design` → `design-review` agent transition. The seed adds `design` and `design-critique` labels that no agent config covers yet; staff them from Get Started (Designer and Design critic templates) or delete the Design workflow.
 
 ## Custom Workflows
 

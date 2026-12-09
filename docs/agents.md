@@ -10,7 +10,7 @@ lives on a separate, reusable **Provider Config** entity that the agent config
 references by id. See [Provider Configs](#provider-configs) below.
 
 Pipeline → Agents → Templates offers ready-made Planner, Worker, Tester,
-Reviewer, Triage and Lesson distiller configs. Their prompts come from the
+Reviewer, Triage, Lesson distiller, Designer and Design critic configs (the last two have no [agent-configs/](agent-configs/README.md) snapshot yet; see [designs.md](designs.md)). Their prompts come from the
 agents that run this repository's own pipeline, recorded in
 [agent-configs/](agent-configs/README.md).
 
