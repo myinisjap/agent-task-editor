@@ -141,12 +141,14 @@ var (
 		{"GET", "needs-me"}, {"GET", "dashboard"}, {"GET", "dashboard/cost-by-task"},
 		{"GET", "provider-configs"}, {"GET", "agents/{}"},
 		{"GET", "templates"}, {"GET", "schedules"},
+		{"GET", "tasks/{}/dependencies"},
 	}
 	fullRoutes = []route{
 		{"POST", "tasks"}, {"POST", "tasks/{}/runs/{}/reply"},
 		{"POST", "tasks/{}/approve"}, {"POST", "tasks/{}/reject"},
 		{"PATCH", "tasks/{}/label"}, {"PATCH", "tasks/{}/archive"},
 		{"POST", "tasks/{}/runs/{}/cancel"}, {"POST", "tasks/{}/runs/{}/steer"}, {"POST", "tasks/{}/rerun"}, {"POST", "tasks/{}/pr"},
+		{"POST", "tasks/{}/dependencies"}, {"DELETE", "tasks/{}/dependencies/{}"},
 	}
 	adminRoutes = []route{
 		{"POST", "repos"}, {"PATCH", "repos/{}"}, {"POST", "repos/{}/runtime/detect"},
@@ -158,7 +160,7 @@ var (
 )
 
 // profileAllows is an exact method+path allowlist: exactly the REST calls the
-// board tools of the profile make, nothing else (no DELETE, no other routes).
+// board tools of the profile make, nothing else (the only DELETE is remove_dependency's edge route).
 func (g Grant) profileAllows(method, path string) bool {
 	var sets [][]route
 	switch strings.ToLower(g.Profile) {
