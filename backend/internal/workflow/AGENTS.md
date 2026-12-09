@@ -12,6 +12,10 @@ engine.AvailableTransitions(ctx, taskID, trigger) ([]string, error)
 engine.AgentPickupLabels(ctx, workflowID) ([]string, error)
 ```
 
+## Design workflows
+
+`ValidateDesignWorkflow(kind, labels, transitions, targetID, targetLabel, target)` checks the design workflow rules (one `design_gate` label, human-only success edges to terminal labels, autonomy ask, build target and non-terminal target label). It is pure (no DB access), like `IsHumanGateLabel`; handlers resolve the target and pass it in. `DesignGateLabel(labels)` returns the gate label name.
+
 ## Transition Validation
 
 `Transition` checks in order:

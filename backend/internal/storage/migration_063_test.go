@@ -153,9 +153,9 @@ func TestMigration063TaskSideTables(t *testing.T) {
 	// API level: the JSON for every task is identical to what the old
 	// 37-column row produced, and the plain task keeps the old defaults.
 	// gen.Task is generated against the latest schema (it includes always_ask
-	// from 082), so read it at the latest version, then step back to 63.
-	if err := m.Migrate(82); err != nil {
-		t.Fatalf("up to 82: %v", err)
+	// from 082 and the design columns from 106), so read it at the latest version, then step back to 63.
+	if err := m.Migrate(106); err != nil {
+		t.Fatalf("up to 106: %v", err)
 	}
 	q := gen.New(sqlDB)
 	got, err := q.GetTask(context.Background(), "full")

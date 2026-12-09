@@ -14,6 +14,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/autonomy"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 )
 
 // validLabelColor matches the CSS hex color literal forms (#rgb, #rrggbb,
@@ -167,7 +168,12 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
-		Labels      []struct {
+		// Design workflow settings; omitted fields keep their current value.
+		Kind                   *string `json:"kind"`
+		DesignTargetWorkflowID *string `json:"design_target_workflow_id"`
+		DesignTargetLabel      *string `json:"design_target_label"`
+		DesignSavePath         *string `json:"design_save_path"`
+		Labels                 []struct {
 			Name         string `json:"name"`
 			DisplayName  string `json:"display_name"`
 			Color        string `json:"color"`
@@ -181,6 +187,9 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			VerifyMode      string `json:"verify_mode"`
 			VerifyCommand   string `json:"verify_command"`
 			PRFeedbackLabel string `json:"pr_feedback_label"`
+			// DesignGate marks the design approval gate; omitted keeps the
+			// label's current flag (matched by name).
+			DesignGate *bool `json:"design_gate"`
 			// Autonomy is the optional per-gate policy; null/absent = ask.
 			Autonomy *struct {
 				Mode        string   `json:"mode"`
@@ -291,6 +300,64 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		autonomies[i] = ac
 	}
 
+	// Design settings: omitted fields keep the current value, then validate
+	// what will actually be saved (labels and transitions are replaced).
+	kind := current.Kind
+	if body.Kind != nil {
+		kind = *body.Kind
+	}
+	if kind == "" {
+		kind = workflow.KindBuild
+	}
+	targetRef := current.DesignTargetWorkflowID
+	if body.DesignTargetWorkflowID != nil {
+		targetRef = body.DesignTargetWorkflowID
+	}
+	targetLabel := current.DesignTargetLabel
+	if body.DesignTargetLabel != nil {
+		targetLabel = body.DesignTargetLabel
+	}
+	savePath := current.DesignSavePath
+	if body.DesignSavePath != nil {
+		savePath = *body.DesignSavePath
+	}
+	if savePath == "" {
+		savePath = workflow.DefaultDesignSavePath
+	}
+	prevLabels, err := h.q.ListWorkflowLabels(r.Context(), wfID)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	prevGate := map[string]bool{}
+	for _, pl := range prevLabels {
+		prevGate[pl.Name] = pl.DesignGate != 0
+	}
+	designGates := make([]bool, len(body.Labels))
+	dLabels := make([]gen.WorkflowLabel, len(body.Labels))
+	for i, l := range body.Labels {
+		designGates[i] = prevGate[l.Name]
+		if l.DesignGate != nil {
+			designGates[i] = *l.DesignGate
+		}
+		dLabels[i] = gen.WorkflowLabel{
+			Name: l.Name, IsTerminal: boolInt(l.IsTerminal), AgentIgnore: boolInt(l.AgentIgnore),
+			DesignGate: boolInt(designGates[i]), AutonomyMode: string(autonomies[i].Mode),
+		}
+	}
+	dTrans := make([]gen.WorkflowTransition, len(body.Transitions))
+	for i, t := range body.Transitions {
+		dTrans[i] = gen.WorkflowTransition{FromLabel: t.FromLabel, ToLabel: t.ToLabel, TriggerType: t.TriggerType, Path: t.Path}
+	}
+	targetID, err := validateDesignSettings(r.Context(), h.q, wfID, kind, dLabels, dTrans, targetRef, targetLabel)
+	if err == nil {
+		err = checkNotTargeted(r.Context(), h.q, wfID, kind)
+	}
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	// Rename plus replace labels and transitions atomically inside a single
 	// transaction, so a failure partway through (e.g. the trigger_type CHECK
 	// constraint, a duplicate (workflow_id, name)) rolls back the rename too
@@ -304,7 +371,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback() }()
 	tq := gen.New(tx)
 
-	wf, err := tq.UpdateWorkflow(r.Context(), gen.UpdateWorkflowParams{
+	_, err = tq.UpdateWorkflow(r.Context(), gen.UpdateWorkflowParams{
 		Name:        name,
 		Description: description,
 		ID:          wfID,
@@ -354,6 +421,9 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			err = saveLabelAutonomy(r.Context(), tq, created.ID, autonomies[i])
 		}
+		if err == nil && designGates[i] {
+			err = tq.SetWorkflowLabelDesignGate(r.Context(), gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: created.ID})
+		}
 		if err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
@@ -382,6 +452,14 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+
+	wf, err := tq.UpdateWorkflowDesignSettings(r.Context(), gen.UpdateWorkflowDesignSettingsParams{
+		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: targetLabel, DesignSavePath: savePath,
+	})
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 
 	if err := tx.Commit(); err != nil {

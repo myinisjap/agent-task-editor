@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design workflow foundations:** workflows have a `kind` (`build`/`design`) with design target and save-path settings, a `design_gate` label flag with save-time validation, and new tables for design revisions, artifacts, proposed tasks, approvals and references (migration 106). Workflow YAML round-trips the new fields.
 - **Board MCP:** `list_dependencies` (readonly and up), `add_dependency` and `remove_dependency` (full and up) tools to link tasks so they dispatch in order; `get_task` documents `blocked_by_count` / `blocking_count`.
 
 ### Changed

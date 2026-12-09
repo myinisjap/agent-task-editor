@@ -67,3 +67,15 @@ SELECT * FROM workflows WHERE name = ?;
 
 -- name: CountWorkflows :one
 SELECT COUNT(*) FROM workflows;
+
+-- name: UpdateWorkflowDesignSettings :one
+UPDATE workflows
+SET kind = ?, design_target_workflow_id = ?, design_target_label = ?, design_save_path = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: SetWorkflowLabelDesignGate :exec
+UPDATE workflow_labels SET design_gate = ? WHERE id = ?;
+
+-- name: CountDesignWorkflowsTargeting :one
+SELECT COUNT(*) FROM workflows WHERE kind = 'design' AND design_target_workflow_id = ?;

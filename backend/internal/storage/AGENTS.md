@@ -8,6 +8,7 @@ SQLite database layer: connection management, schema migrations, sqlc-generated 
 |---|---|
 | `db.go` | Opens SQLite connection with WAL mode; runs migrations |
 | `premigrate.go` | Pre-migration `VACUUM INTO` snapshot next to the DB file when migrations are pending (keeps 3; aborts startup on failure unless `SKIP_PREMIGRATE_SNAPSHOT=true`; skipped for `:memory:`/`file:` DSNs) |
+| `queries/designs.sql` | (in `queries/`) design revisions, artifacts, proposed tasks, approvals, references |
 | `seed.go` | Seeds the default workflow on first startup |
 | `migrations/` | SQL migration files (`NNN_name.up.sql` / `NNN_name.down.sql`) |
 | `queries/` | Source SQL files for sqlc codegen |
@@ -92,6 +93,7 @@ tasks               — title, description, type, label, repo_id, workflow_id,
                       current_agent_run_id, active_agent_run_id (board state)
 task_git            — task_id, branch, worktree_path, base_ref, git_state, pr_url, pr_mergeable
 task_writeback      — task_id, writeback_in_progress_sent/_pr_commented/_closed
+design_revisions / design_artifacts / design_proposed_tasks / design_approvals / design_references — design workflow content (migration 106, queries in `queries/designs.sql`); all cascade on task delete except design_references.referenced_task_id (RESTRICT). workflows gained kind build|design, design_target_workflow_id, design_target_label, design_save_path; workflow_labels gained design_gate (written by SetWorkflowLabelDesignGate); tasks.design_task_id / design_revision_id are in tasks_full as of 106
 tasks_full (view)   — tasks + task_git + task_writeback, the flat 37-column read model
 workflow_labels     — name, color, sort_order, agent_ignore, is_terminal, verify_mode/verify_command (per-label verify override); pr_feedback_label (ghsync PR-feedback target, empty = failure path); autonomy_mode ask|on_flags|auto, autonomy_ask_on (JSON), autonomy_hold_seconds, autonomy_max_cost_usd (written by SetWorkflowLabelAutonomy, not CreateWorkflowLabel)
 autonomy_decisions  — task_id, workflow_id, label, run_id, mode, decision approve|ask, reasons JSON [{code, detail}]; tasks.always_ask is a tasks column (in tasks_full)

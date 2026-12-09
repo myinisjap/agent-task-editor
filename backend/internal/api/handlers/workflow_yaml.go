@@ -10,6 +10,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"github.com/myinisjap/agent-task-editor/backend/internal/autonomy"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,6 +20,13 @@ type yamlWorkflow struct {
 	Description string           `yaml:"description,omitempty"`
 	Labels      []yamlLabel      `yaml:"labels"`
 	Transitions []yamlTransition `yaml:"transitions"`
+
+	// Design workflow settings (kind: design). DesignTargetWorkflow is the
+	// target workflow's name (an id is accepted on import as a fallback).
+	Kind                 string  `yaml:"kind,omitempty"`
+	DesignTargetWorkflow *string `yaml:"design_target_workflow,omitempty"`
+	DesignTargetLabel    *string `yaml:"design_target_label,omitempty"`
+	DesignSavePath       string  `yaml:"design_save_path,omitempty"`
 }
 
 type yamlLabel struct {
@@ -38,6 +46,8 @@ type yamlLabel struct {
 	PRFeedbackLabel string `yaml:"pr_feedback_label,omitempty"`
 	// Autonomy is the optional per-gate autonomy policy (absent = ask).
 	Autonomy *yamlAutonomy `yaml:"autonomy,omitempty"`
+	// DesignGate marks the design workflow's approval gate (kind: design only).
+	DesignGate bool `yaml:"design_gate,omitempty"`
 }
 
 type yamlTransition struct {
@@ -114,6 +124,19 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 
 	out := yamlWorkflow{Name: wf.Name, Description: wf.Description}
+	if wf.Kind == workflow.KindDesign {
+		out.Kind = wf.Kind
+		if wf.DesignTargetWorkflowID != nil {
+			if tw, err := h.q.GetWorkflow(r.Context(), *wf.DesignTargetWorkflowID); err == nil {
+				name := tw.Name
+				out.DesignTargetWorkflow = &name
+				out.DesignTargetLabel = wf.DesignTargetLabel
+			}
+		}
+		if wf.DesignSavePath != workflow.DefaultDesignSavePath {
+			out.DesignSavePath = wf.DesignSavePath
+		}
+	}
 	for _, l := range labels {
 		var wipLimit *int
 		if l.WipLimit != nil {
@@ -131,6 +154,7 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 			WipLimit:        wipLimit,
 			WipLimitHard:    l.WipLimitHard != 0,
 			PRFeedbackLabel: l.PrFeedbackLabel,
+			DesignGate:      l.DesignGate != 0,
 		}
 		if l.VerifyMode != "" && l.VerifyMode != verifyModeInherit {
 			yl.VerifyMode, yl.VerifyCommand = l.VerifyMode, l.VerifyCommand
@@ -185,7 +209,33 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	wf, err := h.q.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{
+	kind := in.Kind
+	if kind == "" {
+		kind = workflow.KindBuild
+	}
+	savePath := in.DesignSavePath
+	if savePath == "" {
+		savePath = workflow.DefaultDesignSavePath
+	}
+	dLabels, dTrans, err := in.designRows()
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := h.q.GetWorkflow(ctx, wfID); err != nil {
+		Err(w, http.StatusNotFound, "workflow not found")
+		return
+	}
+	targetID, err := validateDesignSettings(ctx, h.q, wfID, kind, dLabels, dTrans, in.DesignTargetWorkflow, in.DesignTargetLabel)
+	if err == nil {
+		err = checkNotTargeted(ctx, h.q, wfID, kind)
+	}
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	_, err = h.q.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{
 		ID:          wfID,
 		Name:        in.Name,
 		Description: in.Description,
@@ -269,6 +319,12 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if l.DesignGate {
+			if err := tq.SetWorkflowLabelDesignGate(ctx, gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: created.ID}); err != nil {
+				Err(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
 	}
 
 	if err := recordAutonomyChanges(ctx, tq, wfID, oldLabels, middleware.ActorFromContext(ctx), "workflow YAML update"); err != nil {
@@ -292,6 +348,14 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+
+	wf, err := tq.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
+		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: in.DesignTargetLabel, DesignSavePath: savePath,
+	})
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -331,11 +395,36 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	kind := in.Kind
+	if kind == "" {
+		kind = workflow.KindBuild
+	}
+	savePath := in.DesignSavePath
+	if savePath == "" {
+		savePath = workflow.DefaultDesignSavePath
+	}
+	dLabels, dTrans, err := in.designRows()
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	wfID := uuid.NewString()
-	wf, err := h.q.CreateWorkflow(ctx, gen.CreateWorkflowParams{
+	targetID, err := validateDesignSettings(ctx, h.q, wfID, kind, dLabels, dTrans, in.DesignTargetWorkflow, in.DesignTargetLabel)
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_, err = h.q.CreateWorkflow(ctx, gen.CreateWorkflowParams{
 		ID:          wfID,
 		Name:        in.Name,
 		Description: in.Description,
+	})
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	wf, err := h.q.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
+		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: in.DesignTargetLabel, DesignSavePath: savePath,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -398,6 +487,12 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		if err := saveLabelAutonomy(ctx, h.q, created.ID, cfg); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if l.DesignGate {
+			if err := h.q.SetWorkflowLabelDesignGate(ctx, gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: created.ID}); err != nil {
+				Err(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 	}
 

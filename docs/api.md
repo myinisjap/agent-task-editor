@@ -881,7 +881,7 @@ empty), `reused_from_run_id` (null unless the pass was reused from an earlier
 run on the same commit and command), `created_at`. See
 [workflows.md § Verify commands](workflows.md#verify-commands). Repos carry
 `verify_command` and `verify_timeout_seconds`; workflow labels carry
-`verify_mode` and `verify_command`; they also carry an optional `display_name` (UI title, max 64 chars). Labels may also set `pr_feedback_label` (see [workflows.md](workflows.md)).
+`verify_mode` and `verify_command`; they also carry an optional `display_name` (UI title, max 64 chars). Labels may also set `pr_feedback_label` (see [workflows.md](workflows.md)). Workflows carry `kind` (`build`|`design`), `design_target_workflow_id`, `design_target_label` and `design_save_path`, and labels a `design_gate` flag; see [workflows.md § Design workflows](workflows.md#design-workflows-kind-design).
 
 ### `GET /tasks/{id}/previews`
 The latest preview screenshot capture, `{"capture": null}` when none.
