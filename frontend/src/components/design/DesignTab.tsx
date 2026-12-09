@@ -4,7 +4,8 @@ import DesignHeader from './DesignHeader'
 import DesignFileList from './DesignFileList'
 import DesignViewer from './DesignViewer'
 import ProposedTasksTable from './ProposedTasksTable'
-import { compareArtifacts, groupArtifacts } from './designFiles'
+import { useDiffComments } from '../task-detail/useDiffComments'
+import { compareArtifacts, groupArtifacts, openCommentCounts } from './designFiles'
 
 interface Props {
   taskId: string
@@ -26,6 +27,12 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
   const [loading, setLoading] = useState(true)
   const [empty, setEmpty] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { diffComments, refreshComments, handleAddComment, handleRemoveComment, handleReopenComment } = useDiffComments(taskId)
+
+  // Re-fetch comments when the design changes (new revision, agent resolved some).
+  useEffect(() => {
+    if (refreshKey > 0) refreshComments()
+  }, [refreshKey, refreshComments])
 
   // Initial / refresh load: revision list + latest view.
   useEffect(() => {
@@ -89,6 +96,9 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
     setSelectedPath((p) => (p && cur.artifacts.some((a) => a.path === p) ? p : defaultPath(cur)))
   }, [cur])
 
+  const revNumbers = new Map<string, number>()
+  for (const r of revisions) revNumbers.set(r.id, r.number)
+  const pathComments = diffComments.filter((c) => c.artifactPath && c.artifactPath === selectedPath)
   if (loading) return <div className="p-4 text-sm text-fg-muted">Loading…</div>
   if (error) return <div className="p-4 text-sm text-danger">{error}</div>
   if (empty) {
@@ -115,9 +125,21 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
         onOpenRun={onOpenRun}
       />
       <div className="flex flex-col md:flex-row gap-3">
-        <DesignFileList artifacts={cur.artifacts} dots={dots} selectedPath={selectedPath} onSelect={setSelectedPath} />
+        <DesignFileList artifacts={cur.artifacts} dots={dots} selectedPath={selectedPath} onSelect={setSelectedPath}
+          commentCounts={openCommentCounts(diffComments)}
+        />
         {artifact ? (
-          <DesignViewer taskId={taskId} revNumber={cur.revision.number} artifact={artifact} />
+          <DesignViewer
+            taskId={taskId}
+            revNumber={cur.revision.number}
+            artifact={artifact}
+            revisionId={cur.revision.id}
+            comments={pathComments}
+            revNumbers={revNumbers}
+            onAddComment={handleAddComment}
+            onRemoveComment={handleRemoveComment}
+            onReopenComment={handleReopenComment}
+          />
         ) : (
           <div className="flex-1 text-sm text-fg-muted">No files in this revision.</div>
         )}

@@ -2067,14 +2067,20 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        file_path: string;
+                        /** @description Required for diff comments; ignored (set to artifact_path) for design comments */
+                        file_path?: string;
                         /**
                          * @default new
                          * @enum {string}
                          */
                         side?: "old" | "new";
+                        /** @description 1-based; 0 (with end_line 0) is only allowed with artifact_path and means a whole-file comment */
                         start_line: number;
                         end_line: number;
+                        /** @description Design revision of the task; must be sent together with artifact_path */
+                        design_revision_id?: string;
+                        /** @description Artifact in that revision. Line comments need a markdown/text artifact; html/image allow only whole-file (0/0) */
+                        artifact_path?: string;
                         /** @description Diff content the comment anchors to */
                         quoted_text?: string;
                         /** @description The review comment text */
@@ -10507,7 +10513,7 @@ export interface components {
             /** @description A mise-installable version string, e.g. "1.21", "22", "3.12". Validated server-side against ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ (no "@", no spaces, no leading "-") since it becomes an argv element passed to mise/uv subprocesses. */
             version: string;
         };
-        /** @description A persistent, file/line-anchored inline review comment on a task's diff. Open comments are injected into every agent run's prompt until resolved (by an agent via the MCP resolve_comment tool, or by a human). */
+        /** @description A persistent, file/line-anchored inline review comment on a task's diff. Open comments are injected into every agent run's prompt until resolved (by an agent via the MCP resolve_comment tool, or by a human). May instead be anchored to a design artifact (design_revision_id + artifact_path); line 0/0 is then a whole-artifact comment. */
         ReviewComment: {
             id: string;
             task_id: string;
@@ -10523,6 +10529,10 @@ export interface components {
             resolution_note?: string | null;
             /** @description Run that resolved it; null when human-resolved */
             resolved_by_run_id?: string | null;
+            /** @description Design revision a design-artifact comment was left on; null for diff comments */
+            design_revision_id?: string | null;
+            /** @description Design artifact path (relative to the design output dir) for design comments; null for diff comments. start_line = end_line = 0 then means a whole-file comment. */
+            artifact_path?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

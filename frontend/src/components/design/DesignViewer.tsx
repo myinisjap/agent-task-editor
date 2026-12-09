@@ -2,7 +2,10 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, type DesignArtifact } from '../../api/client'
-import { headingOutline } from './designFiles'
+import { headingOutline, sourceAsFileDiff } from './designFiles'
+import FileDiffViewer from '../diff/FileDiffViewer'
+import DesignFileComments from './DesignFileComments'
+import type { DiffComment } from '../../lib/diffComments'
 
 function Markdown({ text }: { text: string }) {
   // Heading ids come from headingOutline keyed by source line, so they match
@@ -32,9 +35,15 @@ interface Props {
   taskId: string
   revNumber: number
   artifact: DesignArtifact
+  revisionId: string
+  comments: DiffComment[]
+  revNumbers: Map<string, number>
+  onAddComment: (c: DiffComment) => void
+  onRemoveComment: (id: string) => void
+  onReopenComment: (id: string) => void
 }
 
-export default function DesignViewer({ taskId, revNumber, artifact }: Props) {
+export default function DesignViewer({ taskId, revNumber, artifact, revisionId, comments, revNumbers, onAddComment, onRemoveComment, onReopenComment }: Props) {
   const [text, setText] = useState<string | null>(null)
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -109,7 +118,16 @@ export default function DesignViewer({ taskId, revNumber, artifact }: Props) {
       </div>
     )
   } else {
-    body = <pre className="font-mono text-xs whitespace-pre-wrap text-fg">{text}</pre>
+    const stamp = (c: DiffComment): DiffComment => ({ ...c, side: 'new', filePath: path, artifactPath: path, designRevisionId: revisionId })
+    body = (
+      <FileDiffViewer
+        files={[sourceAsFileDiff(path, text)]}
+        comments={comments.filter((c) => c.designRevisionId === revisionId && c.startLine > 0)}
+        onAddComment={(c) => onAddComment(stamp(c))}
+        onRemoveComment={onRemoveComment}
+        onReopenComment={onReopenComment}
+      />
+    )
   }
 
   return (
@@ -134,6 +152,16 @@ export default function DesignViewer({ taskId, revNumber, artifact }: Props) {
         )}
       </div>
       <div className="p-3">{body}</div>
+      <DesignFileComments
+        path={path}
+        revisionId={revisionId}
+        revNumber={revNumber}
+        comments={comments}
+        revNumbers={revNumbers}
+        onAdd={onAddComment}
+        onRemove={onRemoveComment}
+        onReopen={onReopenComment}
+      />
     </div>
   )
 }

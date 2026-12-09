@@ -1477,8 +1477,9 @@ func (d *Dispatcher) loadReviewComments(ctx context.Context, taskID string, log 
 	if rows, err := d.q.ListOpenTaskReviewComments(ctx, taskID); err != nil {
 		log.Warn("dispatcher: list open review comments", "err", err)
 	} else {
+		revNums := map[string]int64{}
 		for _, c := range rows {
-			reviewComments = append(reviewComments, ReviewComment{
+			rc := ReviewComment{
 				ID:         c.ID,
 				FilePath:   c.FilePath,
 				Side:       c.Side,
@@ -1486,7 +1487,23 @@ func (d *Dispatcher) loadReviewComments(ctx context.Context, taskID string, log 
 				EndLine:    c.EndLine,
 				QuotedText: c.QuotedText,
 				Body:       c.Body,
-			})
+			}
+			if c.ArtifactPath != nil {
+				rc.ArtifactPath = *c.ArtifactPath
+			}
+			if c.DesignRevisionID != nil {
+				n, ok := revNums[*c.DesignRevisionID]
+				if !ok {
+					if rev, err := d.q.GetDesignRevision(ctx, *c.DesignRevisionID); err != nil {
+						log.Warn("dispatcher: load design revision for review comment", "err", err)
+					} else {
+						n = rev.Number
+					}
+					revNums[*c.DesignRevisionID] = n
+				}
+				rc.DesignRevisionNumber = n
+			}
+			reviewComments = append(reviewComments, rc)
 		}
 	}
 	return reviewComments

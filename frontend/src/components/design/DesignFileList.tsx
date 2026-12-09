@@ -12,9 +12,10 @@ interface Props {
   dots: Map<string, ChangeKind> | undefined
   selectedPath: string | null
   onSelect: (path: string) => void
+  commentCounts?: Map<string, number>
 }
 
-export default function DesignFileList({ artifacts, dots, selectedPath, onSelect }: Props) {
+export default function DesignFileList({ artifacts, dots, selectedPath, onSelect, commentCounts }: Props) {
   const g = groupArtifacts(artifacts)
   const groups: [string, DesignArtifact[]][] = [
     ['Docs', g.docs],
@@ -47,7 +48,16 @@ export default function DesignFileList({ artifacts, dots, selectedPath, onSelect
                       className={`inline-block w-2 h-2 rounded-full shrink-0 ${dotClass[kind]}`}
                     />
                   )}
-                  <span className="truncate">{a.path}</span>
+                  <span className="truncate flex-1">{a.path}</span>
+                  {(commentCounts?.get(a.path) ?? 0) > 0 && (
+                    <span
+                      role="img"
+                      aria-label={`${commentCounts!.get(a.path)} open comments`}
+                      className="shrink-0 rounded-full bg-surface-raised px-1.5 text-[10px] text-fg"
+                    >
+                      💬 {commentCounts!.get(a.path)}
+                    </span>
+                  )}
                 </button>
               )
             })}

@@ -250,6 +250,10 @@ type ReviewComment struct {
 	EndLine    int64  `json:"end_line"`
 	QuotedText string `json:"quoted_text"`
 	Body       string `json:"body"`
+	// Design-file comments: ArtifactPath is relative to the design output dir;
+	// StartLine 0 means a whole-file comment.
+	ArtifactPath         string `json:"artifact_path,omitempty"`
+	DesignRevisionNumber int64  `json:"design_revision_number,omitempty"`
 }
 
 // ResolvedComment records an agent's claim (via the resolve_comment MCP tool)
