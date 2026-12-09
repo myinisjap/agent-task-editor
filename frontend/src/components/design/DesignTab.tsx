@@ -139,6 +139,8 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
             onAddComment={handleAddComment}
             onRemoveComment={handleRemoveComment}
             onReopenComment={handleReopenComment}
+            compareRev={compareRev}
+            compareArtifact={cmpView?.artifacts.find((a) => a.path === artifact.path)}
           />
         ) : (
           <div className="flex-1 text-sm text-fg-muted">No files in this revision.</div>

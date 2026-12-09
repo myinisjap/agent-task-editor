@@ -175,6 +175,8 @@ export function itemActions(item: NeedsMeItem, workflow: Workflow | undefined): 
   // Partly merged change set: the action is on the failed child task, not the parent.
   if (item.reason === 'change_set_partial') return { approve: false, requestChanges: false, retry: false, reply: false }
   const { canApprove, canReject } = humanActionsFor(workflow, item.label)
+  // A design gate is approved from the Design tab (it picks the target workflow); no one-click approve.
+  if (item.reason === 'human_gate' && item.design) return { approve: false, requestChanges: canReject, retry: false, reply: false }
   if (item.reason === 'human_gate') return { approve: canApprove, requestChanges: canReject, retry: false, reply: false }
   // waiting_human
   const esc = escalationInfo(item.escalation_reason)

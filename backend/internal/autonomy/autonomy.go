@@ -3,6 +3,7 @@
 package autonomy
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -91,4 +92,14 @@ func FormatHold(sec int) string {
 		return fmt.Sprintf("%dm", sec/60)
 	}
 	return fmt.Sprintf("%ds", sec)
+}
+
+// ValidateDesignGate rejects any autonomy mode other than ask on a design
+// gate: designs are approved by a human via POST /tasks/{id}/design/approve,
+// which the autonomy policy never reaches.
+func (c Config) ValidateDesignGate() error {
+	if c.Mode != "" && c.Mode != ModeAsk {
+		return errors.New("design gates are always ask; approve designs via POST /tasks/{id}/design/approve")
+	}
+	return nil
 }

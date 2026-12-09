@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import type { Workflow } from '../../api/client'
 import { entryTaskId, itemActions, type InboxEntry } from '../../lib/inbox'
-import { needsMeReasonLabel } from '../../lib/needsMe'
+import { designGateText, needsMeOpenPath, needsMeReasonLabel } from '../../lib/needsMe'
 import { escalationInfo } from '../../lib/escalation'
 import { labelDisplayNameByName } from '../../lib/labelDisplay'
 import { formatRelativeAge } from '../../lib/format'
@@ -72,7 +72,8 @@ export default function InboxPreview(p: InboxPreviewProps) {
     )
   }
   const taskId = entryTaskId(entry)
-  const openTo = taskId ? `/tasks/${taskId}` : '/settings/health'
+  const hasDesign = entry.kind === 'needs_me' && !!entry.item.design
+  const openTo = taskId ? needsMeOpenPath(taskId, hasDesign) : '/settings/health'
 
   let title = ''
   let chips: ReactNode = null
@@ -111,11 +112,17 @@ export default function InboxPreview(p: InboxPreviewProps) {
           Approve<kbd className={KBD}>a</kbd>
         </Button>
       )
+      const designBlock = item.design && (
+        <>
+          <p data-testid="design-gate-headline" className="text-sm text-fg">{designGateText(item.design)}</p>
+          <Link to={openTo} data-testid="design-gate-open" className="text-xs text-accent-fg hover:underline">Open design</Link>
+        </>
+      )
       if (item.reason === 'human_gate') {
         body = (
           <>
-            <DecisionContext item={item} />
-            <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />
+            {item.design ? designBlock : <DecisionContext item={item} />}
+            {item.design ? <p className="text-xs text-fg-subtle">Approve from the Design tab.</p> : <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />}
             <div className="flex flex-wrap gap-2">
               {approveBtn}
               {a.requestChanges && (
@@ -158,8 +165,8 @@ export default function InboxPreview(p: InboxPreviewProps) {
               <span className="text-fg-muted"> unless you hold it.</span>
             </p>
             <AutonomyReasons item={item} labels={p.workflow?.labels} />
-            <DecisionContext item={item} />
-            <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />
+            {item.design ? designBlock : <DecisionContext item={item} />}
+            {!item.design && <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />}
             <div className="flex flex-wrap gap-2">
               <Button aria-label="Hold" title="Hold (H)" size="sm" variant="primary" disabled={busy} onClick={p.onHold}>
                 Hold<kbd className={KBD}>h</kbd>

@@ -6,7 +6,10 @@ import { headingOutline, sourceAsFileDiff } from './designFiles'
 import FileDiffViewer from '../diff/FileDiffViewer'
 import DesignFileComments from './DesignFileComments'
 import type { DiffComment } from '../../lib/diffComments'
+import { parseDiff, type FileDiff } from '../../lib/parseDiff'
 import HtmlMockupViewer from './HtmlMockupViewer'
+
+type Mode = 'rendered' | 'source' | 'changes'
 
 function Markdown({ text }: { text: string }) {
   // Heading ids come from headingOutline keyed by source line, so they match
@@ -42,13 +45,17 @@ interface Props {
   onAddComment: (c: DiffComment) => void
   onRemoveComment: (id: string) => void
   onReopenComment: (id: string) => void
+  compareRev: number | null
+  compareArtifact?: DesignArtifact
 }
 
-export default function DesignViewer({ taskId, revNumber, artifact, revisionId, comments, revNumbers, onAddComment, onRemoveComment, onReopenComment }: Props) {
+export default function DesignViewer({ taskId, revNumber, artifact, compareRev, compareArtifact, revisionId, comments, revNumbers, onAddComment, onRemoveComment, onReopenComment }: Props) {
   const [text, setText] = useState<string | null>(null)
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [mode, setMode] = useState<'rendered' | 'source'>('rendered')
+  const [mode, setMode] = useState<Mode>('rendered')
+  const [diffFiles, setDiffFiles] = useState<FileDiff[] | null>(null)
+  const [diffError, setDiffError] = useState<string | null>(null)
   const { path, kind } = artifact
 
   useEffect(() => {
@@ -79,11 +86,55 @@ export default function DesignViewer({ taskId, revNumber, artifact, revisionId, 
     }
   }, [taskId, revNumber, path, kind])
 
+  useEffect(() => {
+    if (mode === 'changes' && (compareRev === null || kind === 'image')) setMode('rendered')
+  }, [mode, compareRev, kind])
+
+  useEffect(() => {
+    setDiffFiles(null)
+    setDiffError(null)
+    if (mode !== 'changes' || compareRev === null || kind !== 'markdown') return
+    let cancelled = false
+    api.design
+      .diff(taskId, compareRev, revNumber)
+      .then((res) => {
+        if (cancelled) return
+        setDiffFiles(parseDiff(res.diff).filter((f) => f.newPath === path || f.oldPath === path))
+      })
+      .catch((e: Error) => !cancelled && setDiffError(e.message))
+    return () => {
+      cancelled = true
+    }
+  }, [taskId, revNumber, compareRev, path, kind, mode])
+
   const outline = useMemo(() => (kind === 'markdown' && text ? headingOutline(text) : []), [kind, text])
 
   let body: ReactNode
-  if (kind === 'html') {
+  if (kind === 'html' && mode === 'changes' && compareRev !== null) {
+    body = (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <p className="text-xs text-fg-muted mb-1">Rev {compareRev}</p>
+          {compareArtifact ? (
+            <HtmlMockupViewer key={`${compareRev}:${path}`} taskId={taskId} revNumber={compareRev} path={path} />
+          ) : (
+            <p className="text-sm text-fg-muted border border-border rounded p-4">Not in rev {compareRev}</p>
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-fg-muted mb-1">Rev {revNumber} (current)</p>
+          <HtmlMockupViewer key={`${revNumber}:${path}`} taskId={taskId} revNumber={revNumber} path={path} />
+        </div>
+      </div>
+    )
+  } else if (kind === 'html') {
     body = <HtmlMockupViewer key={`${revNumber}:${path}`} taskId={taskId} revNumber={revNumber} path={path} />
+  } else if (kind === 'markdown' && mode === 'changes') {
+    body = diffError ? (
+      <p className="text-sm text-danger">{diffError}</p>
+    ) : (
+      <FileDiffViewer files={diffFiles ?? []} loading={diffFiles === null} />
+    )
   } else if (error) {
     body = <p className="text-sm text-danger">{error}</p>
   } else if (kind === 'image') {
@@ -131,17 +182,19 @@ export default function DesignViewer({ taskId, revNumber, artifact, revisionId, 
     <div className="flex-1 min-w-0 border border-border rounded bg-surface">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs">
         <span className="font-mono text-fg truncate">{path}</span>
-        {kind === 'markdown' && (
+        {kind !== 'image' && (
           <div role="group" aria-label="View mode" className="ml-auto flex gap-1">
-            {(['rendered', 'source'] as const).map((m) => (
+            {(kind === 'markdown' ? (['rendered', 'source', 'changes'] as const) : (['rendered', 'changes'] as const)).map((m) => (
               <Fragment key={m}>
                 <button
                   type="button"
                   aria-pressed={mode === m}
+                  disabled={m === 'changes' && compareRev === null}
+                  title={m === 'changes' && compareRev === null ? 'Pick a revision in “Compare with” to see changes' : undefined}
                   onClick={() => setMode(m)}
-                  className={`px-2 py-0.5 rounded ${mode === m ? 'bg-surface-raised text-fg' : 'text-fg-muted hover:text-fg'}`}
+                  className={`px-2 py-0.5 rounded disabled:opacity-50 ${mode === m ? 'bg-surface-raised text-fg' : 'text-fg-muted hover:text-fg'}`}
                 >
-                  {m === 'rendered' ? 'Rendered' : 'Source'}
+                  {m === 'rendered' ? (kind === 'html' ? 'Preview' : 'Rendered') : m === 'source' ? 'Source' : 'Changes'}
                 </button>
               </Fragment>
             ))}

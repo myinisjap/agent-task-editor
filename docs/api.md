@@ -249,6 +249,9 @@ Raw artifact content; `path` may contain `/` (e.g. `mockups/home.html`) and is p
 
 ### `GET /tasks/{id}/design/diff?from=&to=`
 Unified diff between two revisions, in the same git format as `GET /tasks/{id}/diff` (`diff --git a/<path> b/<path>`, `/dev/null` for added/removed files). Returns `{from, to, diff}`. Only text artifacts (markdown, html, text incl. `tasks.yaml`) are diffed; images are skipped. `from == to` gives an empty diff. `400` for missing/invalid params, `404` for an unknown revision.
+### `POST /tasks/{id}/design/approve`
+Approves a design revision (see [designs.md](designs.md)). Body: `{revision, target_workflow_id?, target_label?, tasks?, save?, note?}`. The target defaults to the design workflow's configured target and must be a build workflow with a non-terminal label. `tasks` holds per-task overrides keyed by proposed `ordinal`: `{ordinal, include?, title?, description?, repo_id?, related_repo_ids?, depends_on?}`; proposed tasks not listed are kept unchanged. `depends_on` replaces the proposed edges. Repos must be the design's repo or one of its related repos. In one transaction it creates the kept tasks on the target label (with `design_task_id`/`design_revision_id`, file scope, related repos and `depends_on` edges), records the approval and takes the gate's `success` transition; `created_task_ids` is in ordinal order. `201` with the approval; `200` with the existing approval when this revision was already approved (idempotent). `400` for an invalid body or target, a kept task that depends on an excluded one (unless `depends_on` drops the edge), a dependency cycle, an unknown ordinal, or `save.enabled` (not available yet). `404` for an unknown task or revision. `409` when the task is not on the design gate, the revision is not the latest, or an agent run is live. Publishes `task.design_approved`. `POST /tasks/{id}/approve` on a design gate returns `400` pointing here.
+
 
 ### `GET /tasks/{id}/review-brief`
 Deterministic review brief for a task waiting on a human (see
@@ -1453,6 +1456,7 @@ decision_id, pr_url?, undoable, changed?`; `changed` is the diff size `{files, a
 - `waiting_human` — the task's active run is `waiting_human`; `run_id` and
   `message` (run feedback, else notes) are set when present.
 - `change_set_partial` — reported on a multi-repo **parent** (ADR 0041): at least one foreign child's PR is merged and another failed (PR closed unmerged, or never landed after a permanent push/PR failure). Item carries `message` and `change_set: { merged: [...], failed: [...] }`, each entry `{ task_id, title, repo_id, pr_url?, state }` with `state` `pr_merged`, `pr_closed` or `land_failed`. Shown even when the parent is paused or terminal. ATE never reverts merged work; rerun the failed child or archive it to clear.
+- Design gate: a `human_gate`/`auto_approving` item on a `design_gate` label with at least one revision also carries `design: { revision, docs, mockups, proposed_tasks }` (latest revision; docs = markdown files, mockups = html/image files). Task objects carry a derived `design_revision_number` (latest revision, `0` when none).
 - `pr_conflict` — `git_state` is `pr_open` and `pr_mergeable` is `conflicting`.
 - `auto_approving` — a pending auto-approval exists for the task's current gate
   label; `due_at` is when it will be approved and `decision_id` the decision.
