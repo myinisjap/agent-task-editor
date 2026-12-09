@@ -277,6 +277,8 @@ export const api = {
     get: (taskId: string) => request<DesignView>(`/tasks/${taskId}/design`),
     revisions: (taskId: string) => request<DesignRevisionListItem[]>(`/tasks/${taskId}/design/revisions`),
     revision: (taskId: string, n: number) => request<DesignView>(`/tasks/${taskId}/design/revisions/${n}`),
+    diff: (taskId: string, from: number, to: number) =>
+      request<{ from: number; to: number; diff: string }>(`/tasks/${taskId}/design/diff?from=${from}&to=${to}`),
     fetchFileText: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).text(),
     fetchFileBlob: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).blob(),
   },

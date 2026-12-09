@@ -121,7 +121,13 @@ export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpe
       <div className="flex flex-col md:flex-row gap-3">
         <DesignFileList artifacts={cur.artifacts} dots={dots} thumbs={thumbs} selectedPath={selectedPath} onSelect={setSelectedPath} />
         {artifact ? (
-          <DesignViewer taskId={taskId} revNumber={cur.revision.number} artifact={artifact} />
+          <DesignViewer
+            taskId={taskId}
+            revNumber={cur.revision.number}
+            artifact={artifact}
+            compareRev={compareRev}
+            compareArtifact={cmpView?.artifacts.find((a) => a.path === artifact.path)}
+          />
         ) : (
           <div className="flex-1 text-sm text-fg-muted">No files in this revision.</div>
         )}
