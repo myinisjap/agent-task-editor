@@ -76,6 +76,8 @@ export type DesignRevisionListItem = Schemas['DesignRevisionListItem']
 export type DesignArtifact = Schemas['DesignArtifact']
 export type DesignProposedTask = Schemas['DesignProposedTask']
 export type DesignApproval = Schemas['DesignApproval']
+export type DesignLink = Schemas['DesignLink']
+export type DesignLinks = Schemas['DesignLinks']
 export type ReviewBrief = Schemas['ReviewBrief']
 export type AutonomyDecision = Schemas['AutonomyDecision']
 export type AutonomyReason = Schemas['AutonomyReason']
@@ -284,6 +286,9 @@ export const api = {
       request<{ from: number; to: number; diff: string }>(`/tasks/${taskId}/design/diff?from=${from}&to=${to}`),
     fetchFileText: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).text(),
     fetchFileBlob: async (taskId: string, n: number, path: string) => (await designFile(taskId, n, path)).blob(),
+    links: (taskId: string) => request<DesignLinks>(`/tasks/${taskId}/design/links`),
+    followUp: (taskId: string, body: { title?: string; description?: string; reference_task_ids?: string[] }) =>
+      request<Task>(`/tasks/${taskId}/design/follow-up`, { method: 'POST', body: JSON.stringify(body) }),
   },
   tasks: {
     similar: (repoId: string, q: string, signal?: AbortSignal) =>

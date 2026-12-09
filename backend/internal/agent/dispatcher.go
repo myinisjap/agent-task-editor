@@ -1010,10 +1010,12 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	var setup func(context.Context) (WorktreeResult, error)
 	var setupDesign func(context.Context) (*DesignRun, error)
 	var currentDesign *DesignIndex
+	var designRefs []DesignReference
 	if isDesign {
 		var revID string
 		revID, currentDesign = d.loadDesignIndex(ctx, t.ID)
-		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, d.relatedRepoIDs(ctx, t.ID), log)
+		designRefs = d.loadDesignReferences(ctx, t.ID)
+		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, designRefs, d.relatedRepoIDs(ctx, t.ID), log)
 	} else if prReview != nil {
 		// Always (re)provision: a re-review must reset to the new PR head.
 		setup = d.prWorktreeSetup(t, repo, prReview, agentCfg.Provider, matched.ID, log)
@@ -1142,6 +1144,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			CrossRepoSubtasks:    d.crossRepoSubtasksSection(ctx, t, agentCfg, matched.ID),
 			PRReview:             prReview,
 			CurrentDesign:        currentDesign,
+			DesignReferences:     designRefs,
 		},
 	})
 	if !enqueued {

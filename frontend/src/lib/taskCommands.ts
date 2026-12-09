@@ -23,10 +23,12 @@ export function buildTaskCommands(args: {
   task: Task
   workflow: Workflow | null | undefined
   canRerun: boolean
+  /** False for approved designs (locked): hides the move commands. */
+  canMove?: boolean
   isRunning?: boolean
   handlers: TaskCommandHandlers
 }): TaskCommand[] {
-  const { task, workflow, canRerun, handlers, isRunning } = args
+  const { task, workflow, canRerun, handlers, isRunning, canMove = true } = args
   const cmds: TaskCommand[] = []
   const add = (id: string, label: string, run: TaskCommand['run'], keywords?: string) =>
     cmds.push({ id, label, group: 'Task', run, keywords })
@@ -35,7 +37,7 @@ export function buildTaskCommands(args: {
   if (workflow) {
     const labels = [...(workflow.labels ?? [])].sort((a, b) => a.sort_order - b.sort_order)
     for (const l of labels) {
-      if (canHumanMove(workflow.transitions ?? [], task.label, l.name)) {
+      if (canMove && canHumanMove(workflow.transitions ?? [], task.label, l.name)) {
         add(`move:${l.name}`, `Move to ${labelDisplayName(l)}`, () => handlers.moveLabel(l.name), 'move label column')
       }
     }

@@ -313,7 +313,9 @@ export default function TaskDetailPage() {
     (task?.active_agent_run_id && runs.find((r) => r.id === task.active_agent_run_id && r.status === 'running')?.id) ||
     runs.find((r) => r.status === 'running')?.id
   const latestRun = runs[0]
-  const canRerun = !!(latestRun && (latestRun.status === 'failed' || latestRun.status === 'completed' || latestRun.status === 'cancelled' || latestRun.status === 'interrupted'))
+  // Approved designs are locked (spec 3.1): a design-workflow task on its terminal label.
+  const designLocked = isDesignWorkflow && !!workflow?.labels.find((l) => l.name === task?.label)?.is_terminal
+  const canRerun = !designLocked && !!(latestRun && (latestRun.status === 'failed' || latestRun.status === 'completed' || latestRun.status === 'cancelled' || latestRun.status === 'interrupted'))
   const isHumanGateLabel = task
     ? workflow?.transitions?.some((t) => t.from_label === task.label && t.trigger_type === 'human') ?? false
     : false
@@ -659,9 +661,9 @@ export default function TaskDetailPage() {
     useCommandPaletteStore.getState().setTaskContext({
       taskId: id,
       title: task.title,
-      commands: buildTaskCommands({ task, workflow, canRerun, handlers: proxy, isRunning: !!liveRunId }),
+      commands: buildTaskCommands({ task, workflow, canRerun, canMove: !designLocked, handlers: proxy, isRunning: !!liveRunId }),
     })
-  }, [id, task, workflow, canRerun, liveRunId])
+  }, [id, task, workflow, canRerun, designLocked, liveRunId])
   useEffect(() => () => useCommandPaletteStore.getState().setTaskContext(null), [id])
 
   if (!task) return <div className="p-6 text-fg-muted">Loading…</div>
@@ -701,7 +703,7 @@ export default function TaskDetailPage() {
               onSyncGitState={handleSyncGitState}
               onBack={() => navigate('/board')}
               labels={workflow?.labels ?? []}
-              transitions={workflow?.transitions ?? []}
+              transitions={designLocked ? [] : workflow?.transitions ?? []}
               onMoveLabel={handleMoveLabel}
               onDuplicate={() => setDuplicating(true)}
               onShouldHaveAsked={lastGateExitByPolicy(labelHistory) && !task.archived ? () => setShaOpen(true) : undefined}
@@ -888,6 +890,8 @@ export default function TaskDetailPage() {
         {effectiveTab === 'design' && task && (
           <DesignTab
             taskId={task.id}
+            approved={designLocked}
+            taskTitle={task.title}
             refreshKey={designKey}
             onOpenRun={(runId) => {
               setSelectedRun(runId)

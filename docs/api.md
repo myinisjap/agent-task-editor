@@ -256,6 +256,15 @@ Approves a design revision (see [designs.md](designs.md)). Body: `{revision, tar
 ### `GET /tasks/{id}/design/build`
 Build progress of an approved design: `{approval, total, done, tasks, docs}`. `tasks` follow the approval's creation order; each has `id, title, label, workflow_id, repo_id, archived, done, pr_url, merge_status, verify_status, blocked_by`. `done` is true when the task is archived or on a terminal label of its own workflow; `total` counts tasks that still exist (deleted ones drop out). `verify_status` is the latest verification (`pass`, `fail`, `timeout`, `error`) or empty. `blocked_by` lists only unsatisfied blockers (`{task_id, title, label}`) and may name tasks outside the design. `docs` is `{enabled, path, status, pr_url, error}` from the approval's save state. `404` for an unknown task or a design with no approval (`design not approved`). Task responses also carry derived `design_title` for tasks created from a design.
 
+### `POST /tasks/{id}/design/follow-up`
+Starts a follow-up design from an approved design. Body: `{title?, description?, reference_task_ids?}`; the title defaults to `Follow-up: <source title>`. Creates a task in the same design workflow (on `idea`, else the workflow's default start label, same repo and related repos) that references the source plus any extra approved designs (at most 5 references). `201` with the task. `400` when an extra reference is unknown or not an approved design, `404` unknown task, `409` when the source is not an approved design.
+
+### `GET /tasks/{id}/design/links`
+`{based_on: [{task_id, title, label, revision_number}], follow_ups: [{task_id, title, label}]}`: the approved designs this task references and the designs that reference it. Works before the first revision exists.
+
+### Approved design lock
+A design-workflow task on its terminal label can't change label: `PATCH /tasks/{id}/label` (including `force`), `POST /tasks/{id}/rerun`, `approve`, `reject` and bulk `move` return `409` (bulk: a per-task failure) with `approved designs can't be reopened; start a new design from it`. `POST /tasks` accepts `reference_design_task_ids` (design workflows only; each must be an approved design, else `400`).
+
 ### `GET /tasks/{id}/review-brief`
 Deterministic review brief for a task waiting on a human (see
 [workflows.md § Review brief](workflows.md#review-brief)). Returns `human_gate`,

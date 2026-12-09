@@ -41,6 +41,7 @@ vi.mock('../api/client', async () => {
         get: vi.fn().mockRejectedValue(new Error('no design revisions')),
         revisions: vi.fn().mockResolvedValue([]),
         revision: vi.fn(),
+        links: vi.fn().mockResolvedValue({ based_on: [], follow_ups: [] }),
         fetchFileText: vi.fn(),
         fetchFileBlob: vi.fn(),
       },

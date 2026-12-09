@@ -79,6 +79,7 @@ Creates a ticket on the board.
 | `workflow_id` | — | Workflow the task is created under (from `list_workflows`). Defaults to the board's default workflow (the one named "Default", else the alphabetically-first workflow other than the seeded "PR review" one and design workflows) when omitted — it is **not** derived from the repo. |
 | `label` | — | Column the ticket starts on. **Defaults to `work`** so an agent picks it up immediately; pass e.g. `not_ready` to stage it for manual review first |
 | `related_repo_ids` | — | Other repo ids (from `list_repos`) the change also touches; `repo_id` stays the primary repo. The planning agent is told to create one child per listed repo |
+| `reference_design_task_ids` | — | Approved design task ids this new design follows up (design workflows only; pass the design `workflow_id` and a start label such as `idea`). Each must be an approved design; the designer gets them as read-only references |
 | `children` | — | `[{repo_id, title, description}]` children created together with the ticket (one per repo; `repo_id` may equal the primary). They land on the workflow's human-gate (`agent_ignore`) label even when the parent starts on `work`; the parent waits for them |
 
 Landing a ticket directly on a column is *initial placement*, not a workflow

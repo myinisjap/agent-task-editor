@@ -98,3 +98,11 @@ The board MCP exposes `get_design` (readonly profile: package, proposed tasks
 and build progress) and `approve_design` (full profile); see
 [board-mcp.md](board-mcp.md). `approve_design` does not expose the docs save
 option.
+
+## Follow-up designs
+
+Approved designs are never reopened. A design task on its terminal label can't be moved (force-move included), rerun, approved or rejected: the API answers `409` ("approved designs can't be reopened; start a new design from it") and the UI hides Move and Rerun. To change an approved design, start a new one from it.
+
+On an approved design, **New design from this** (or `POST /tasks/{id}/design/follow-up`) creates a task in the same design workflow on its `idea` label, titled `Follow-up: <title>`, that references the approved revision. You can also reference approved designs when creating a task with `reference_design_task_ids` (`POST /tasks`, MCP `create_task`); anything that isn't an approved design is rejected. The Design tab shows **Based on** and **Follow-up designs** links.
+
+When a design task with references runs, the designer gets a `REFERENCE DESIGN` section per reference: the approved revision, its file index, the states of the build tasks created from it (label, PR, done) and its `spec.md` capped at 24 KiB, marked as untrusted. The reference files are copied read-only under `DESIGN_REF/<n>/` next to `DESIGN_OUT`. `DESIGN_OUT` itself starts empty: the designer copies what it reuses.
