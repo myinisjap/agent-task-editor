@@ -76,7 +76,12 @@ type Pruner struct {
 	fixed      Settings
 	settingsFn func() Settings
 	now        func() time.Time // injectable for tests
+
+	designRejectedDir string
 }
+
+// SetDesignRejectedDir enables sweeping of retained rejected design output.
+func (p *Pruner) SetDesignRejectedDir(dir string) { p.designRejectedDir = dir }
 
 // New creates a Pruner with fixed days/interval and archiving disabled. A
 // days value of 0 (or negative) disables pruning: RunOnce is a no-op.
@@ -136,10 +141,19 @@ func (p *Pruner) Run(ctx context.Context) {
 // nothing is deleted (data is never lost) and an error is logged.
 func (p *Pruner) RunOnce(ctx context.Context) error {
 	s := p.currentSettings()
-	if s.Days <= 0 && s.ArchiveRetentionDays <= 0 && s.DesignRevisionsKeep <= 0 {
-		return nil
-	}
 	var errs []error
+	if p.designRejectedDir != "" {
+		n, err := design.SweepRejected(ctx, p.q, p.designRejectedDir, design.RejectedMaxAge)
+		if n > 0 {
+			slog.Info("logretention: swept retained rejected design output", "removed", n)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("sweep rejected design output: %w", err))
+		}
+	}
+	if s.Days <= 0 && s.ArchiveRetentionDays <= 0 && s.DesignRevisionsKeep <= 0 {
+		return errors.Join(errs...)
+	}
 	if err := p.pruneLogs(ctx, s); err != nil {
 		errs = append(errs, err)
 	}

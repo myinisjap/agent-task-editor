@@ -60,6 +60,9 @@ type DesignRun struct {
 	KitFiles []DesignKitFile
 	// RefDirs maps a DesignReference.N to its DESIGN_REF/<n> dir.
 	RefDirs map[int]string
+	// PrefilledFromRejected is set when OutDir was seeded from a retained
+	// rejected attempt rather than a stored revision.
+	PrefilledFromRejected bool
 }
 
 // DesignKitMaxFiles caps the kit files listed per repo.

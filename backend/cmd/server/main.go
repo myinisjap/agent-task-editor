@@ -460,7 +460,13 @@ func main() {
 		previewScript = "/opt/preview-capture/capture.mjs"
 	}
 	pool.Previewer = providers.PreviewCapturer{ScriptPath: previewScript}
+	designRejectedDir := filepath.Join(filepath.Dir(cfg.DBPath), "design-rejected")
+	if err := os.MkdirAll(designRejectedDir, 0o755); err != nil {
+		slog.Warn("design-rejected dir unavailable; rejected design output will not be retained", "dir", designRejectedDir, "err", err)
+		designRejectedDir = ""
+	}
 	pool.UploadDir = uploadDir
+	pool.DesignRejectedDir = designRejectedDir
 	// A capture left running by a previous process can never finish.
 	if err := gen.New(db.SQL()).MarkStalePreviewCapturesFailed(context.Background()); err != nil {
 		slog.Warn("preview: mark stale captures failed", "err", err)
@@ -473,6 +479,7 @@ func main() {
 	dispatcher.RateLimits = rateLimits
 	dispatcher.ProviderPauses = providerPauses
 	dispatcher.SetUploadDir(uploadDir)
+	dispatcher.SetDesignRejectedDir(designRejectedDir)
 	dispatcher.SetSkillsDir(skillsDir)
 	dispatcher.Subtasks = subtaskCoord
 	dispatcher.RepoMap = repoMaps
@@ -590,6 +597,7 @@ func main() {
 		RepoBaseDir:         cfg.RepoBaseDir,
 		ListenAddr:          listenAddr,
 		UploadDir:           uploadDir,
+		DesignRejectedDir:   designRejectedDir,
 		SkillsDir:           skillsDir,
 		MCPBinary:           cfg.MCPBinary,
 		BackupDir:           cfg.BackupDir,
@@ -780,6 +788,7 @@ func main() {
 	if backupScheduler != nil {
 		go backupScheduler.Run(ctx)
 	}
+	logPruner.SetDesignRejectedDir(designRejectedDir)
 	go logPruner.Run(ctx)
 	go worktreeSweeper.Run(ctx)
 	// No-op immediately when NOTIFY_WEBHOOK_URL is unset — notifier.Run

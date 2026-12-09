@@ -152,6 +152,15 @@ func TestDesignPromptReferences(t *testing.T) {
 	}
 }
 
+func TestDesignPromptPrefilledFromRejected(t *testing.T) {
+	in := designInput()
+	in.DesignPrefilledFromRejected = true
+	p := buildPrompt(in)
+	if !strings.Contains(p, "previous attempt, which was rejected") || strings.Contains(p, "starts empty") {
+		t.Errorf("prompt: %s", p)
+	}
+}
+
 func TestDesignPromptPrevRejection(t *testing.T) {
 	in := designInput()
 	if strings.Contains(buildPrompt(in), "PREVIOUS ATTEMPT REJECTED") {

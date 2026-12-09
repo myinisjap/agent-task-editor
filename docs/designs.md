@@ -61,6 +61,10 @@ After a design revision is ingested, each HTML artifact (up to 20) is rendered a
 - Thumbnails are stored as task preview images with routes like `design/r<N>/<path>`. Only the 3 newest captures are kept, so only the latest revision normally shows thumbnails.
 - The HTML view itself is unaffected.
 
+## Retries after a rejected output
+
+If ingest rejects a run's output (for example a bad `tasks.yaml`), the rejected DESIGN_OUT is retained per task (symlinks skipped, same size limits) and the retry run starts with those files in DESIGN_OUT, taking precedence over the last stored revision. The prompt tells the agent to fix it in place. The copy is deleted when a revision ingests successfully, the task is deleted, or the retention sweep finds the task approved, archived, terminal or gone. See [backup.md](backup.md#rejected-design-output).
+
 ## Review and approval
 
 Approval is a human action at `design-review`. Approved designs are final and

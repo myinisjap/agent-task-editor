@@ -68,6 +68,8 @@ type RouterDeps struct {
 	// for the api_auth health warning.
 	ListenAddr string
 	UploadDir  string
+	// DesignRejectedDir is where rejected design output is retained ("" = off).
+	DesignRejectedDir string
 	// SkillsDir is where skill folders are stored (SKILLS_DIR).
 	SkillsDir string
 	MCPBinary string
@@ -129,6 +131,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	briefCache := reviewbrief.NewCache()
 
 	tasksH := handlers.NewTasksHandler(q, engine, uploadDir, deps.Canceller, deps.ReplyDispatcher, deps.BlockReasons)
+	tasksH.SetDesignRejectedDir(deps.DesignRejectedDir)
 	tasksH.SetLogArchiveDir(deps.LogArchiveDir)
 	tasksH.SetPublisher(hub)
 	if deps.DispatchWaker != nil {
