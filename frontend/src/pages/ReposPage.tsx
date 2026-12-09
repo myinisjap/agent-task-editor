@@ -78,6 +78,7 @@ type EditForm = {
   preview_command: string
   preview_routes: string
   preview_paths_glob: string
+  design_kit_paths: string
   // Review-only PR path (opt-in).
   pr_review_enabled: boolean
   pr_review_author_assocs: string[]
@@ -112,6 +113,7 @@ const BLANK_FORM: EditForm = {
   preview_command: '',
   preview_routes: '',
   preview_paths_glob: '',
+  design_kit_paths: '',
   pr_review_enabled: false,
   pr_review_author_assocs: [...DEFAULT_PR_ASSOCS],
   pr_review_label: '',
@@ -225,6 +227,7 @@ export default function ReposPage() {
         preview_command: form.preview_command.trim() || undefined,
         preview_routes: form.preview_routes.trim() || undefined,
         preview_paths_glob: form.preview_paths_glob.trim() || undefined,
+        design_kit_paths: form.design_kit_paths.trim() || undefined,
         auto_merge_mode: form.auto_merge_mode,
         auto_merge_method: form.auto_merge_method,
       })
@@ -263,6 +266,7 @@ export default function ReposPage() {
       preview_command: repo.preview_command ?? '',
       preview_routes: repo.preview_routes ?? '',
       preview_paths_glob: repo.preview_paths_glob ?? '',
+      design_kit_paths: repo.design_kit_paths ?? '',
       pr_review_enabled: !!repo.pr_review_enabled,
       pr_review_author_assocs: repo.pr_review_author_assocs?.length ? [...repo.pr_review_author_assocs] : [...DEFAULT_PR_ASSOCS],
       pr_review_label: repo.pr_review_label ?? '',
@@ -326,6 +330,7 @@ export default function ReposPage() {
         preview_command: editForm.preview_command.trim(),
         preview_routes: editForm.preview_routes,
         preview_paths_glob: editForm.preview_paths_glob,
+        design_kit_paths: editForm.design_kit_paths,
         pr_review_enabled: editForm.pr_review_enabled,
         pr_review_author_assocs: editForm.pr_review_author_assocs,
         pr_review_label: editForm.pr_review_label.trim(),
@@ -679,6 +684,32 @@ export default function ReposPage() {
     )
   }
 
+  // Renders the "Design kit" section shared by the create and edit forms.
+  function renderDesignKitSection(opts: {
+    paths: string
+    setter: React.Dispatch<React.SetStateAction<EditForm>>
+  }) {
+    const { paths, setter } = opts
+    return (
+      <div className="flex flex-col gap-2 sm:col-span-2 border-t border-border pt-4">
+        <label className="text-xs font-medium text-fg-muted">
+          Design kit paths <span className="text-fg-subtle">(one glob per line)</span>
+        </label>
+        <textarea
+          value={paths}
+          onChange={(e) => setter((f) => ({ ...f, design_kit_paths: e.target.value }))}
+          placeholder={'frontend/src/index.css\nfrontend/tailwind.config.*'}
+          aria-label="Design kit paths"
+          rows={3}
+          className={`${inputCls} font-mono`}
+        />
+        <span className="text-xs text-fg-subtle">
+          Designer runs get these files listed and inline their tokens into mockups.
+        </span>
+      </div>
+    )
+  }
+
   // Renders the "Agent runtime" section shared by the create and edit forms.
   // `repoId`/`onDetect` are omitted on the create form since detection needs
   // an already-saved repo (it scans the repo's path on disk).
@@ -1001,6 +1032,7 @@ export default function ReposPage() {
             })}
 
             {renderVerifySection({ command: form.verify_command, timeout: form.verify_timeout_seconds, setter: setForm })}
+            {renderDesignKitSection({ paths: form.design_kit_paths, setter: setForm })}
             {renderPreviewSection({ command: form.preview_command, routes: form.preview_routes, globs: form.preview_paths_glob, setter: setForm })}
             {renderAutoMergeSection({ form, setter: setForm })}
           </div>
@@ -1344,6 +1376,7 @@ export default function ReposPage() {
                     {renderPRReviewSection()}
 
                     {renderVerifySection({ command: editForm.verify_command, timeout: editForm.verify_timeout_seconds, setter: setEditForm })}
+                    {renderDesignKitSection({ paths: editForm.design_kit_paths, setter: setEditForm })}
                     {renderPreviewSection({ command: editForm.preview_command, routes: editForm.preview_routes, globs: editForm.preview_paths_glob, setter: setEditForm })}
                     {renderAutoMergeSection({ form: editForm, setter: setEditForm })}
 

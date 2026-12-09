@@ -110,6 +110,7 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 		}
 		dr.Checkouts = append(dr.Checkouts, main)
 		dr.MainDir = main.Dir
+		dr.KitFiles = append(dr.KitFiles, designKitFiles(repo.Name, main.Dir, repo.DesignKitPaths)...)
 
 		for i, id := range related {
 			rr, rerr := d.q.GetRepo(ctx, id)
@@ -129,6 +130,7 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 			}
 			dr.Checkouts = append(dr.Checkouts, co)
 			dr.Related = append(dr.Related, DesignCheckout{RepoName: rr.Name, Dir: co.Dir})
+			dr.KitFiles = append(dr.KitFiles, designKitFiles(rr.Name, co.Dir, rr.DesignKitPaths)...)
 		}
 
 		if revisionID != "" {

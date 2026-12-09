@@ -47,3 +47,6 @@ SELECT COUNT(*) FROM tasks WHERE repo_id = ?;
 
 -- name: SetRepoReviewReplySettings :one
 UPDATE repos SET review_reply_enabled = ?, review_reply_resolve_enabled = ? WHERE id = ? RETURNING *;
+
+-- name: SetRepoDesignKitPaths :one
+UPDATE repos SET design_kit_paths = ? WHERE id = ? RETURNING *;

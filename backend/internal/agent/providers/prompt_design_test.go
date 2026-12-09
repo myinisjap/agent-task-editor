@@ -66,3 +66,22 @@ func TestWithDesignEnv(t *testing.T) {
 		t.Errorf("build run env changed: %v", got)
 	}
 }
+
+func TestDesignPromptKit(t *testing.T) {
+	in := designInput()
+	if strings.Contains(buildPrompt(in), "DESIGN KIT") {
+		t.Error("kit section without files")
+	}
+	in.DesignKit = []agent.DesignKitFile{{RepoName: "main", Path: "/tmp/d/repo/frontend/src/index.css"}}
+	for name, p := range map[string]string{"fresh": buildPrompt(in), "resume": buildResumePrompt(in)} {
+		for _, want := range []string{"DESIGN KIT:", "inline the relevant tokens", "- main: /tmp/d/repo/frontend/src/index.css"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("%s prompt missing %q", name, want)
+			}
+		}
+	}
+	in.DesignOutDir = ""
+	if strings.Contains(buildPrompt(in), "DESIGN KIT") {
+		t.Error("kit section on a build run")
+	}
+}

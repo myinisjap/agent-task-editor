@@ -6617,7 +6617,7 @@ export interface paths {
         put?: never;
         /**
          * Register a repo
-         * @description The body also accepts verify_command (string) and verify_timeout_seconds (integer, 1-3600); see the Repo schema. It also accepts preview_command, preview_routes and preview_paths_glob (strings). It also accepts the pr_review_* policy fields (see the Repo schema). It also accepts auto_merge_mode (off|when_green) and auto_merge_method (squash|merge|rebase).
+         * @description The body also accepts verify_command (string) and verify_timeout_seconds (integer, 1-3600); see the Repo schema. It also accepts preview_command, preview_routes and preview_paths_glob (strings). It also accepts design_kit_paths (string, newline-separated globs; see the Repo schema). It also accepts the pr_review_* policy fields (see the Repo schema). It also accepts auto_merge_mode (off|when_green) and auto_merge_method (squash|merge|rebase).
          */
         post: {
             parameters: {
@@ -6754,6 +6754,8 @@ export interface paths {
                         preview_routes?: string;
                         /** @description Replaces the newline-separated UI path globs (empty = defaults). Omit to leave unchanged. */
                         preview_paths_glob?: string;
+                        /** @description Replaces the design kit globs; empty clears. Omit to leave unchanged. */
+                        design_kit_paths?: string;
                         /**
                          * @description Auto-merge policy. Omit to leave unchanged.
                          * @enum {string}
@@ -10425,6 +10427,8 @@ export interface components {
             preview_routes?: string;
             /** @description Newline-separated globs deciding when a diff counts as a UI change. Empty = frontend/**, web/**, src/**\/*.{tsx,jsx,vue,svelte,css}. */
             preview_paths_glob?: string;
+            /** @description Newline-separated repo-relative globs (e.g. frontend/src/index.css) whose files are listed to designer runs as a DESIGN KIT; at most 20, no absolute paths or `..`. Empty = none. See docs/designs.md. */
+            design_kit_paths?: string;
             /**
              * @description Opt-in auto-merge policy (default off). when_green: ATE merges a task's PR once all checks pass, it is not a draft or conflicting, has no unresolved changes-requested review and the task has no live run, is not paused and not always_ask. See docs/workflows.md.
              * @enum {string}

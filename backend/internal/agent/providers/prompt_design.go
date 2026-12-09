@@ -66,4 +66,18 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 		}
 		b.WriteString("\n---\n\n")
 	}
+	writeDesignKitSection(b, input)
+}
+
+// writeDesignKitSection lists the design-kit files of a design run.
+func writeDesignKitSection(b *strings.Builder, input agent.RunInput) {
+	if input.DesignOutDir == "" || len(input.DesignKit) == 0 {
+		return
+	}
+	b.WriteString("DESIGN KIT:\n")
+	b.WriteString("These files define the real app's design tokens (colours, spacing, typography). Read them and inline the relevant tokens (CSS custom properties, Tailwind theme values) directly into your HTML mockups so they look like the real app. There is no build step: copy what you need into each mockup; do not link to these files.\n")
+	for _, f := range input.DesignKit {
+		fmt.Fprintf(b, "- %s: %s\n", stripSourceCommentsMarker(f.RepoName), stripSourceCommentsMarker(f.Path))
+	}
+	b.WriteString("\n---\n\n")
 }
