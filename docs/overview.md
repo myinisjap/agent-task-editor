@@ -26,7 +26,7 @@ A workflow is a directed state machine composed of **labels** (columns) and **tr
 - `both` — either can trigger it
 
 Labels carry flags:
-- `agent_ignore` — agents may not send tasks here (useful for parking spots like `not_ready`)
+- `agent_ignore` — agents may not send tasks here (useful for parking spots like `not_ready`) (except a design workflow's `design_gate` label, which agents may enter but are never dispatched on)
 - `is_terminal` — the task is finished; no further transitions apply (e.g. `done`)
 
 Human-gated transitions carry a `path` (`success` or `failure`); Approve follows `success` and Reject follows `failure`.

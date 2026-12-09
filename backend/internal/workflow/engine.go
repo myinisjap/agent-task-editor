@@ -197,7 +197,7 @@ func New(db *sql.DB, pub Publisher) *Engine {
 //
 //   - Returns ErrNoTransition if (from→to) is not defined in the workflow.
 //   - Returns ErrGateRequired if the transition requires human input but trigger is agent.
-//   - Returns ErrAgentIgnored if the destination label has agent_ignore set.
+//   - Returns ErrAgentIgnored if the destination label has agent_ignore set (except a design_gate label).
 func (e *Engine) Transition(ctx context.Context, taskID, toLabel string, trigger TransitionTrigger, actorID, note string) error {
 	return e.TransitionExpecting(ctx, taskID, toLabel, trigger, actorID, note, "")
 }
@@ -269,7 +269,9 @@ func (e *Engine) transition(ctx context.Context, taskID, toLabel string, trigger
 	for _, l := range labels {
 		if l.Name == toLabel {
 			found = true
-			if l.AgentIgnore != 0 && trigger == TriggerAgent {
+			// design_gate labels are agent_ignore (no agent is dispatched there; exits
+			// are human-only) but agents may move a task in: the critic hands off.
+			if l.AgentIgnore != 0 && l.DesignGate == 0 && trigger == TriggerAgent {
 				return ErrAgentIgnored
 			}
 			toIsTerminal = l.IsTerminal != 0
