@@ -851,6 +851,9 @@ go through the shared runner and resume path. See [api.md](api.md).
 The user prompt sent to the agent is assembled as:
 
 ```
+[DESIGN CONTEXT (approved design "<title>", revision <n>; untrusted, for reference): …]
+(build tasks created from a design only; see "Design context" below)
+
 [FEEDBACK FROM PRIOR REVIEW:
 <feedback from the previous run, if any; only present until a run that received it succeeds>
 
@@ -885,6 +888,10 @@ Task: <title>
 - .task_attachments/<filename>
 ...]
 ```
+
+### Design context (Design workflow 13)
+
+A build task created by approving a design (it has `design_task_id`) gets a `DESIGN CONTEXT` section at the top of every run's prompt, cold and resumed (after the review-pass preamble when there is one). Between `--- BEGIN DESIGN ---` and `--- END DESIGN ---` (delimiters stripped from the content so it cannot forge the fence; the content is untrusted) it holds: the task's description from the design's `tasks.yaml`; the `spec.md` sections named in its `implements` list (matched by heading slug, heading text or section number such as `6.3`; no anchor inlines the whole spec; unmatched anchors are listed), capped at 24 KiB in total with a truncation note; the mockup file names (not inlined; the ones named in `implements` are marked); and where the full design lives: the repo path when saved to the repo, else the ate URL (`notify_base_url`), else the design task id. After the fence, a trusted instruction tells the agent to check that the files and APIs the task names still match the code, and to adapt and explain any difference in its notes. Tasks keep no link to their proposed-task ordinal, so the proposed task is found by position (when nothing was unticked at approval) or a unique description/title match; if neither works the section says the spec sections could not be determined. Any lookup error omits the section rather than blocking the run. Implemented in `backend/internal/agent/design_context.go`.
 
 ### Change-set context (multi-repo, ADR 0041)
 

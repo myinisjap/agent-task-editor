@@ -3487,6 +3487,29 @@ components:
         number:      { type: integer, format: int64 }
       required: [task_id, run_id, revision_id, number]
 
+    DesignFollowUpRequest:
+      type: object
+      properties:
+        title:               { type: string, description: "Defaults to 'Follow-up: <source title>'" }
+        description:         { type: string }
+        reference_task_ids:  { type: array, items: { type: string }, description: "Extra approved designs to reference (the source is always referenced)" }
+
+    DesignLink:
+      type: object
+      required: [task_id, title, label]
+      properties:
+        task_id:         { type: string }
+        title:           { type: string }
+        label:           { type: string }
+        revision_number: { type: integer, format: int64, description: "Approved revision referenced (based_on only)" }
+
+    DesignLinks:
+      type: object
+      required: [based_on, follow_ups]
+      properties:
+        based_on:   { type: array, items: { $ref: "#/components/schemas/DesignLink" } }
+        follow_ups: { type: array, items: { $ref: "#/components/schemas/DesignLink" } }
+
     DesignApproveRequest:
       type: object
       properties:
@@ -3899,6 +3922,11 @@ paths:
                 workflow_id: { type: string, description: "Optional. Defaults to the board's default workflow (the one named 'Default', else the alphabetically-first workflow) when omitted." }
                 label:       { type: string, description: "Label (column) the task starts on. Empty defaults to the workflow's human-gate label — the lowest sort_order agent_ignore label, else the first label ('not_ready' in the default workflow). Must name a label defined in the workflow; unlike a label move this is initial placement, so it is not restricted to defined transition edges (e.g. a task can be created directly on 'work')." }
                 priority:    { type: integer, enum: [-1, 0, 1, 2], default: 0 }
+                reference_design_task_ids:
+                  type: array
+                  items: { type: string }
+                  description: >
+                    Approved design task ids a new task in a design workflow follows up (stored in design_references; the designer receives them as read-only references, at most 5). 400 when the workflow is not a design workflow or a reference is not an approved design.
                 related_repo_ids:
                   type: array
                   items: { type: string }
@@ -3935,6 +3963,7 @@ paths:
                 workflow_id:      { type: string }
                 label:            { type: string }
                 priority:         { type: integer }
+                reference_design_task_ids: { type: array, items: { type: string } }
                 related_repo_ids: { type: array, items: { type: string } }
                 children:         { type: string, description: 'JSON array of {repo_id, title, description}' }
       responses:
@@ -3966,6 +3995,9 @@ paths:
         including refusing (as a per-task failure, not a request error) any
         task whose active agent run is still live (pending/running) — the
         same rule PATCH /tasks/{id}/label enforces with a 409.
+        Approved designs (design-workflow tasks on their terminal label) are
+        refused the same way, with the message "approved designs can't be
+        reopened; start a new design from it".
       requestBody:
         required: true
         content:
@@ -4081,6 +4113,9 @@ paths:
             An agent run on this task is `pending` (claimed but not yet
             started) or `running`. Cancel the run
             (POST /tasks/{id}/runs/{run_id}/cancel) before moving its label.
+            Also 409 for an approved design (a design-workflow task on its
+            terminal label), force or not: "approved designs can't be reopened;
+            start a new design from it".
 
   /tasks/{id}/archive:
     patch:
@@ -4796,6 +4831,7 @@ paths:
       responses:
         "204": { description: Rerun requested }
         "404": { description: Task not found }
+        "409": { description: "Approved design (design-workflow task on its terminal label) can't be rerun" }
 
   /tasks/{id}/review-comments:
     get:
@@ -4953,6 +4989,47 @@ paths:
         "400": { description: Invalid body, not a design task, bad target, or invalid task overrides }
         "404": { description: Task or revision not found }
         "409": { description: Task not on the design gate, stale revision, or live agent run }
+
+  /tasks/{id}/design/follow-up:
+    post:
+      summary: Start a follow-up design from an approved design
+      description: >-
+        Creates a new task in the same design workflow (on its `idea` label,
+        else the workflow's default start label) that references the approved
+        source design, plus any extra approved designs in `reference_task_ids`
+        (at most 5 references in total). 409 when the source is not an approved
+        design (a design task on its terminal label with an approval); 400 when
+        an extra reference is unknown or not approved.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DesignFollowUpRequest" }
+      responses:
+        "201":
+          description: Follow-up task created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "400": { description: Invalid body, or an extra reference is unknown / not an approved design }
+        "404": { description: Task not found }
+        "409": { description: Source task is not an approved design }
+
+  /tasks/{id}/design/links:
+    get:
+      summary: Designs this design is based on and designs that follow it up
+      description: >-
+        Works before the first revision exists (a fresh follow-up has no
+        design yet, so `GET /tasks/{id}/design` is 404).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesignLinks" }
+        "404": { description: Task not found }
 
   /tasks/{id}/design/revisions:
     get:
