@@ -53,6 +53,11 @@ triggers the "Release" workflow the same way.
 - **Dependency updates:** frontend `lucide-react` 1.87.0→1.88.0. Go direct dependencies already current. Skipped: TypeScript 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated), indirect Go modules from golang-migrate's graph.
 - **Dependency updates:** frontend `lucide-react` 1.88.0→1.89.0, `oxlint` 1.96.0→1.97.0, `vite` 8.4.1→8.4.2. Go direct dependencies already current. Skipped: TypeScript 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated), indirect Go modules from golang-migrate's graph.
 
+
+### Fixed
+
+- **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
+
 ## [1.2.1] - 2026-12-04
 
 ### Added

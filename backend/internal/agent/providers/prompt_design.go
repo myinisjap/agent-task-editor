@@ -15,6 +15,13 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	}
 	prefilled := input.CurrentDesign != nil && len(input.CurrentDesign.Files) > 0
 
+	if input.DesignPrevRejection != "" {
+		b.WriteString("PREVIOUS ATTEMPT REJECTED:\n")
+		b.WriteString("The previous design run's output was rejected at ingest and nothing was saved. Reason:\n")
+		fmt.Fprintf(b, "  %s\n", stripSourceCommentsMarker(strings.ReplaceAll(input.DesignPrevRejection, "\n", "\n  ")))
+		b.WriteString("Fix this in the new output (DESIGN_OUT and tasks.yaml); do not regenerate the same content unchanged.\n\n---\n\n")
+	}
+
 	b.WriteString("DESIGN OUTPUT CONTRACT:\n")
 	fmt.Fprintf(b, "This is a design run, not a build run. Write ALL design output into this directory: %s\n", input.DesignOutDir)
 	b.WriteString("(also available as the environment variable $DESIGN_OUT). It is outside the repo checkout.\n")
@@ -44,6 +51,10 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	fmt.Fprintf(b, "- Allowed extensions: %s (plus the reserved `%s`).\n", strings.Join(agent.DesignAllowedExts, " "), agent.DesignTasksFile)
 	fmt.Fprintf(b, "- At most %d files, %d MiB per file, %d MiB in total.\n", agent.DesignMaxFiles, agent.DesignMaxFileBytes>>20, agent.DesignMaxTotalBytes>>20)
 	fmt.Fprintf(b, "\nOptionally write `%s` listing the build tasks that implement the design:\n\n", agent.DesignTasksFile)
+	exampleRepo := "owner/name"
+	if len(input.DesignCheckouts) > 0 && input.DesignCheckouts[0].RepoName != "" {
+		exampleRepo = stripSourceCommentsMarker(input.DesignCheckouts[0].RepoName)
+	}
 	b.WriteString("```yaml\n")
 	b.WriteString("target_hint: work            # optional; UI default still comes from the workflow\n")
 	b.WriteString("tasks:\n")
@@ -51,7 +62,7 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	b.WriteString("    title: Add design tables and workflow kind\n")
 	b.WriteString("    type: feature\n")
 	b.WriteString("    phase: Foundations\n")
-	b.WriteString("    repo: agent-task-editor   # optional, name or id; must be the design repo or a related repo\n")
+	fmt.Fprintf(b, "    repo: %s   # optional; the design repo's full owner/name as listed above, or its repo id\n", exampleRepo)
 	b.WriteString("    # also_touches: [other-repo]  # only when this change can't be split per repo\n")
 	b.WriteString("    depends_on: []\n")
 	b.WriteString("    file_scope: [\"backend/internal/storage/**\"]\n")
@@ -63,7 +74,7 @@ func writeDesignSections(b *strings.Builder, input agent.RunInput) {
 	b.WriteString("- Task ids are unique; every `depends_on` id exists and the dependencies form no cycle.\n")
 	fmt.Fprintf(b, "- At most %d tasks; each description at most %d KiB.\n", agent.DesignMaxTasks, agent.DesignMaxTaskDescBytes>>10)
 	b.WriteString("- Unknown keys are rejected (e.g. `depends-on` instead of `depends_on`).\n")
-	b.WriteString("- `repo` must be the design repo or one of the related repos listed above.\n")
+	b.WriteString("- `repo` / `also_touches` must be the design repo or a related repo listed above, written as the full `owner/name` shown there (case-insensitive) or the repo id. A bare repo name works only when it is unambiguous.\n")
 	b.WriteString("- If the change spans repos, write one task per repo (each with its own `repo`) and order them with `depends_on` (e.g. the API change before the client change); cross-repo dependencies are fine.\n")
 	b.WriteString("- Use `also_touches` only when a change cannot be split per repo, and give a one-line reason in the description.\n")
 	fmt.Fprintf(b, "- `%s` is optional: omit it for a docs-only design.\n", agent.DesignTasksFile)
