@@ -447,3 +447,22 @@ func TestBuildPrompt_OpencodePRReviewToolName(t *testing.T) {
 		t.Errorf("claude PR review prompt lost mcp__ name")
 	}
 }
+
+func TestBuildPrompt_DesignContext(t *testing.T) {
+	dc := "DESIGN CONTEXT (x):\n--- BEGIN DESIGN ---\nbody\n--- END DESIGN ---\n\n---\n\n"
+	out := buildPrompt(agent.RunInput{Task: agent.Task{Title: "T"}, DesignContext: dc})
+	if !strings.HasPrefix(out, "DESIGN CONTEXT (x):") {
+		t.Fatalf("not at top:\n%s", out)
+	}
+	rp := buildPrompt(agent.RunInput{Task: agent.Task{Title: "T"}, DesignContext: dc, ReviewPass: &agent.ReviewPassSpec{Title: "P", Checklist: "c"}})
+	if !strings.HasPrefix(rp, "REVIEW PASS:") || !strings.Contains(rp, "DESIGN CONTEXT (x)") {
+		t.Fatalf("review pass must stay first and context follow:\n%s", rp)
+	}
+	res := buildResumePrompt(agent.RunInput{Task: agent.Task{Title: "T"}, DesignContext: dc})
+	if !strings.HasPrefix(res, "DESIGN CONTEXT (x):") || !strings.Contains(res, "Continue working on the task: T") {
+		t.Fatalf("resume prompt:\n%s", res)
+	}
+	if strings.Contains(buildPrompt(agent.RunInput{Task: agent.Task{Title: "T"}}), "DESIGN CONTEXT") {
+		t.Fatal("must be absent when empty")
+	}
+}
