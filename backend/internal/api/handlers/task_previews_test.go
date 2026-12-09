@@ -161,3 +161,72 @@ func TestRepos_AutoMergeConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRepos_DesignKitPaths(t *testing.T) {
+	base := t.TempDir()
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewReposHandler(q, base, nil)
+	router := chi.NewRouter()
+	router.Post("/repos", h.Create)
+	router.Patch("/repos/{id}", h.Update)
+	router.Get("/repos/{id}", h.Get)
+	repoDir := filepath.Join(base, "kitrepo")
+	initBareGitRepo(t, repoDir)
+
+	w := postJSON(t, router, "/repos", map[string]any{
+		"name": "kitrepo", "path": repoDir, "design_kit_paths": " frontend/src/index.css \r\n\n frontend/tailwind.config.*\n",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	var repo map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&repo)
+	id := repo["id"].(string)
+	const want = "frontend/src/index.css\nfrontend/tailwind.config.*"
+	if repo["design_kit_paths"] != want {
+		t.Fatalf("create round-trip: %v", repo["design_kit_paths"])
+	}
+
+	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"name": "renamed"}); w.Code != http.StatusOK {
+		t.Fatalf("patch: %d", w.Code)
+	}
+	stored, _ := q.GetRepo(context.Background(), id)
+	if stored.DesignKitPaths != want {
+		t.Errorf("unrelated PATCH changed kit: %q", stored.DesignKitPaths)
+	}
+
+	gw := httptest.NewRecorder()
+	router.ServeHTTP(gw, httptest.NewRequest(http.MethodGet, "/repos/"+id, nil))
+	var got map[string]any
+	_ = json.NewDecoder(gw.Body).Decode(&got)
+	if got["design_kit_paths"] != want {
+		t.Errorf("GET: %v", got["design_kit_paths"])
+	}
+
+	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"design_kit_paths": "a.css"}); w.Code != http.StatusOK {
+		t.Fatalf("set: %d", w.Code)
+	}
+	stored, _ = q.GetRepo(context.Background(), id)
+	if stored.DesignKitPaths != "a.css" {
+		t.Errorf("set: %q", stored.DesignKitPaths)
+	}
+
+	many := ""
+	for i := 0; i < 21; i++ {
+		many += "a/b\n"
+	}
+	for _, bad := range []string{"/abs/x", "../x", "a/../b", "x\x00y", many} {
+		if w = patchJSON(t, router, "/repos/"+id, map[string]any{"design_kit_paths": bad}); w.Code != http.StatusBadRequest {
+			t.Errorf("%q: want 400, got %d", bad, w.Code)
+		}
+	}
+
+	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"design_kit_paths": ""}); w.Code != http.StatusOK {
+		t.Fatalf("clear: %d", w.Code)
+	}
+	stored, _ = q.GetRepo(context.Background(), id)
+	if stored.DesignKitPaths != "" {
+		t.Errorf("clear: %q", stored.DesignKitPaths)
+	}
+}

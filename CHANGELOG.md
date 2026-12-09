@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- Per-repo `design_kit_paths` setting: designer runs get a DESIGN KIT prompt section listing the matching files so mockups use the app's real tokens.
+
 - Design workflow: a design run's output (`DESIGN_OUT`) is validated (no symlinks/traversal, allowed extensions, size limits, `tasks.yaml` schema) and stored as a design revision with artifacts and proposed tasks. Invalid output fails the run (counts toward the consecutive-failure limit). New `task.design_revision` WebSocket event.
 
 - **Design run preparation:** tasks in a `kind=design` workflow run in a read-only scratch checkout of the repo's default branch (plus one per related repo) instead of a worktree, with no branch, safety-net commit, verify command or PR. The agent writes to a fresh `DESIGN_OUT` dir outside the checkout (pre-filled from the latest revision when one exists), described by new `DESIGN OUTPUT CONTRACT` and `CURRENT DESIGN` prompt sections; checkout and dir are removed after the run.

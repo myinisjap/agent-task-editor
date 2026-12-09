@@ -40,6 +40,19 @@ A failed critique sends the task back to `design`; so does a human rejecting at
 independently shippable tasks with `file_scope` and `depends_on`, each written
 as an implementation plan). Format: spec §5.4.
 
+## Design kit
+
+Mockups look real when they use the app's real tokens. Set `design_kit_paths` on
+a repo (Repos page, "Design kit paths", or `design_kit_paths` on `POST`/`PATCH
+/repos`): newline-separated repo-relative globs such as `frontend/src/index.css`
+and `frontend/tailwind.config.*`. Designer runs get a `DESIGN KIT` prompt section
+listing the matching files and are told to inline the relevant tokens (CSS custom
+properties, Tailwind theme values) into each mockup. There is no build step, so
+mockups copy tokens rather than link to the files. Each repo on the design (the
+main repo and every "Also touches" repo) uses its own setting. Limits: at most 20
+globs (no absolute paths or `..`) and 50 listed files per repo; `.git` and
+`node_modules` are skipped. Empty means no kit.
+
 ## Review and approval
 
 Approval is a human action at `design-review`. Approved designs are final and

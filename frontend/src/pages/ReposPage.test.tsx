@@ -197,6 +197,29 @@ describe('ReposPage — Preview screenshots section', () => {
   })
 })
 
+describe('ReposPage — Design kit section', () => {
+  beforeEach(() => {
+    listMock.mockReset().mockResolvedValue([repo()])
+    workflowsListMock.mockReset().mockResolvedValue([workflow()])
+    createMock.mockReset()
+    updateMock.mockReset()
+  })
+
+  it('sends design_kit_paths in the create payload', async () => {
+    createMock.mockResolvedValue(repo({ id: 'repo-2', name: 'acme/new' }))
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('+ Add Repo'))
+    await userEvent.type(screen.getByPlaceholderText('org/repo'), 'acme/new')
+    await userEvent.type(screen.getByPlaceholderText(/Leave blank to auto-clone/), '/tmp/new')
+    await userEvent.type(screen.getByLabelText('Design kit paths'), 'frontend/src/index.css')
+    await userEvent.click(screen.getByText('Add Repo'))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    expect(createMock.mock.calls[0][0].design_kit_paths).toBe('frontend/src/index.css')
+  })
+})
+
 describe('ReposPage — Lessons panel', () => {
   it('opens a per-repo lessons panel via the Lessons button', async () => {
     listMock.mockReset().mockResolvedValue([repo()])
