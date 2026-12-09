@@ -11,12 +11,8 @@ vi.mock('../../api/client', async (orig) => {
     authedRawFetch: vi.fn(async () => new Response(new Blob(['x']))),
     api: {
       ...mod.api,
-<<<<<<< HEAD
-      design: { get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
       tasks: { ...mod.api.tasks, previews: vi.fn() },
-=======
       design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
->>>>>>> origin/main
     },
   }
 })
@@ -129,7 +125,6 @@ describe('DesignTab', () => {
     expect(screen.getByText('it').tagName).toBe('STRONG')
   })
 
-<<<<<<< HEAD
   const pimg = (route: string, width: number) => ({ id: route + width, route, variant: 'after' as const, width, height: 800, url: '/uploads/t1/p.png' })
   const capture = (status: 'ok' | 'failed', images: ReturnType<typeof pimg>[]) =>
     ({ capture: { id: 'c', status, error: '', created_at: '', finished_at: null, images } }) as Awaited<ReturnType<typeof api.tasks.previews>>
@@ -157,7 +152,8 @@ describe('DesignTab', () => {
     await screen.findByText('Build thing')
     await waitFor(() => expect(api.tasks.previews).toHaveBeenCalledTimes(2))
     expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
-=======
+  })
+
   const DIFF = `diff --git a/other.md b/other.md
 --- a/other.md
 +++ b/other.md
@@ -220,6 +216,5 @@ diff --git a/spec.md b/spec.md
     await user.click(screen.getByRole('button', { name: /n\.html/ }))
     await user.click(screen.getByRole('button', { name: 'Changes' }))
     expect(await screen.findByText('Not in rev 1')).toBeInTheDocument()
->>>>>>> origin/main
   })
 })
