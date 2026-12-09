@@ -101,3 +101,20 @@ func TestRetainRejected_BadTaskID(t *testing.T) {
 		t.Error("empty root should disable")
 	}
 }
+
+func TestRetainRejected_FailedRetainDropsStaleCopy(t *testing.T) {
+	root := t.TempDir()
+	src := t.TempDir()
+	put(t, src, "spec.md", "old")
+	if ok, err := RetainRejected(src, root, "t", DefaultLimits()); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	big := t.TempDir()
+	put(t, big, "spec.md", "too big")
+	if ok, err := RetainRejected(big, root, "t", Limits{MaxFiles: 5, MaxFileBytes: 3, MaxTotalBytes: 100}); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if HasRejected(root, "t") {
+		t.Error("stale copy left behind")
+	}
+}

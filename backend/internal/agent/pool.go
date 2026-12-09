@@ -576,19 +576,10 @@ func (p *Pool) run(ctx context.Context, job Job) {
 			result.Outcome = ""
 			result.Message = &msg
 			result.designIngestErr = msg
-			if p.DesignRejectedDir != "" {
-				kept, rerr := design.RetainRejected(job.Input.DesignOutDir, p.DesignRejectedDir, job.Input.Task.ID, design.DefaultLimits())
-				if rerr != nil {
-					log.Warn("pool: retain rejected design output", "err", rerr)
-				} else if !kept {
-					log.Warn("pool: rejected design output over limits; not retained")
-				}
-			}
+			p.retainRejectedDesign(job, log)
 		} else {
 			ingested = &rev
-			if rerr := design.RemoveRejected(p.DesignRejectedDir, job.Input.Task.ID); rerr != nil {
-				log.Warn("pool: remove retained rejected design output", "err", rerr)
-			}
+			p.clearRejectedDesign(job, log)
 		}
 	}
 
@@ -1394,4 +1385,25 @@ func (p *Pool) setupDesign(ctx context.Context, job Job, rc *runControl, log *sl
 	}
 	job.Input.Runtime = nil
 	return job, dr, true
+}
+
+// retainRejectedDesign keeps the rejected DESIGN_OUT so the retry run can fix
+// it in place. Must run before the DesignRun is closed.
+func (p *Pool) retainRejectedDesign(job Job, log *slog.Logger) {
+	if p.DesignRejectedDir == "" {
+		return
+	}
+	kept, err := design.RetainRejected(job.Input.DesignOutDir, p.DesignRejectedDir, job.Input.Task.ID, design.DefaultLimits())
+	if err != nil {
+		log.Warn("pool: retain rejected design output", "err", err)
+	} else if !kept {
+		log.Warn("pool: rejected design output over limits; not retained")
+	}
+}
+
+// clearRejectedDesign drops the retained copy after a successful ingest.
+func (p *Pool) clearRejectedDesign(job Job, log *slog.Logger) {
+	if err := design.RemoveRejected(p.DesignRejectedDir, job.Input.Task.ID); err != nil {
+		log.Warn("pool: remove retained rejected design output", "err", err)
+	}
 }

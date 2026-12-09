@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,4 +112,44 @@ func TestIngestDesign_AlsoTouches(t *testing.T) {
 	if cnt != 1 {
 		t.Fatalf("revisions %d", cnt)
 	}
+}
+
+func TestPool_RetainAndClearRejectedDesign(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	rej := t.TempDir()
+	p := &Pool{db: fx.db.SQL(), q: fx.q, DesignRejectedDir: rej}
+	tk := fx.task(t, fx.designWF)
+	out := t.TempDir()
+	if _, err := fx.q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: "run-r", TaskID: tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	job := Job{RunID: "run-r"}
+	job.Input.Task.ID = tk.ID
+	job.Input.DesignOutDir = out
+	dr := &DesignRun{BaseSHA: "abc"}
+	log := slog.Default()
+
+	_ = os.WriteFile(filepath.Join(out, "spec.md"), []byte("# spec"), 0o644)
+	_ = os.WriteFile(filepath.Join(out, "tasks.yaml"), []byte("tasks:\n  - id: T1\n    title: a\n    description: d\n    depends_on: [T1]\n"), 0o644)
+	if _, err := p.ingestDesign(ctx, job, dr, ""); err == nil {
+		t.Fatal("expected ingest failure")
+	}
+	p.retainRejectedDesign(job, log)
+	if b, err := os.ReadFile(filepath.Join(rej, tk.ID, "tasks.yaml")); err != nil || !strings.Contains(string(b), "depends_on") {
+		t.Fatalf("not retained: %v", err)
+	}
+
+	// Fixed output ingests; the retained copy is cleared.
+	_ = os.WriteFile(filepath.Join(out, "tasks.yaml"), []byte("tasks:\n  - id: T1\n    title: a\n    description: d\n"), 0o644)
+	if _, err := p.ingestDesign(ctx, job, dr, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.clearRejectedDesign(job, log)
+	if _, err := os.Stat(filepath.Join(rej, tk.ID)); !os.IsNotExist(err) {
+		t.Errorf("retained copy not cleared: %v", err)
+	}
+
+	// Disabled pool: no-ops.
+	(&Pool{}).retainRejectedDesign(job, log)
 }

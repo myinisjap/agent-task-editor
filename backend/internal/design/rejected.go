@@ -81,11 +81,18 @@ func ListRejected(root string) ([]string, error) {
 // skipped, never followed. Output over lim is not retained: (false, nil).
 // Extension/path rules are deliberately not applied: the output was rejected
 // and the agent has to be able to fix it.
-func RetainRejected(src, root, taskID string, lim Limits) (bool, error) {
+func RetainRejected(src, root, taskID string, lim Limits) (kept bool, err error) {
 	final := RejectedDir(root, taskID)
 	if final == "" {
 		return false, fmt.Errorf("retain rejected design: invalid root or task id")
 	}
+	// An older copy is stale once a newer attempt was rejected, so it must not
+	// survive when the new one can't be kept.
+	defer func() {
+		if !kept {
+			_ = os.RemoveAll(final)
+		}
+	}()
 	type entry struct {
 		rel string
 		dir bool
@@ -93,7 +100,7 @@ func RetainRejected(src, root, taskID string, lim Limits) (bool, error) {
 	var entries []entry
 	var files int
 	var total int64
-	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
