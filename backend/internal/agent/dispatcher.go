@@ -1273,6 +1273,7 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 		// parentBranchBase does a DB read; resolve it before taking the repo git
 		// lock so a slow DB doesn't hold the lock.
 		base := d.parentBranchBase(ctx, t)
+		seed := d.prepareDesignSeed(ctx, t, repo, log)
 
 		var wtPath, branch, baseRef string
 		var perr error
@@ -1295,6 +1296,7 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 		}); err != nil {
 			return WorktreeResult{}, fmt.Errorf("persist worktree: %w", err)
 		}
+		d.applyDesignSeed(ctx, seed, repo, wtPath, log)
 		if len(attachmentAbsPaths) > 0 {
 			if err := copyAttachmentsToWorktree(wtPath, attachmentAbsPaths); err != nil {
 				log.Warn("dispatcher: copy attachments to worktree", "err", err)

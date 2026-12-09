@@ -8,7 +8,7 @@ settings are documented in [workflows.md](workflows.md#design-workflows-kind-des
 
 > **Status.** The designer and critic runs, the Design tab, the approval panel
 > and task creation on approval have all shipped. Not available yet: **Save
-> design to repo** (shown as "Coming soon" in the approval panel), a "From design"
+> design to repo** (own docs PR or with the first task's PR), a "From design"
 > chip on build cards, "Build progress" on the design task and the pipeline gate
 > caption.
 
@@ -86,7 +86,7 @@ open-in-new-tab; images show inline. The proposed tasks table is read-only.
   drafts until approval.
 - **Send to:** the target Workflow and Start label, with a line saying what will
   happen.
-- **Keep the design:** Save to repo, marked "Coming soon".
+- **Keep the design:** Save to repo (own docs PR, or with the first task's PR).
 - **Note (optional):** recorded in the task history.
 
 The button reads "Approve and create N tasks" or "Approve without tasks". A
@@ -114,7 +114,7 @@ Tick "Save design to repo" in the approval panel to keep the design in git. Afte
 
 - The path defaults to the workflow's `design_save_path` (`docs/designs/{slug}/`; `{slug}` and `{date}` are substituted, anything else stays literal). It must be relative to the repo, without `..` or `.git` segments, and must not overwrite an existing file that is not a design file (`.md`, `.html`, `.png`, `.jpg`, `.svg`, `.txt`, `tasks.yaml`).
 - Saving is best-effort. The approved design shows the docs PR state (saving, open with a link, failed with the error). On failure use **Retry** (`POST /tasks/{id}/design/save`); the same branch is reused. The PR is not watched yet, so the state never becomes "merged" on its own.
-- "With the first task's PR" is not available yet.
+- **With the first task's PR** (`mode: first_task`): offered only when every kept task is in the design's repo and none has related repos (validated server-side). No docs PR is opened. When the first created task's worktree is created, ate commits the files under the path onto that task's branch before its first run, so they land in its PR. Status: `waiting_task` then `committed`. This is best-effort: if the commit fails (for example the path now overwrites a non-design file) the status is `failed` and **Retry** opens a separate docs PR instead. If the first task never gets an agent run, no worktree is created and the files are not committed.
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
 

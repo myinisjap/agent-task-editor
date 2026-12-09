@@ -144,3 +144,37 @@ func TestSanitizeGitError(t *testing.T) {
 		t.Error("not capped")
 	}
 }
+
+func TestSingleRepo(t *testing.T) {
+	ok := []PlannedTask{{RepoID: "r"}, {RepoID: "r"}}
+	if err := SingleRepo("r", ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string][]PlannedTask{
+		"other":   {{RepoID: "r"}, {RepoID: "x"}},
+		"related": {{RepoID: "r", RelatedRepoIDs: []string{"x"}}},
+		"empty":   nil,
+	} {
+		if err := SingleRepo("r", p); !errors.Is(err, ErrInvalidSave) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestCommitFilesInWorktree(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	for _, a := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@e.com"}, {"config", "user.name", "t"}, {"commit", "--allow-empty", "-m", "i"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	files := []SaveFile{{Path: "spec.md", Content: []byte("x")}}
+	sha, err := CommitFilesInWorktree(ctx, dir, dir, "docs/d", "msg", "", "", files)
+	if err != nil || sha == "" {
+		t.Fatalf("sha=%q err=%v", sha, err)
+	}
+	if _, err := CommitFilesInWorktree(ctx, dir, dir, "docs/d", "msg", "", "", files); !errors.Is(err, ErrNothingToSave) {
+		t.Fatalf("second call err = %v", err)
+	}
+}

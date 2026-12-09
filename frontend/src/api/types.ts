@@ -2295,7 +2295,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a design revision and create its tasks
-         * @description In one transaction: creates the included proposed tasks in the target build workflow (with `design_task_id` / `design_revision_id`, file scopes, related repos and dependency edges), records the approval and takes the design gate's success transition. Idempotent per revision: approving an already-approved revision returns 200 with the existing approval. 409 when the task is not on the design gate, the revision is not the latest, or an agent run is live. 400 when a kept task depends on an excluded one (unless its `depends_on` override drops the edge), or, with `save.enabled`, when the path is invalid or would overwrite a non-design file, the repo has no supported forge remote, or the mode is `first_task`. With save enabled the 201 approval has `save_status` `pending`; poll `GET /tasks/{id}/design`.
+         * @description In one transaction: creates the included proposed tasks in the target build workflow (with `design_task_id` / `design_revision_id`, file scopes, related repos and dependency edges), records the approval and takes the design gate's success transition. Idempotent per revision: approving an already-approved revision returns 200 with the existing approval. 409 when the task is not on the design gate, the revision is not the latest, or an agent run is live. 400 when a kept task depends on an excluded one (unless its `depends_on` override drops the edge), or, with `save.enabled`, when the path is invalid or would overwrite a non-design file, the repo has no supported forge remote, or the mode is `first_task` and a kept task is in another repo or has related repos. With own_pr save enabled the 201 approval has `save_status` `pending` (`waiting_task` for `first_task`); poll `GET /tasks/{id}/design`.
          */
         post: {
             parameters: {
@@ -9081,10 +9081,10 @@ export interface components {
             save_to_repo: boolean;
             save_path: string;
             /**
-             * @description Docs PR state. `pending` while the background save runs, `pr_open` with `save_pr_url` once the PR exists, `failed` with `save_error`. `merged` is reserved (not set yet).
+             * @description Docs PR state. `waiting_task` (save mode `first_task`): waiting for the first created task's worktree. `committed`: the files were committed onto that task's branch and land in its PR (`save_pr_url` stays empty). A seed failure sets `failed`; retry then opens a docs PR. `pending` while the background save runs, `pr_open` with `save_pr_url` once the PR exists, `failed` with `save_error`. `merged` is reserved (not set yet).
              * @enum {string}
              */
-            save_status: "none" | "pending" | "pr_open" | "merged" | "failed";
+            save_status: "none" | "pending" | "waiting_task" | "committed" | "pr_open" | "merged" | "failed";
             save_pr_url: string;
             save_error: string;
             note: string;
@@ -11492,7 +11492,7 @@ export interface components {
             /** @description Defaults to the design workflow's configured target label. */
             target_label?: string;
             tasks?: components["schemas"]["DesignApproveTask"][];
-            /** @description Save the approved files to the repo after approval (best-effort, asynchronous). `own_pr` (default) commits them to `design/<slug>` from the default branch and opens a docs PR. `path` is a repo-relative directory (default: the workflow's `design_save_path` rendered). `first_task` is not available yet and returns 400. */
+            /** @description Save the approved files to the repo after approval (best-effort, asynchronous). `own_pr` (default) commits them to `design/<slug>` from the default branch and opens a docs PR. `path` is a repo-relative directory (default: the workflow's `design_save_path` rendered). `first_task` commits them onto the first created task's branch when its worktree is created, so they land in that task's PR; it needs every kept task in the design's repo with no related repos (400 otherwise) and starts as `waiting_task`. */
             save?: {
                 enabled?: boolean;
                 path?: string;

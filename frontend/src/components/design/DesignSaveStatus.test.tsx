@@ -43,9 +43,22 @@ describe('DesignSaveStatus', () => {
     m.retry.mockResolvedValue(ap({ save_status: 'pending' }))
     m.get.mockResolvedValue({ approval: ap() })
     render(<DesignSaveStatus taskId="t" approval={ap({ save_status: 'failed', save_error: 'push rejected' })} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Docs PR failed: push rejected')
+    expect(screen.getByRole('alert')).toHaveTextContent('Saving design failed: push rejected')
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(m.retry).toHaveBeenCalledWith('t'))
     expect(await screen.findByText('Saving design to repo…')).toBeInTheDocument()
+  })
+})
+
+describe('DesignSaveStatus first_task', () => {
+  it('shows waiting_task linked to the first task, without polling', () => {
+    render(<DesignSaveStatus taskId="t" approval={ap({ save_status: 'waiting_task', created_task_ids: ['t1', 't2'] })} pollMs={5} />)
+    expect(screen.getByText(/Design will be committed with/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'the first task' })).toHaveAttribute('href', '/tasks/t1')
+    expect(m.get).not.toHaveBeenCalled()
+  })
+  it('shows committed', () => {
+    render(<DesignSaveStatus taskId="t" approval={ap({ save_status: 'committed', created_task_ids: ['t1'] })} />)
+    expect(screen.getByText(/Design committed to/)).toBeInTheDocument()
   })
 })

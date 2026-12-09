@@ -229,8 +229,15 @@ func CommitToBranch(ctx context.Context, in CommitInput) (string, error) {
 		_ = os.RemoveAll(tmp)
 	}()
 
-	for _, f := range in.Files {
-		dst := filepath.Join(wt, filepath.FromSlash(in.Dir), filepath.FromSlash(f.Path))
+	return CommitFilesInWorktree(ctx, wt, in.RepoPath, in.Dir, in.Message, in.GitName, in.GitEmail, in.Files)
+}
+
+// CommitFilesInWorktree writes files under dir in the worktree wtDir, stages
+// dir and commits. Returns the new HEAD sha, or ErrNothingToSave when the
+// files already match. repoPath is only used for git identity fallback.
+func CommitFilesInWorktree(ctx context.Context, wt, repoPath, dir, message, gitName, gitEmail string, files []SaveFile) (string, error) {
+	for _, f := range files {
+		dst := filepath.Join(wt, filepath.FromSlash(dir), filepath.FromSlash(f.Path))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return "", err
 		}
@@ -238,18 +245,18 @@ func CommitToBranch(ctx context.Context, in CommitInput) (string, error) {
 			return "", err
 		}
 	}
-	if out, err := gitcmd.Combined(ctx, wt, "add", "--", in.Dir); err != nil {
+	if out, err := gitcmd.Combined(ctx, wt, "add", "--", dir); err != nil {
 		return "", fmt.Errorf("git add: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	if err := gitcmd.Run(ctx, wt, "diff", "--cached", "--quiet"); err == nil {
 		return "", ErrNothingToSave
 	}
-	name, email := in.GitName, in.GitEmail
+	name, email := gitName, gitEmail
 	if name == "" {
-		name = gitConfig(ctx, in.RepoPath, "user.name")
+		name = gitConfig(ctx, repoPath, "user.name")
 	}
 	if email == "" {
-		email = gitConfig(ctx, in.RepoPath, "user.email")
+		email = gitConfig(ctx, repoPath, "user.email")
 	}
 	if name == "" {
 		name = "Agent Task Editor"
@@ -258,14 +265,37 @@ func CommitToBranch(ctx context.Context, in CommitInput) (string, error) {
 		email = "ate@localhost"
 	}
 	if out, err := gitcmd.Combined(ctx, wt, "-c", "user.name="+name, "-c", "user.email="+email,
-		"commit", "-m", in.Message); err != nil {
+		"commit", "-m", message); err != nil {
 		return "", fmt.Errorf("git commit: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	out, err = gitcmd.Output(ctx, wt, "rev-parse", "HEAD")
+	out, err := gitcmd.Output(ctx, wt, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// Save modes and save_status values stored on design_approvals.
+const (
+	SaveModeOwnPR     = "own_pr"
+	SaveModeFirstTask = "first_task"
+
+	SaveStatusWaitingTask = "waiting_task"
+	SaveStatusCommitted   = "committed"
+)
+
+// SingleRepo checks the first_task rule: at least one task, and every task
+// is on designRepoID with no related repos.
+func SingleRepo(designRepoID string, planned []PlannedTask) error {
+	if designRepoID == "" || len(planned) == 0 {
+		return invalidf("saving with the first task's PR needs exactly one repo")
+	}
+	for _, t := range planned {
+		if t.RepoID != designRepoID || len(t.RelatedRepoIDs) > 0 {
+			return invalidf("saving with the first task's PR needs exactly one repo")
+		}
+	}
+	return nil
 }
 
 // PushBranch pushes the ate-owned branch to origin. force-with-lease lets a
