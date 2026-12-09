@@ -11,7 +11,6 @@ vi.mock('../../api/client', async (orig) => {
     ...mod,
     api: {
       ...mod.api,
-
       tasks: { ...mod.api.tasks, reviewComments: vi.fn(), addReviewComment: vi.fn(), deleteReviewComment: vi.fn(), updateReviewComment: vi.fn() },
       design: { diff: vi.fn(), get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn(), links: vi.fn().mockResolvedValue({ based_on: [], follow_ups: [] }) },
     },
@@ -137,7 +136,7 @@ describe('DesignTab', () => {
     vi.mocked(api.tasks.reviewComments).mockResolvedValue([
       rc("1", {}), rc("2", {}), rc("3", { status: "resolved" }), rc("4", { artifact_path: null, design_revision_id: null }),
     ])
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText("Build thing")
     const nav = screen.getByRole("navigation", { name: "Design files" })
     expect(await within(nav).findByRole("img", { name: "2 open comments" })).toBeInTheDocument()
@@ -147,7 +146,7 @@ describe('DesignTab', () => {
   it("posts a whole-file comment on an html artifact", async () => {
     const user = userEvent.setup()
     vi.mocked(api.tasks.addReviewComment).mockResolvedValue(rc("n1", {}))
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText("Build thing")
     await user.click(screen.getByRole("button", { name: /m\.html/ }))
     await user.type(screen.getByLabelText("Comment on this file"), "wrong colour")
@@ -161,7 +160,7 @@ describe('DesignTab', () => {
   it("source mode renders line gutters and posts a line comment with artifact fields", async () => {
     const user = userEvent.setup()
     vi.mocked(api.tasks.addReviewComment).mockResolvedValue(rc("n2", { artifact_path: "spec.md", start_line: 1, end_line: 1 }))
-    render(<DesignTab taskId="t1" />)
+    render(<MemoryRouter><DesignTab taskId="t1" /></MemoryRouter>)
     await screen.findByText("Build thing")
     await user.click(screen.getByRole("button", { name: "Source" }))
     expect(await screen.findByText(/# Title/)).toBeInTheDocument()
