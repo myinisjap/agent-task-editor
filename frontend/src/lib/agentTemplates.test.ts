@@ -50,5 +50,9 @@ describe('agent templates match docs/agent-configs snapshots', () => {
     expect(designer.system_prompt).toContain('REFERENCE DESIGN')
     const critic = TEMPLATES.find((t) => t.name === 'Design critic')!
     expect(critic.system_prompt).toContain('store_info')
+    expect(designer.system_prompt).toContain('one task per repo')
+    expect(designer.system_prompt).toContain('depends_on')
+    expect(designer.system_prompt).toContain('also_touches')
+    expect(critic.system_prompt).toContain('could have been split')
   })
 })

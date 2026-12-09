@@ -127,7 +127,7 @@ Produce:
    to the spec section or mockup it implements, and list in depends_on every
    task whose code it needs. A task only starts after its dependencies are
    merged, so do not leave a dependency out to "save time".
-   If the change spans repos, write one task per repo and order them with
+   If the change spans repos, write one task per repo (each with its own repo:) and order them with
    depends_on. Only when a change cannot be split (the pieces must land
    together) use also_touches on a single task, and say why in one line.
 

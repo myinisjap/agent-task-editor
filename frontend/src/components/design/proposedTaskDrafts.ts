@@ -5,7 +5,7 @@ import type { Drafts } from './approvalModel'
 // browser stands in for "per-user" (spec §7.2).
 const key = (taskId: string) => `ate.designDrafts.${taskId}`
 
-type Edit = { title?: string; description?: string; originalTitle: string }
+type Edit = { title?: string; description?: string; repo_id?: string; originalTitle: string }
 type Stored = { revision: number; edits: Record<number, Edit> }
 
 function load(taskId: string): Stored | null {
@@ -50,12 +50,12 @@ export function useProposedTaskDrafts(taskId: string, revisionNumber: number | u
 
   const drafts: Drafts = useMemo(() => {
     const out: Drafts = {}
-    for (const [o, e] of Object.entries(stored?.edits ?? {})) out[Number(o)] = { title: e.title, description: e.description }
+    for (const [o, e] of Object.entries(stored?.edits ?? {})) out[Number(o)] = { title: e.title, description: e.description, repo_id: e.repo_id }
     return out
   }, [stored])
 
   const setDraft = useCallback(
-    (ordinal: number, patch: { title?: string; description?: string }) => {
+    (ordinal: number, patch: { title?: string; description?: string; repo_id?: string }) => {
       setStored((prev) => {
         const base: Stored = prev ?? { revision: revisionNumber ?? 0, edits: {} }
         const t = tasks.find((x) => x.ordinal === ordinal)

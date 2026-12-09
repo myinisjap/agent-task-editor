@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
 
@@ -62,6 +64,51 @@ func TestIngestDesign(t *testing.T) {
 	var cnt int
 	_ = fx.db.SQL().QueryRow(`SELECT COUNT(*) FROM design_revisions WHERE task_id=?`, tk.ID).Scan(&cnt)
 	if cnt != 2 {
+		t.Fatalf("revisions %d", cnt)
+	}
+}
+
+func TestIngestDesign_AlsoTouches(t *testing.T) {
+	fx := newDesignFixture(t)
+	ctx := context.Background()
+	p := &Pool{db: fx.db.SQL(), q: fx.q}
+	tk := fx.task(t, fx.designWF)
+	otherID := uuid.NewString()
+	if _, err := fx.q.CreateRepo(ctx, gen.CreateRepoParams{ID: otherID, Name: "other-repo", Path: initRepo(t), WorkflowID: &fx.buildWF}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.q.AddTaskRelatedRepo(ctx, gen.AddTaskRelatedRepoParams{TaskID: tk.ID, RepoID: otherID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: "run-m", TaskID: tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	job := Job{RunID: "run-m"}
+	job.Input.Task.ID = tk.ID
+	job.Input.DesignOutDir = out
+	write := func(yaml string) {
+		_ = os.WriteFile(filepath.Join(out, "spec.md"), []byte("# s"), 0o644)
+		if err := os.WriteFile(filepath.Join(out, "tasks.yaml"), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tasks:\n  - id: T1\n    title: a\n    description: d\n    also_touches: [other-repo]\n")
+	rev, err := p.ingestDesign(ctx, job, &DesignRun{BaseSHA: "abc"}, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rel string
+	if err := fx.db.SQL().QueryRow(`SELECT related_repo_ids FROM design_proposed_tasks WHERE revision_id=?`, rev.ID).Scan(&rel); err != nil || rel != `["`+otherID+`"]` {
+		t.Fatalf("related %q %v", rel, err)
+	}
+	write("tasks:\n  - id: T1\n    title: a\n    description: d\n    also_touches: [unrelated]\n")
+	if _, err := p.ingestDesign(ctx, job, &DesignRun{BaseSHA: "abc"}, "s"); err == nil {
+		t.Fatal("expected error for unrelated repo")
+	}
+	var cnt int
+	_ = fx.db.SQL().QueryRow(`SELECT COUNT(*) FROM design_revisions WHERE task_id=?`, tk.ID).Scan(&cnt)
+	if cnt != 1 {
 		t.Fatalf("revisions %d", cnt)
 	}
 }

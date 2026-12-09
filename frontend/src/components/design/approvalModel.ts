@@ -1,7 +1,7 @@
 import type { DesignProposedTask } from '../../api/client'
 import type { DesignApproveRequest, DesignApproveTask } from './designApproveApi'
 
-type PT = Pick<DesignProposedTask, 'ordinal' | 'title' | 'description' | 'depends_on'>
+type PT = Pick<DesignProposedTask, 'ordinal' | 'title' | 'description' | 'depends_on' | 'repo_id' | 'related_repo_ids'>
 
 export type Selection = {
   included: Set<number>
@@ -10,7 +10,7 @@ export type Selection = {
   pending: { ordinal: number; missing: number[] } | null
 }
 
-export type Drafts = Record<number, { title?: string; description?: string }>
+export type Drafts = Record<number, { title?: string; description?: string; repo_id?: string }>
 
 export function initialSelection(tasks: PT[]): Selection {
   return { included: new Set(tasks.map((t) => t.ordinal)), dropped: new Map(), pending: null }
@@ -128,6 +128,7 @@ export function buildRequest(a: {
     const d = a.drafts[t.ordinal]
     if (d?.title !== undefined && d.title !== t.title) e.title = d.title
     if (d?.description !== undefined && d.description !== t.description) e.description = d.description
+    if (d?.repo_id !== undefined && d.repo_id !== (t.repo_id ?? '')) e.repo_id = d.repo_id
     const eff = effectiveDeps(t, a.sel)
     if (eff.length !== t.depends_on.length) e.depends_on = eff
     return e
@@ -141,4 +142,23 @@ export function buildRequest(a: {
   }
   if (a.note.trim()) req.note = a.note.trim()
   return req
+}
+
+/**
+ * The repo and also-touches repos a task will have after the reviewer's repo
+ * draft. Mirrors the backend (design.planOne): moving a task to one of its
+ * also-touches repos swaps it with the old primary.
+ */
+export function effectiveRepos(
+  t: Pick<PT, 'repo_id' | 'related_repo_ids'>,
+  draftRepo: string | undefined,
+  designRepoId: string | undefined,
+): { repo: string | null; related: string[] } {
+  const primary = t.repo_id ?? designRepoId ?? null
+  const related = t.related_repo_ids ?? []
+  if (!draftRepo || draftRepo === primary) return { repo: primary, related }
+  if (related.includes(draftRepo)) {
+    return { repo: draftRepo, related: related.map((r) => (r === draftRepo ? (primary ?? r) : r)).filter((r) => r !== draftRepo) }
+  }
+  return { repo: draftRepo, related }
 }

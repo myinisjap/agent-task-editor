@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type DesignApproval, type DesignView } from '../../api/client'
 import { useReposStore } from '../../stores/repos'
+import { useTasksStore } from '../../stores/tasks'
 import { showToast } from '../../stores/toast'
 import { useWorkflowStore } from '../../stores/workflow'
 import ModalShell from '../shared/ModalShell'
 import { Badge, Button, controlClasses } from '../ui'
 import {
   buildRequest, canApprove, cancelPending, confirmPending, explainLine,
-  initialSelection, retick, startsNow, untick, type Selection,
+  effectiveRepos, initialSelection, retick, startsNow, untick, type Selection,
 } from './approvalModel'
 import { approveDesign } from './designApproveApi'
 import { useProposedTaskDrafts } from './proposedTaskDrafts'
@@ -36,6 +37,18 @@ export default function DesignApprovePanel({
 
   const workflows = useWorkflowStore((s) => s.workflows)
   const repos = useReposStore((s) => s.repos)
+  const storeRepoId = useTasksStore((s) => s.tasks.find((t) => t.id === taskId)?.repo_id)
+  const [fetchedRepoId, setFetchedRepoId] = useState<string | undefined>()
+  const designRepoId = storeRepoId || fetchedRepoId
+  useEffect(() => {
+    if (storeRepoId) return
+    let live = true
+    api.tasks.get(taskId).then(
+      (t) => { if (live) setFetchedRepoId(t.repo_id) },
+      () => { /* chips fall back to "this repo" */ },
+    )
+    return () => { live = false }
+  }, [taskId, storeRepoId])
 
   const load = useCallback(() => {
     setLoadErr(null)
@@ -79,6 +92,18 @@ export default function DesignApprovePanel({
   const wf = buildWfs.find((w) => w.id === wfId)
   const labelOpts = (wf?.labels ?? []).filter((l) => !l.is_terminal)
   const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? id
+  // Repo choices: the design repo plus every repo a proposed task names. A related
+  // repo that no proposed task references is not listed: the API does not expose
+  // the design task's full related set to the panel (follow-up).
+  const repoOptions = useMemo(() => {
+    const ids = new Set<string>()
+    if (designRepoId) ids.add(designRepoId)
+    for (const t of tasks) {
+      if (t.repo_id) ids.add(t.repo_id)
+      for (const r of t.related_repo_ids ?? []) ids.add(r)
+    }
+    return [...ids]
+  }, [designRepoId, tasks])
 
   const toggle = (ordinal: number, on: boolean) => {
     if (on) {
@@ -172,6 +197,7 @@ export default function DesignApprovePanel({
               const droppedDeps = [...(sel.dropped.get(t.ordinal) ?? [])]
               const isEditing = editing.has(t.ordinal)
               const pend = sel.pending?.ordinal === t.ordinal ? sel.pending : null
+              const eff = effectiveRepos(t, drafts[t.ordinal]?.repo_id, designRepoId)
               return (
                 <li key={t.ordinal} data-testid="approve-task-row" className="rounded border border-border p-2 space-y-1">
                   <div className="flex items-start gap-2">
@@ -196,9 +222,9 @@ export default function DesignApprovePanel({
                     </Button>
                   </div>
                   <div className="flex flex-wrap gap-1 items-center text-xs text-fg-muted pl-6">
-                    <Badge>{t.repo_id ? repoName(t.repo_id) : 'this repo'}</Badge>
-                    {t.related_repo_ids.length > 0 && (
-                      <Badge>Also touches: {t.related_repo_ids.map(repoName).join(', ')}</Badge>
+                    <Badge>{eff.repo ? repoName(eff.repo) : 'this repo'}</Badge>
+                    {eff.related.length > 0 && (
+                      <Badge>Also touches: {eff.related.map(repoName).join(', ')}</Badge>
                     )}
                     <span>{t.phase}</span>
                     <span>· {t.depends_on.length ? `after ${t.depends_on.map((d) => `T${d}`).join(', ')}` : 'no deps'}</span>
@@ -243,6 +269,19 @@ export default function DesignApprovePanel({
                         value={drafts[t.ordinal]?.description ?? t.description}
                         onChange={(e) => setDraft(t.ordinal, { description: e.target.value })}
                       />
+                      <select
+                        className={controlClasses}
+                        aria-label={`Repo for T${t.ordinal}`}
+                        value={eff.repo ?? ''}
+                        disabled={repoOptions.length < 2}
+                        onChange={(e) => setDraft(t.ordinal, { repo_id: e.target.value })}
+                      >
+                        {eff.repo === null && <option value="">this repo</option>}
+                        {repoOptions.map((id) => <option key={id} value={id}>{repoName(id)}</option>)}
+                      </select>
+                      {eff.related.length > 0 && (
+                        <p className="text-xs text-fg-muted">To split this task, use Request changes.</p>
+                      )}
                     </div>
                   )}
                 </li>
