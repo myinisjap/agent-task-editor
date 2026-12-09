@@ -1,0 +1,1 @@
+ALTER TABLE repos ADD COLUMN design_kit_paths TEXT NOT NULL DEFAULT '';

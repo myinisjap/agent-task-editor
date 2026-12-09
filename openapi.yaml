@@ -2290,6 +2290,12 @@ components:
           description: >
             Newline-separated globs deciding when a diff counts as a UI change.
             Empty = frontend/**, web/**, src/**/*.{tsx,jsx,vue,svelte,css}.
+        design_kit_paths:
+          type: string
+          description: >
+            Newline-separated repo-relative globs (e.g. frontend/src/index.css) whose
+            files are listed to designer runs as a DESIGN KIT; at most 20, no absolute
+            paths or `..`. Empty = none. See docs/designs.md.
         auto_merge_mode:
           type: string
           enum: [off, when_green]
@@ -6534,6 +6540,7 @@ paths:
         The body also accepts verify_command (string) and
         verify_timeout_seconds (integer, 1-3600); see the Repo schema.
         It also accepts preview_command, preview_routes and preview_paths_glob (strings).
+        It also accepts design_kit_paths (string, newline-separated globs; see the Repo schema).
         It also accepts the pr_review_* policy fields (see the Repo schema).
         It also accepts auto_merge_mode (off|when_green) and auto_merge_method (squash|merge|rebase).
       responses:
@@ -6619,6 +6626,9 @@ paths:
                 preview_paths_glob:
                   type: string
                   description: Replaces the newline-separated UI path globs (empty = defaults). Omit to leave unchanged.
+                design_kit_paths:
+                  type: string
+                  description: Replaces the design kit globs; empty clears. Omit to leave unchanged.
                 auto_merge_mode:
                   type: string
                   enum: [off, when_green]

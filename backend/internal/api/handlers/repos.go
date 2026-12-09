@@ -144,6 +144,7 @@ type createRepoBody struct {
 	PreviewCommand       *string `json:"preview_command"`
 	PreviewRoutes        *string `json:"preview_routes"`
 	PreviewPathsGlob     *string `json:"preview_paths_glob"`
+	DesignKitPaths       *string `json:"design_kit_paths"`
 	AutoMergeMode        *string `json:"auto_merge_mode"`
 	AutoMergeMethod      *string `json:"auto_merge_method"`
 }
@@ -246,6 +247,11 @@ func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	designKit, ok := resolveDesignKitPaths(w, body.DesignKitPaths, "")
+	if !ok {
+		return
+	}
+
 	prCur := gen.Repo{PrReviewAuthorAssocs: `["OWNER","MEMBER","COLLABORATOR"]`, PrReviewSkipDrafts: 1}
 	prParams, ok := h.resolvePRReview(w, r, body.prReviewBody, prCur, remoteURL != "")
 	if !ok {
@@ -284,6 +290,15 @@ func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	if designKit != "" {
+		updated, err := h.q.SetRepoDesignKitPaths(r.Context(), gen.SetRepoDesignKitPathsParams{DesignKitPaths: designKit, ID: repo.ID})
+		if err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		repo = updated
 	}
 
 	if body.ReviewReplyEnabled || body.ReviewReplyResolveEnabled {
@@ -721,6 +736,7 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		PreviewCommand       *string `json:"preview_command"`
 		PreviewRoutes        *string `json:"preview_routes"`
 		PreviewPathsGlob     *string `json:"preview_paths_glob"`
+		DesignKitPaths       *string `json:"design_kit_paths"`
 		AutoMergeMode        *string `json:"auto_merge_mode"`
 		AutoMergeMethod      *string `json:"auto_merge_method"`
 	}
@@ -888,6 +904,11 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	designKit, ok := resolveDesignKitPaths(w, body.DesignKitPaths, existing.DesignKitPaths)
+	if !ok {
+		return
+	}
+
 	prParams, ok := h.resolvePRReview(w, r, body.prReviewBody, existing, remoteURL != nil && *remoteURL != "")
 	if !ok {
 		return
@@ -979,6 +1000,14 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if designKit != existing.DesignKitPaths {
+		updated, err := h.q.SetRepoDesignKitPaths(r.Context(), gen.SetRepoDesignKitPathsParams{DesignKitPaths: designKit, ID: id})
+		if err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		repo = updated
 	}
 	reviewReply, reviewReplyResolve := existing.ReviewReplyEnabled, existing.ReviewReplyResolveEnabled
 	if body.ReviewReplyEnabled != nil {
@@ -1186,6 +1215,45 @@ func previewLines(s string) []string {
 		}
 	}
 	return out
+}
+
+const (
+	maxDesignKitPaths   = 20
+	maxDesignKitPathLen = 256
+)
+
+// resolveDesignKitPaths validates the design_kit_paths request field (newline-
+// separated repo-relative globs). nil keeps cur.
+func resolveDesignKitPaths(w http.ResponseWriter, in *string, cur string) (string, bool) {
+	if in == nil {
+		return cur, true
+	}
+	if strings.ContainsRune(*in, 0) {
+		Err(w, http.StatusBadRequest, "design_kit_paths must not contain NUL bytes")
+		return "", false
+	}
+	lines := previewLines(*in)
+	if len(lines) > maxDesignKitPaths {
+		Err(w, http.StatusBadRequest, fmt.Sprintf("design_kit_paths allows at most %d lines", maxDesignKitPaths))
+		return "", false
+	}
+	for _, l := range lines {
+		if len(l) > maxDesignKitPathLen {
+			Err(w, http.StatusBadRequest, fmt.Sprintf("design_kit_paths: line must be at most %d characters", maxDesignKitPathLen))
+			return "", false
+		}
+		if strings.HasPrefix(l, "/") {
+			Err(w, http.StatusBadRequest, fmt.Sprintf("design_kit_paths: %q must be repo-relative, not absolute", l))
+			return "", false
+		}
+		for _, seg := range strings.Split(l, "/") {
+			if seg == ".." {
+				Err(w, http.StatusBadRequest, fmt.Sprintf("design_kit_paths: %q must not contain ..", l))
+				return "", false
+			}
+		}
+	}
+	return strings.Join(lines, "\n"), true
 }
 
 // resolvePreview validates the preview_command / preview_routes /

@@ -454,6 +454,7 @@ type Repo struct {
 	PrReviewTargetLabel           string    `json:"pr_review_target_label"`
 	ReviewReplyEnabled            int64     `json:"review_reply_enabled"`
 	ReviewReplyResolveEnabled     int64     `json:"review_reply_resolve_enabled"`
+	DesignKitPaths                string    `json:"design_kit_paths"`
 }
 
 type RepoLesson struct {
