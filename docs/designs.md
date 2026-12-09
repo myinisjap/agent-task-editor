@@ -108,6 +108,14 @@ kept task depends on is rejected unless the request drops that edge. Approving
 the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
 
+## Save design to repo
+
+Tick "Save design to repo" in the approval panel to keep the design in git. After the approval commits, ate commits the revision's files under the path to a new branch `design/<slug>` (slug from the task title) off the default branch, pushes it and opens a docs PR. Build tasks don't wait for it.
+
+- The path defaults to the workflow's `design_save_path` (`docs/designs/{slug}/`; `{slug}` and `{date}` are substituted, anything else stays literal). It must be relative to the repo, without `..` or `.git` segments, and must not overwrite an existing file that is not a design file (`.md`, `.html`, `.png`, `.jpg`, `.svg`, `.txt`, `tasks.yaml`).
+- Saving is best-effort. The approved design shows the docs PR state (saving, open with a link, failed with the error). On failure use **Retry** (`POST /tasks/{id}/design/save`); the same branch is reused. The PR is not watched yet, so the state never becomes "merged" on its own.
+- "With the first task's PR" is not available yet.
+
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
 
 ## Follow-up designs

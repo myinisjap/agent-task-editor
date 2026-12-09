@@ -32,6 +32,7 @@ function view(n: number, artifacts: DesignArtifact[]): DesignView {
       repo_id: null, related_repo_ids: [], depends_on: [], file_scope: ['a.go'], artifact_refs: [],
     }] : [],
     approval: null,
+    save_default_path: 'docs/designs/x/',
   }
 }
 
