@@ -37,6 +37,13 @@ vi.mock('../api/client', async () => {
       workflows: {
         get: vi.fn(),
       },
+      design: {
+        get: vi.fn().mockRejectedValue(new Error('no design revisions')),
+        revisions: vi.fn().mockResolvedValue([]),
+        revision: vi.fn(),
+        fetchFileText: vi.fn(),
+        fetchFileBlob: vi.fn(),
+      },
       intakeAssistant: {
         get: vi.fn().mockResolvedValue({ enabled: false, auto_check: true, provider_config_id: null }),
       },
@@ -127,10 +134,10 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
   }
 }
 
-function renderPage(taskFixture: Task, runs: AgentRun[] = []) {
+function renderPage(taskFixture: Task, runs: AgentRun[] = [], wf: Workflow = workflow()) {
   vi.mocked(api.tasks.get).mockResolvedValue(taskFixture)
   vi.mocked(api.tasks.runs).mockResolvedValue({ items: runs, nextCursor: null })
-  vi.mocked(api.workflows.get).mockResolvedValue(workflow())
+  vi.mocked(api.workflows.get).mockResolvedValue(wf)
 
   return render(
     <MemoryRouter initialEntries={[`/tasks/${taskFixture.id}`]}>
@@ -192,6 +199,22 @@ describe('TaskDetailPage tab switching', () => {
     await waitFor(() => {
       expect(api.tasks.diff).toHaveBeenCalledWith('task-1')
     })
+  })
+
+  it('shows a Design tab instead of Diff for design workflows', async () => {
+    const user = userEvent.setup()
+    renderPage(task(), [], { ...workflow(), kind: 'design' })
+    await screen.findByText('A detailed task')
+    await user.click(await screen.findByRole('button', { name: 'Design' }))
+    expect(screen.queryByRole('button', { name: 'Diff' })).not.toBeInTheDocument()
+    expect(await screen.findByText(/No design yet/)).toBeInTheDocument()
+  })
+
+  it('shows Diff and no Design tab for build workflows', async () => {
+    renderPage(task())
+    await screen.findByText('A detailed task')
+    expect(screen.getByRole('button', { name: 'Diff' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Design' })).not.toBeInTheDocument()
   })
 
   it('clicking the help button opens the About Task Detail modal', async () => {
