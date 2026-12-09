@@ -258,6 +258,9 @@ Approves a design revision (see [designs.md](designs.md)). Body: `{revision, tar
 Retries (or enables) saving an approved design. Optional body `{path?}` overrides the stored path. Returns `202` with the approval (`save_status` `pending`); the result lands asynchronously. `400` for a non-design task, invalid path or no forge remote, `404` when the design is not approved, `409` when the docs PR is already open/merged or a save is running.
 
 
+### `GET /tasks/{id}/design/build`
+Build progress of an approved design: `{approval, total, done, tasks, docs}`. `tasks` follow the approval's creation order; each has `id, title, label, workflow_id, repo_id, archived, done, pr_url, merge_status, verify_status, blocked_by`. `done` is true when the task is archived or on a terminal label of its own workflow; `total` counts tasks that still exist (deleted ones drop out). `verify_status` is the latest verification (`pass`, `fail`, `timeout`, `error`) or empty. `blocked_by` lists only unsatisfied blockers (`{task_id, title, label}`) and may name tasks outside the design. `docs` is `{enabled, path, status, pr_url, error}` from the approval's save state. `404` for an unknown task or a design with no approval (`design not approved`). Task responses also carry derived `design_title` for tasks created from a design.
+
 ### `POST /tasks/{id}/design/follow-up`
 Starts a follow-up design from an approved design. Body: `{title?, description?, reference_task_ids?}`; the title defaults to `Follow-up: <source title>`. Creates a task in the same design workflow (on `idea`, else the workflow's default start label, same repo and related repos) that references the source plus any extra approved designs (at most 5 references). `201` with the task. `400` when an extra reference is unknown or not an approved design, `404` unknown task, `409` when the source is not an approved design.
 
