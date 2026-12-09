@@ -736,7 +736,7 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		PreviewCommand       *string `json:"preview_command"`
 		PreviewRoutes        *string `json:"preview_routes"`
 		PreviewPathsGlob     *string `json:"preview_paths_glob"`
-	DesignKitPaths       *string `json:"design_kit_paths"`
+		DesignKitPaths       *string `json:"design_kit_paths"`
 		AutoMergeMode        *string `json:"auto_merge_mode"`
 		AutoMergeMethod      *string `json:"auto_merge_method"`
 	}
