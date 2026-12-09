@@ -98,6 +98,7 @@ export default function HealthPage() {
   )
   const [logArchiveEnabled, setLogArchiveEnabled] = useState(false)
   const [logArchiveRetentionDays, setLogArchiveRetentionDays] = useState('0')
+  const [logDesignRevisionsKeep, setLogDesignRevisionsKeep] = useState('10')
   const [logArchiveDirConfigured, setLogArchiveDirConfigured] = useState(true)
   const [logRetentionLoading, setLogRetentionLoading] = useState(true)
   const [logRetentionSaving, setLogRetentionSaving] = useState(false)
@@ -137,6 +138,7 @@ export default function HealthPage() {
         setLogRetentionIntervalMinutes(String(Math.round(s.interval_seconds / 60)))
         setLogArchiveEnabled(!!s.archive_enabled)
         setLogArchiveRetentionDays(String(s.archive_retention_days ?? 0))
+        setLogDesignRevisionsKeep(String(s.design_revisions_keep ?? 10))
         setLogArchiveDirConfigured(s.archive_dir_configured !== false)
       })
       .catch((e) => setLogRetentionError(String(e)))
@@ -191,16 +193,22 @@ export default function HealthPage() {
       if (!Number.isFinite(archiveDays) || archiveDays < 0) {
         throw new Error('Archived log retention must be 0 (forever) or greater')
       }
+      const designKeep = Number(logDesignRevisionsKeep)
+      if (!Number.isFinite(designKeep) || designKeep < 0) {
+        throw new Error('Design revisions to keep must be 0 (keep all) or greater')
+      }
       const updated = await api.logRetention.updateSettings({
         days: Math.round(days),
         interval_seconds: Math.round(minutes * 60),
         archive_enabled: logArchiveEnabled,
         archive_retention_days: Math.round(archiveDays),
+        design_revisions_keep: Math.round(designKeep),
       })
       setLogRetentionDays(String(updated.days ?? 0))
       setLogRetentionIntervalMinutes(String(Math.round(updated.interval_seconds / 60)))
       setLogArchiveEnabled(!!updated.archive_enabled)
       setLogArchiveRetentionDays(String(updated.archive_retention_days ?? 0))
+      setLogDesignRevisionsKeep(String(updated.design_revisions_keep ?? 10))
       setLogArchiveDirConfigured(updated.archive_dir_configured !== false)
       setLogRetentionSaved(true)
     } catch (e) {
@@ -208,7 +216,7 @@ export default function HealthPage() {
     } finally {
       setLogRetentionSaving(false)
     }
-  }, [logRetentionDays, logRetentionIntervalMinutes, logArchiveEnabled, logArchiveRetentionDays])
+  }, [logRetentionDays, logRetentionIntervalMinutes, logArchiveEnabled, logArchiveRetentionDays, logDesignRevisionsKeep])
 
   const downloadBackup = useCallback(async () => {
     setBackupLoading(true)
@@ -505,6 +513,20 @@ export default function HealthPage() {
             </label>
           )}
 
+
+          <label className="flex flex-col gap-1 text-sm text-fg-muted">
+            Keep design revisions in full (count)
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={logDesignRevisionsKeep}
+              onChange={(e) => setLogDesignRevisionsKeep(e.target.value)}
+              disabled={logRetentionLoading || logRetentionSaving}
+              className="w-40 px-2 py-1.5 bg-surface-sunken border border-border rounded-lg text-fg disabled:opacity-50"
+            />
+            <span className="text-xs text-fg-subtle max-w-xs">Older revisions of a design task keep only their markdown files. Approved or referenced revisions are never trimmed. 0 keeps all revisions in full.</span>
+          </label>
           <label className="flex flex-col gap-1 text-sm text-fg-muted">
             Check for old logs every (minutes)
             <input

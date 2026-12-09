@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design revision retention:** the log-retention pruner keeps the newest 10 revisions per design task in full and trims older ones to their markdown files; approved and referenced revisions are never trimmed. Configurable (`design_revisions_keep`, 0 disables) on the Health page's log retention form (migration 107).
+
 - Design workflow: a design run's output (`DESIGN_OUT`) is validated (no symlinks/traversal, allowed extensions, size limits, `tasks.yaml` schema) and stored as a design revision with artifacts and proposed tasks. Invalid output fails the run (counts toward the consecutive-failure limit). New `task.design_revision` WebSocket event.
 
 - **Design run preparation:** tasks in a `kind=design` workflow run in a read-only scratch checkout of the repo's default branch (plus one per related repo) instead of a worktree, with no branch, safety-net commit, verify command or PR. The agent writes to a fresh `DESIGN_OUT` dir outside the checkout (pre-filled from the latest revision when one exists), described by new `DESIGN OUTPUT CONTRACT` and `CURRENT DESIGN` prompt sections; checkout and dir are removed after the run.

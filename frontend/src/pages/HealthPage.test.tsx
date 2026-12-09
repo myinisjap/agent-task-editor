@@ -60,7 +60,7 @@ beforeEach(() => {
     days: 0,
     interval_seconds: 3600,
     archive_enabled: false,
-    archive_retention_days: 0,
+    archive_retention_days: 0, design_revisions_keep: 10,
     archive_dir_configured: true,
     updated_at: '2026-01-01T00:00:00Z',
   })
@@ -176,7 +176,7 @@ describe('HealthPage log retention settings', () => {
 
     await waitFor(() =>
       expect(api.logRetention.updateSettings).toHaveBeenCalledWith({
-        days: 30, interval_seconds: 7200, archive_enabled: false, archive_retention_days: 0,
+        days: 30, interval_seconds: 7200, archive_enabled: false, archive_retention_days: 0, design_revisions_keep: 10,
       })
     )
     expect(await screen.findByText(/Log retention settings saved/i)).toBeInTheDocument()
@@ -187,7 +187,7 @@ describe('HealthPage log archive settings', () => {
   it('shows the archive retention input only when archiving is enabled and saves the fields', async () => {
     const user = userEvent.setup()
     ;(api.logRetention.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
-      days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 90,
+      days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 90, design_revisions_keep: 10,
       archive_dir_configured: true, updated_at: '2026-01-01T00:00:00Z',
     })
     renderPage()
@@ -200,7 +200,7 @@ describe('HealthPage log archive settings', () => {
     await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
     await waitFor(() =>
       expect(api.logRetention.updateSettings).toHaveBeenCalledWith({
-        days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 10,
+        days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 10, design_revisions_keep: 10,
       })
     )
 
@@ -211,7 +211,7 @@ describe('HealthPage log archive settings', () => {
   it('rejects a negative archive retention and warns when the dir is not configured', async () => {
     const user = userEvent.setup()
     ;(api.logRetention.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
-      days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 0,
+      days: 30, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 0, design_revisions_keep: 10,
       archive_dir_configured: false, updated_at: '2026-01-01T00:00:00Z',
     })
     renderPage()
@@ -252,7 +252,7 @@ describe('HealthPage snooze', () => {
   it('keeps days=0 visible with archiving on, and toggles helper text', async () => {
     const user = userEvent.setup()
     ;(api.logRetention.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
-      days: 0, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 90,
+      days: 0, interval_seconds: 3600, archive_enabled: true, archive_retention_days: 90, design_revisions_keep: 10,
       archive_dir_configured: true, updated_at: '2026-01-01T00:00:00Z',
     })
     renderPage()
@@ -312,5 +312,27 @@ describe('HealthPage sign-in actions', () => {
     mockChecks([])
     renderPage('/settings/health?signin=claude')
     expect(await screen.findByRole('dialog', { name: 'Sign in: Claude' })).toBeInTheDocument()
+  })
+})
+
+describe('HealthPage design revision retention', () => {
+  it('loads design_revisions_keep and sends the edited value', async () => {
+    const user = userEvent.setup()
+    ;(api.logRetention.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      days: 30, interval_seconds: 3600, archive_enabled: false, archive_retention_days: 0,
+      design_revisions_keep: 7, archive_dir_configured: true, updated_at: '2026-01-01T00:00:00Z',
+    })
+    renderPage()
+    const keep = await screen.findByLabelText(/Keep design revisions in full/i)
+    await waitFor(() => expect(keep).toHaveValue(7))
+    await user.clear(keep)
+    await user.type(keep, '3')
+    await user.click(screen.getByRole('button', { name: /Save log retention settings/i }))
+    await waitFor(() =>
+      expect(api.logRetention.updateSettings).toHaveBeenCalledWith({
+        days: 30, interval_seconds: 3600, archive_enabled: false, archive_retention_days: 0,
+        design_revisions_keep: 3,
+      })
+    )
   })
 })
