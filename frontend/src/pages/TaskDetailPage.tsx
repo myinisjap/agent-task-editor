@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Task, type AgentRun, type TaskLabelHistoryEntry, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
 import { wsClient } from '../api/ws'
+import DesignTab from '../components/design/DesignTab'
 import { useAgentsStore } from '../stores/agents'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
 import DependenciesPanel from '../components/DependenciesPanel'
@@ -43,7 +44,7 @@ import { useCommandPaletteStore } from '../stores/commandPalette'
 import { buildTaskCommands, type TaskCommandHandlers } from '../lib/taskCommands'
 import { isReviewSource } from '../lib/prReview'
 
-type Tab = 'overview' | 'logs' | 'diff'
+type Tab = 'overview' | 'logs' | 'diff' | 'design'
 
 export default function TaskDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -67,13 +68,17 @@ export default function TaskDetailPage() {
   // ?tab=diff|logs deep-links a tab (change-set rows link to a child's diff).
   const [searchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
-  const paramTab: Tab | null = tabParam === 'diff' || tabParam === 'logs' ? tabParam : null
+  const paramTab: Tab | null = tabParam === 'diff' || tabParam === 'logs' || tabParam === 'design' ? tabParam : null
   const [activeTab, setActiveTab] = useState<Tab>(paramTab ?? 'overview')
   useEffect(() => {
     if (paramTab) setActiveTab(paramTab)
   }, [id, paramTab])
   const [showHelp, setShowHelp] = useState(false)
   const [workflow, setWorkflow] = useState<Workflow | null>(null)
+  const [designKey, setDesignKey] = useState(0)
+  const isDesignWorkflow = workflow?.kind === 'design'
+  // Design workflows show the Design tab in place of Diff (and vice versa).
+  const effectiveTab: Tab = isDesignWorkflow && activeTab === 'diff' ? 'design' : !isDesignWorkflow && activeTab === 'design' ? 'diff' : activeTab
   const [alwaysAskPending, setAlwaysAskPending] = useState(false)
   const [editingTask, setEditingTask] = useState(false)
   const [editTitle, setEditTitle] = useState('')
@@ -242,6 +247,9 @@ export default function TaskDetailPage() {
         refreshLabelHistory()
         refreshSourceComments()
         setVerificationKey((k) => k + 1)
+        setDesignKey((k) => k + 1)
+      } else if (event.type === 'task.design_revision' && event.payload.task_id === id) {
+        setDesignKey((k) => k + 1)
       } else if (event.type === 'task.label_changed' && event.payload.task_id === id) {
         setEditingTask(false)
         setCostWarning(null)
@@ -758,7 +766,7 @@ export default function TaskDetailPage() {
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'logs', label: 'Logs' },
-    { id: 'diff', label: 'Diff' },
+    isDesignWorkflow ? { id: 'design', label: 'Design' } : { id: 'diff', label: 'Diff' },
   ]
 
   const reviewLayoutNode = (
@@ -819,7 +827,7 @@ export default function TaskDetailPage() {
             key={t.id}
             onClick={() => setActiveTab(t.id)}
             className={`flex-grow min-w-0 md:min-w-[100px] px-3 py-1.5 text-xs font-medium rounded-t transition-colors ${
-              activeTab === t.id
+              effectiveTab === t.id
                 ? 'bg-surface-raised text-accent-fg border-b-2 border-accent'
                 : 'text-fg-muted hover:text-fg'
             }`}
@@ -860,12 +868,23 @@ export default function TaskDetailPage() {
             labelHistory={labelHistory}
             onRetry={needsHuman ? handleRetryEscalation : canRerun ? handleRerun : undefined}
             onReply={needsHuman ? focusReply : undefined}
-            onOpenDiff={() => setActiveTab('diff')}
+            onOpenDiff={() => setActiveTab(isDesignWorkflow ? 'design' : 'diff')}
           />
         )}
 
         {/* Diff tab */}
-        {activeTab === 'diff' && (
+        {effectiveTab === 'design' && task && (
+          <DesignTab
+            taskId={task.id}
+            refreshKey={designKey}
+            onOpenRun={(runId) => {
+              setSelectedRun(runId)
+              setActiveTab('logs')
+            }}
+          />
+        )}
+
+        {effectiveTab === 'diff' && (
           <DiffReviewPane
             taskId={task?.id}
             prUrl={isReviewSource(task?.source) ? task?.pr_review?.pr_url : task?.pr_url}
