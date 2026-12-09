@@ -179,11 +179,10 @@ func countLines(s string) int {
 
 // designProbe records the RunInput and whether the dirs exist during the run.
 type designProbe struct {
-	mu      sync.Mutex
-	inputs  []RunInput
-	outOK   []bool
-	repoOK  []bool
-	outFile []byte
+	mu     sync.Mutex
+	inputs []RunInput
+	outOK  []bool
+	repoOK []bool
 }
 
 func (p *designProbe) Run(_ context.Context, in RunInput, _ chan<- LogEntry) (Result, error) {
