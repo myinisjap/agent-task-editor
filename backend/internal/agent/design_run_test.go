@@ -264,8 +264,18 @@ func TestDispatch_DesignBranchSelection(t *testing.T) {
 	if len(in.DesignCheckouts) != 1 || in.DesignCheckouts[0].RepoName != "main-repo" {
 		t.Errorf("checkouts = %+v", in.DesignCheckouts)
 	}
-	if _, err := os.Stat(in.DesignOutDir); !os.IsNotExist(err) {
-		t.Errorf("DESIGN_OUT not cleaned up: %v", err)
+	// The task transitions before the pool's deferred DesignRun.Close runs, so
+	// wait for the cleanup rather than asserting it instantly.
+	cleanDeadline := time.Now().Add(10 * time.Second)
+	var statErr error
+	for {
+		if _, statErr = os.Stat(in.DesignOutDir); os.IsNotExist(statErr) || time.Now().After(cleanDeadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !os.IsNotExist(statErr) {
+		t.Errorf("DESIGN_OUT not cleaned up: %v", statErr)
 	}
 	if got.Branch != "" || got.WorktreePath != "" {
 		t.Errorf("design task recorded branch/worktree: %q %q", got.Branch, got.WorktreePath)
