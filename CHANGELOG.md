@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design read API:** `GET /tasks/{id}/design`, `/design/revisions`, `/design/revisions/{n}`, `/design/revisions/{n}/files/{path}` (served with a sandboxing CSP, nosniff, inline only for HTML; SVG never as HTML) and `/design/diff?from=&to=` (unified diff of text artifacts).
+
 - Design workflow: a design run's output (`DESIGN_OUT`) is validated (no symlinks/traversal, allowed extensions, size limits, `tasks.yaml` schema) and stored as a design revision with artifacts and proposed tasks. Invalid output fails the run (counts toward the consecutive-failure limit). New `task.design_revision` WebSocket event.
 
 - **Design run preparation:** tasks in a `kind=design` workflow run in a read-only scratch checkout of the repo's default branch (plus one per related repo) instead of a worktree, with no branch, safety-net commit, verify command or PR. The agent writes to a fresh `DESIGN_OUT` dir outside the checkout (pre-filled from the latest revision when one exists), described by new `DESIGN OUTPUT CONTRACT` and `CURRENT DESIGN` prompt sections; checkout and dir are removed after the run.
