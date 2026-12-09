@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, type DesignApproval, type DesignView } from '../../api/client'
+import { useReposStore } from '../../stores/repos'
+import { showToast } from '../../stores/toast'
+import { useWorkflowStore } from '../../stores/workflow'
+import ModalShell from '../shared/ModalShell'
+import { Badge, Button, controlClasses } from '../ui'
+import {
+  buildRequest, canApprove, cancelPending, confirmPending, explainLine,
+  initialSelection, retick, startsNow, untick, type Selection,
+} from './approvalModel'
+import { approveDesign } from './designApproveApi'
+import { useProposedTaskDrafts } from './proposedTaskDrafts'
+
+const NO_TASKS: DesignView['proposed_tasks'] = []
+
+export default function DesignApprovePanel({
+  taskId, workflowId, variant, onClose, onApproved,
+}: {
+  taskId: string
+  workflowId: string
+  variant: 'desktop' | 'tablet' | 'phone'
+  onClose: () => void
+  onApproved?: (a: DesignApproval) => void
+}) {
+  const [view, setView] = useState<DesignView | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [sel, setSel] = useState<Selection>({ included: new Set(), dropped: new Map(), pending: null })
+  const [cascadeNote, setCascadeNote] = useState('')
+  const [editing, setEditing] = useState<Set<number>>(new Set())
+  const [wfId, setWfId] = useState('')
+  const [label, setLabel] = useState('')
+  const [note, setNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitErr, setSubmitErr] = useState<string | null>(null)
+
+  const workflows = useWorkflowStore((s) => s.workflows)
+  const repos = useReposStore((s) => s.repos)
+
+  const load = useCallback(() => {
+    setLoadErr(null)
+    api.design.get(taskId).then(
+      (v) => {
+        setView(v)
+        setSel(initialSelection(v.proposed_tasks ?? []))
+      },
+      (e) => setLoadErr(e instanceof Error ? e.message : String(e)),
+    )
+  }, [taskId])
+  useEffect(load, [load])
+  useEffect(() => {
+    if (useWorkflowStore.getState().workflows.length === 0) void useWorkflowStore.getState().fetch()
+    if (useReposStore.getState().repos.length === 0) void useReposStore.getState().fetch?.()
+  }, [])
+
+  const tasks = view?.proposed_tasks ?? NO_TASKS
+  const { drafts, setDraft, clear, staleWarning } = useProposedTaskDrafts(taskId, view?.revision.number, tasks)
+
+  const buildWfs = useMemo(() => workflows.filter((w) => (w.kind ?? 'build') === 'build'), [workflows])
+  const designWf = workflows.find((w) => w.id === workflowId)
+
+  const pickLabel = useCallback((wid: string): string => {
+    const w = buildWfs.find((x) => x.id === wid)
+    const opts = (w?.labels ?? []).filter((l) => !l.is_terminal).map((l) => l.name)
+    const want = designWf?.design_target_label
+    if (want && opts.includes(want)) return want
+    if (opts.includes('work')) return 'work'
+    return opts[0] ?? ''
+  }, [buildWfs, designWf])
+
+  useEffect(() => {
+    if (buildWfs.length === 0 || buildWfs.some((w) => w.id === wfId)) return
+    const t = designWf?.design_target_workflow_id
+    const id = t && buildWfs.some((w) => w.id === t) ? t : buildWfs[0].id
+    setWfId(id)
+    setLabel(pickLabel(id))
+  }, [buildWfs, wfId, designWf, pickLabel])
+
+  const wf = buildWfs.find((w) => w.id === wfId)
+  const labelOpts = (wf?.labels ?? []).filter((l) => !l.is_terminal)
+  const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? id
+
+  const toggle = (ordinal: number, on: boolean) => {
+    if (on) {
+      setSel((s) => retick(s, tasks, ordinal))
+      setCascadeNote('')
+    } else {
+      const r = untick(sel, tasks, ordinal)
+      setSel(r.sel)
+      setCascadeNote(r.note)
+    }
+  }
+
+  const phone = variant === 'phone'
+  const shell = (body: React.ReactNode) => (
+    <ModalShell
+      onClose={onClose}
+      ariaLabel="Approve design"
+      testId="design-approve-panel"
+      overlayClassName="fixed inset-0 z-50 bg-black/40"
+      className={
+        phone
+          ? 'fixed inset-x-0 bottom-0 max-h-[90vh] rounded-t-lg bg-surface flex flex-col shadow-xl'
+          : 'fixed inset-y-0 right-0 w-full max-w-[560px] bg-surface flex flex-col shadow-xl'
+      }
+    >
+      {body}
+    </ModalShell>
+  )
+
+  if (!view) {
+    return shell(
+      <div className="p-4 text-sm">
+        <div className="flex justify-end"><Button size="sm" onClick={onClose}>Close</Button></div>
+        {loadErr ? (
+          <div role="alert" className="space-y-2">
+            <p className="text-danger">{loadErr}</p>
+            <Button size="sm" onClick={load}>Retry</Button>
+          </div>
+        ) : (
+          <p className="text-fg-muted">Loading…</p>
+        )}
+      </div>,
+    )
+  }
+
+  const included = tasks.filter((t) => sel.included.has(t.ordinal))
+  const n = included.length
+  const alreadyApproved = !!view.approval
+  const ok = canApprove(sel, tasks)
+  const disabled = !ok || submitting || !wfId || !label || alreadyApproved
+
+  const submit = async () => {
+    setSubmitting(true)
+    setSubmitErr(null)
+    try {
+      const body = buildRequest({ revision: view.revision.number, sel, tasks, drafts, workflowId: wfId, label, note })
+      const a = await approveDesign(taskId, body)
+      showToast(`Approved. ${n} task${n === 1 ? '' : 's'} created in ${wf?.name ?? 'workflow'}. Design moved to approved.`)
+      clear()
+      onApproved?.(a)
+      onClose()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      const status = (e as { status?: number }).status
+      setSubmitErr(status === 409 ? `${msg}. Reload: the design changed or moved` : msg)
+      setSubmitting(false)
+    }
+  }
+
+  const titleOf = (t: (typeof tasks)[number]) => drafts[t.ordinal]?.title ?? t.title
+
+  return shell(
+    <>
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <h2 className="text-base font-semibold">Approve design · Rev {view.revision.number}</h2>
+        <Button size="sm" variant="secondary" onClick={onClose}>Close</Button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-5 text-sm">
+        {alreadyApproved && <p className="text-fg-muted">Already approved</p>}
+        {staleWarning && <p role="status" className="text-warning">{staleWarning}</p>}
+
+        <section>
+          <h3 className="font-semibold mb-2">Tasks to create</h3>
+          {tasks.length === 0 && (
+            // TODO: adding tasks by hand is out of scope for this panel.
+            <p className="text-fg-muted">This revision has no proposed tasks. Approving creates no tasks.</p>
+          )}
+          <ul className="space-y-2">
+            {tasks.map((t) => {
+              const on = sel.included.has(t.ordinal)
+              const droppedDeps = [...(sel.dropped.get(t.ordinal) ?? [])]
+              const isEditing = editing.has(t.ordinal)
+              const pend = sel.pending?.ordinal === t.ordinal ? sel.pending : null
+              return (
+                <li key={t.ordinal} data-testid="approve-task-row" className="rounded border border-border p-2 space-y-1">
+                  <div className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      id={`approve-t${t.ordinal}`}
+                      checked={on}
+                      onChange={(e) => toggle(t.ordinal, e.target.checked)}
+                      aria-label={`T${t.ordinal} ${titleOf(t)}`}
+                      className="mt-1"
+                    />
+                    <span className="flex-1 min-w-0">
+                      <span className="font-mono text-xs text-fg-muted mr-1">T{t.ordinal}</span>
+                      <span className={on ? '' : 'line-through text-fg-muted'}>{titleOf(t)}</span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setEditing((s) => { const x = new Set(s); if (x.has(t.ordinal)) x.delete(t.ordinal); else x.add(t.ordinal); return x })}
+                    >
+                      {isEditing ? 'Done' : 'Edit'}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1 items-center text-xs text-fg-muted pl-6">
+                    <Badge>{t.repo_id ? repoName(t.repo_id) : 'this repo'}</Badge>
+                    {t.related_repo_ids.length > 0 && (
+                      <Badge>Also touches: {t.related_repo_ids.map(repoName).join(', ')}</Badge>
+                    )}
+                    <span>{t.phase}</span>
+                    <span>· {t.depends_on.length ? `after ${t.depends_on.map((d) => `T${d}`).join(', ')}` : 'no deps'}</span>
+                    {on && (startsNow(t, sel)
+                      ? <Badge tone="success">starts now</Badge>
+                      : <Badge tone="warning">waits</Badge>)}
+                  </div>
+                  {on && droppedDeps.length > 0 && (
+                    <p className="text-xs text-warning pl-6">
+                      Starts without {droppedDeps.map((d) => `T${d}`).join(', ')} (not created). That dependency is dropped.
+                    </p>
+                  )}
+                  {pend && (
+                    <div className="pl-6 text-xs space-y-1" data-testid="approve-pending">
+                      <p>
+                        T{t.ordinal} depends on {pend.missing.map((d) => `T${d}`).join(', ')}, which won't be created.
+                      </p>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="primary" onClick={() => {
+                          const r = confirmPending(sel)
+                          setSel(r.sel)
+                          setCascadeNote(r.note)
+                        }}>
+                          Start without {pend.missing.map((d) => `T${d}`).join(', ')}
+                        </Button>
+                        <Button size="sm" onClick={() => setSel(cancelPending(sel))}>Cancel</Button>
+                      </div>
+                    </div>
+                  )}
+                  {isEditing && (
+                    <div className="pl-6 space-y-1">
+                      <input
+                        className={controlClasses}
+                        aria-label={`Title for T${t.ordinal}`}
+                        value={titleOf(t)}
+                        onChange={(e) => setDraft(t.ordinal, { title: e.target.value })}
+                      />
+                      <textarea
+                        className={controlClasses}
+                        rows={3}
+                        aria-label={`Description for T${t.ordinal}`}
+                        value={drafts[t.ordinal]?.description ?? t.description}
+                        onChange={(e) => setDraft(t.ordinal, { description: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          <p aria-live="polite" data-testid="approve-cascade-note" className="mt-2 text-xs text-fg-muted">{cascadeNote}</p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="font-semibold">Send to</h3>
+          <label className="block">
+            <span className="block text-xs text-fg-muted">Workflow</span>
+            <select
+              className={controlClasses}
+              value={wfId}
+              onChange={(e) => { setWfId(e.target.value); setLabel(pickLabel(e.target.value)) }}
+            >
+              {buildWfs.map((w) => <option key={w.id} value={w.id}>{w.display_name || w.name}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-xs text-fg-muted">Start label</span>
+            <select className={controlClasses} value={label} onChange={(e) => setLabel(e.target.value)}>
+              {labelOpts.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
+            </select>
+          </label>
+          <p data-testid="approve-explain" className="text-xs text-fg-muted">
+            {explainLine(sel, tasks, label, wf?.name ?? '')}
+          </p>
+        </section>
+
+        <section>
+          <h3 className="font-semibold mb-1">Keep the design</h3>
+          <label className="flex items-center gap-2 text-fg-muted">
+            <input type="checkbox" disabled checked={false} readOnly />
+            Save design to repo <span className="text-xs">Coming soon</span>
+          </label>
+        </section>
+
+        <section>
+          <label className="block">
+            <span className="block font-semibold mb-1">Note (optional)</span>
+            <textarea
+              className={controlClasses}
+              rows={2}
+              placeholder="Recorded in the task history"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+        </section>
+      </div>
+      <div className="border-t border-border px-4 py-3 space-y-2">
+        {submitErr && <p role="alert" className="text-sm text-danger">{submitErr}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={disabled} onClick={submit}>
+            {n === 0 ? 'Approve without tasks' : `Approve and create ${n} task${n === 1 ? '' : 's'}`}
+          </Button>
+        </div>
+      </div>
+    </>,
+  )
+}
