@@ -202,3 +202,32 @@ func TestLogRetentionSettingsHandler_ArchiveFields(t *testing.T) {
 		t.Errorf("expected archive_dir_configured=false, got %v", g)
 	}
 }
+
+func TestLogRetentionSettingsHandler_DesignRevisionsKeep(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewLogRetentionSettingsHandler(q, "")
+
+	// Default is 10.
+	_, m := putSettings(t, h, `{"days":30,"interval_seconds":3600}`)
+	if m["design_revisions_keep"] != float64(10) {
+		t.Errorf("expected default 10, got %v", m["design_revisions_keep"])
+	}
+	// Round-trip.
+	_, m = putSettings(t, h, `{"days":30,"interval_seconds":3600,"design_revisions_keep":3}`)
+	if m["design_revisions_keep"] != float64(3) {
+		t.Errorf("expected 3, got %v", m["design_revisions_keep"])
+	}
+	// Omitted keeps stored value.
+	_, m = putSettings(t, h, `{"days":31,"interval_seconds":3600}`)
+	if m["design_revisions_keep"] != float64(3) {
+		t.Errorf("omitted should keep 3, got %v", m["design_revisions_keep"])
+	}
+	// Negative rejected; zero allowed.
+	if w, _ := putSettings(t, h, `{"days":30,"interval_seconds":3600,"design_revisions_keep":-1}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+	if w, m := putSettings(t, h, `{"days":30,"interval_seconds":3600,"design_revisions_keep":0}`); w.Code != http.StatusOK || m["design_revisions_keep"] != float64(0) {
+		t.Fatalf("expected 0 accepted, got %d %v", w.Code, m)
+	}
+}

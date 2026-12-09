@@ -65,3 +65,5 @@ span repos are split into one task per repo where possible (spec §5.6).
 Each design workflow has a target workflow and start label. The seed uses
 Default and `work`. To point it at another workflow (for example Agent-filed),
 change the workflow settings or `design_target_workflow` in the workflow YAML.
+
+Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).

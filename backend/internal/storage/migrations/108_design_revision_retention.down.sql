@@ -1,0 +1,1 @@
+ALTER TABLE log_retention_settings DROP COLUMN design_revisions_keep;

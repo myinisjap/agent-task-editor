@@ -247,7 +247,7 @@ running, both are editable without a restart via
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8080/api/v1/log-retention/settings
 curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
-  -d '{"days": 30, "interval_seconds": 3600, "archive_enabled": true, "archive_retention_days": 365}' \
+  -d '{"days": 30, "interval_seconds": 3600, "archive_enabled": true, "archive_retention_days": 365, "design_revisions_keep": 10}' \
   http://localhost:8080/api/v1/log-retention/settings
 ```
 
@@ -257,6 +257,7 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 | `interval_seconds` | `60` (1 minute) | `3600` (once an hour) | How often the pruner checks for logs to delete. |
 | `archive_enabled` | - | `false` | Archive logs to `LOG_ARCHIVE_DIR` before deleting (optional on PUT; omitted keeps the stored value). |
 | `archive_retention_days` | `0` | `0` | Delete archive files this many days after archiving; `0` = forever (optional on PUT). |
+| `design_revisions_keep` | `0` | `10` | Newest revisions per design task kept in full; `0` disables design pruning (optional on PUT). |
 
 The pruner re-reads these on its own timer, so a change here takes effect on
 the very next scheduled run — no restart needed. This is the only control
@@ -274,6 +275,27 @@ The current database file size and total `agent_logs` row count are also
 surfaced as a `db_size` check on `GET /api/v1/health/providers` (and
 therefore the frontend's **Health** page), so bloat is observable before
 it's a problem — independent of whether retention is enabled.
+
+### Design revision retention
+
+Design tasks (see [designs.md](designs.md)) accumulate a revision per design
+run, each holding every artifact file (HTML, images, ...). On the same tick as
+log pruning, the pruner keeps the newest `design_revisions_keep` revisions
+(default **10**) of each design task in full. In older revisions it deletes
+every artifact whose kind is not `markdown` (this includes `tasks.yaml`, whose
+parsed content stays in the proposed tasks) and recomputes the revision's
+`total_bytes`. The revision row, its markdown files and its proposed tasks are
+kept. HTML in a trimmed revision may reference images that no longer exist.
+
+Never trimmed, regardless of age: revisions recorded in `design_approvals`
+(so the approved revision), revisions referenced by `design_references`, and
+the revision a task was created from (`tasks.design_revision_id`).
+
+`0` disables design pruning. It runs even when log `days` is `0`, and does not
+depend on archiving or `LOG_ARCHIVE_DIR`. Set it in the Health page's "Agent
+log retention" form or with `design_revisions_keep` on
+`PUT /api/v1/log-retention/settings`. Deleted artifacts are not recoverable
+except from a backup.
 
 ## Orphaned worktree sweeper
 

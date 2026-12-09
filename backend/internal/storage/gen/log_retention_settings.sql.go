@@ -12,7 +12,7 @@ import (
 
 const getLogRetentionSettings = `-- name: GetLogRetentionSettings :one
 
-SELECT id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at FROM log_retention_settings WHERE id = 1
+SELECT id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at FROM log_retention_settings WHERE id = 1
 `
 
 type GetLogRetentionSettingsRow struct {
@@ -21,6 +21,7 @@ type GetLogRetentionSettingsRow struct {
 	IntervalSeconds      int64     `json:"interval_seconds"`
 	ArchiveEnabled       int64     `json:"archive_enabled"`
 	ArchiveRetentionDays int64     `json:"archive_retention_days"`
+	DesignRevisionsKeep  int64     `json:"design_revisions_keep"`
 	UpdatedAt            time.Time `json:"updated_at"`
 }
 
@@ -38,21 +39,23 @@ func (q *Queries) GetLogRetentionSettings(ctx context.Context) (GetLogRetentionS
 		&i.IntervalSeconds,
 		&i.ArchiveEnabled,
 		&i.ArchiveRetentionDays,
+		&i.DesignRevisionsKeep,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertLogRetentionSettings = `-- name: UpsertLogRetentionSettings :one
-INSERT INTO log_retention_settings (id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at)
-VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+INSERT INTO log_retention_settings (id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO UPDATE SET
     days = excluded.days,
     interval_seconds = excluded.interval_seconds,
     archive_enabled = excluded.archive_enabled,
     archive_retention_days = excluded.archive_retention_days,
+    design_revisions_keep = excluded.design_revisions_keep,
     updated_at = CURRENT_TIMESTAMP
-RETURNING id, days, interval_seconds, archive_enabled, archive_retention_days, updated_at
+RETURNING id, days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, updated_at
 `
 
 type UpsertLogRetentionSettingsParams struct {
@@ -60,6 +63,7 @@ type UpsertLogRetentionSettingsParams struct {
 	IntervalSeconds      int64 `json:"interval_seconds"`
 	ArchiveEnabled       int64 `json:"archive_enabled"`
 	ArchiveRetentionDays int64 `json:"archive_retention_days"`
+	DesignRevisionsKeep  int64 `json:"design_revisions_keep"`
 }
 
 type UpsertLogRetentionSettingsRow struct {
@@ -68,6 +72,7 @@ type UpsertLogRetentionSettingsRow struct {
 	IntervalSeconds      int64     `json:"interval_seconds"`
 	ArchiveEnabled       int64     `json:"archive_enabled"`
 	ArchiveRetentionDays int64     `json:"archive_retention_days"`
+	DesignRevisionsKeep  int64     `json:"design_revisions_keep"`
 	UpdatedAt            time.Time `json:"updated_at"`
 }
 
@@ -77,6 +82,7 @@ func (q *Queries) UpsertLogRetentionSettings(ctx context.Context, arg UpsertLogR
 		arg.IntervalSeconds,
 		arg.ArchiveEnabled,
 		arg.ArchiveRetentionDays,
+		arg.DesignRevisionsKeep,
 	)
 	var i UpsertLogRetentionSettingsRow
 	err := row.Scan(
@@ -85,6 +91,7 @@ func (q *Queries) UpsertLogRetentionSettings(ctx context.Context, arg UpsertLogR
 		&i.IntervalSeconds,
 		&i.ArchiveEnabled,
 		&i.ArchiveRetentionDays,
+		&i.DesignRevisionsKeep,
 		&i.UpdatedAt,
 	)
 	return i, err

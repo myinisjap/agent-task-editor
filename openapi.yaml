@@ -1651,14 +1651,16 @@ components:
         gate — days=0 fully disables cleanup via this settings row alone.
         With archive_enabled, logs are first archived to gzipped JSONL files
         (see archive_retention_days for how long the files are kept).
+        The same pruner also trims old design revisions (design_revisions_keep).
       properties:
         days:             { type: integer, description: "Delete terminal-run logs older than this many days. 0 disables cleanup (logs are kept forever). Minimum 0. Default 30 on fresh installs (existing installs keep their stored value)." }
         interval_seconds: { type: integer, description: "How often the pruner checks for logs to delete, in seconds. Minimum 60 (1 minute). Default 3600 (once an hour)." }
         archive_enabled:  { type: boolean, default: false, description: "When true, each run's logs are written to <LOG_ARCHIVE_DIR>/<YYYY-MM>/<run_id>.jsonl.gz before the rows are deleted. If LOG_ARCHIVE_DIR is unset/unwritable nothing is deleted." }
         archive_retention_days: { type: integer, minimum: 0, default: 0, description: "Delete archive files this many days after the logs were archived (logs_archived_at). 0 keeps archives forever. Independent of days." }
+        design_revisions_keep: { type: integer, minimum: 0, default: 10, description: "Keep this many newest revisions per design task in full; older revisions keep only markdown artifacts. Approved revisions and ones referenced by design_approvals/design_references (or as a task's origin) are never pruned. 0 disables design pruning." }
         archive_dir_configured: { type: boolean, readOnly: true, description: "Whether the server has LOG_ARCHIVE_DIR set." }
         updated_at:       { type: string, format: date-time }
-      required: [days, interval_seconds, archive_enabled, archive_retention_days, archive_dir_configured, updated_at]
+      required: [days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, archive_dir_configured, updated_at]
 
     CostWarningSettings:
       type: object
@@ -7491,12 +7493,13 @@ paths:
                 interval_seconds: { type: integer, description: "Minimum 60 (1 minute)." }
                 archive_enabled:  { type: boolean, description: "Optional; omitted keeps the stored value." }
                 archive_retention_days: { type: integer, minimum: 0, description: "Optional; 0 = keep archives forever. Omitted keeps the stored value." }
+                design_revisions_keep: { type: integer, minimum: 0, description: "Optional; 0 disables design revision pruning. Omitted keeps the stored value." }
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LogRetentionSettings" }
-        "400": { description: "days below 0, archive_retention_days below 0, or interval_seconds below 60" }
+        "400": { description: "days below 0, archive_retention_days below 0, design_revisions_keep below 0, or interval_seconds below 60" }
 
   /settings/cost-warning:
     get:
