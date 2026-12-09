@@ -142,6 +142,7 @@ var (
 		{"GET", "provider-configs"}, {"GET", "agents/{}"},
 		{"GET", "templates"}, {"GET", "schedules"},
 		{"GET", "tasks/{}/dependencies"},
+		{"GET", "tasks/{}/design"}, {"GET", "tasks/{}/design/revisions/{}"}, {"GET", "tasks/{}/design/build"},
 	}
 	fullRoutes = []route{
 		{"POST", "tasks"}, {"POST", "tasks/{}/runs/{}/reply"},
@@ -149,6 +150,7 @@ var (
 		{"PATCH", "tasks/{}/label"}, {"PATCH", "tasks/{}/archive"},
 		{"POST", "tasks/{}/runs/{}/cancel"}, {"POST", "tasks/{}/runs/{}/steer"}, {"POST", "tasks/{}/rerun"}, {"POST", "tasks/{}/pr"},
 		{"POST", "tasks/{}/dependencies"}, {"DELETE", "tasks/{}/dependencies/{}"},
+		{"POST", "tasks/{}/design/approve"},
 	}
 	adminRoutes = []route{
 		{"POST", "repos"}, {"PATCH", "repos/{}"}, {"POST", "repos/{}/runtime/detect"},

@@ -69,6 +69,8 @@ export type RunVerification = Schemas['RunVerification']
 export type TaskPreviewCapture = Schemas['TaskPreviewCapture']
 export type TaskPreviewImage = Schemas['TaskPreviewImage']
 export type DesignView = Schemas['DesignView']
+export type DesignBuild = Schemas['DesignBuild']
+export type DesignBuildTask = Schemas['DesignBuildTask']
 export type DesignRevision = Schemas['DesignRevision']
 export type DesignRevisionListItem = Schemas['DesignRevisionListItem']
 export type DesignArtifact = Schemas['DesignArtifact']
@@ -275,6 +277,7 @@ async function designFile(taskId: string, n: number, path: string): Promise<Resp
 export const api = {
   design: {
     get: (taskId: string) => request<DesignView>(`/tasks/${taskId}/design`),
+    build: (taskId: string) => request<DesignBuild>(`/tasks/${taskId}/design/build`),
     revisions: (taskId: string) => request<DesignRevisionListItem[]>(`/tasks/${taskId}/design/revisions`),
     revision: (taskId: string, n: number) => request<DesignView>(`/tasks/${taskId}/design/revisions/${n}`),
     diff: (taskId: string, from: number, to: number) =>

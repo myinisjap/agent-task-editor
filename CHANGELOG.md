@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
 - **Design approve:** `POST /tasks/{id}/design/approve` creates the design's tasks in the target build workflow with dependency edges, file scopes and multi-repo links, records the approval, and moves the design to approved in one transaction (idempotent per revision; 409 if the design moved or a newer revision exists). Plain `POST /tasks/{id}/approve` on a design gate now returns 400, and design gates can't be set to Auto. New WebSocket event `task.design_approved`.
 - **Design workflow review layout:** at the design gate the review screen opens on the Design tab (no Diff), with the design critic's notes and a Revisions list with per-run cost and a total in the rail (phone variant too). Needs you and the review popup show "Design ready for review: rev N, X docs, Y mockups, Z proposed tasks" and open the Design tab (no one-click Approve there); board cards in design workflows show a "Design · rev N" chip. `GET /needs-me` items carry a `design` summary and tasks a derived `design_revision_number`. Fix: design-gate tasks now appear in Needs you (`agent_ignore` no longer hides a `design_gate` label).
 - Design tab on Task Detail for design-workflow tasks (replaces Diff): revision and compare-with selectors, file list grouped Docs/Mockups/Other with changed/new/unchanged dots, markdown viewer (GFM tables, heading outline, Rendered/Source toggle), inline images, and a read-only proposed tasks table. HTML mockups show a placeholder until the sandboxed viewer lands.
@@ -46,6 +48,8 @@ triggers the "Release" workflow the same way.
 ## [1.2.1] - 2026-12-04
 
 ### Added
+
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
 
 - Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
 
@@ -105,6 +109,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
 - **Sign in from the Health page:** Sign in / Re-authenticate button on the claude, codex_cli, opencode and antigravity CLI rows opens an in-browser login terminal; a Use API key form on every provider row (including Qwen) stores a key in the provider config env; Sign in links from auth-failure escalations and the paused-provider banner.
 - Backend endpoint (`GET /api/v1/providers/{provider}/login` WebSocket, `DELETE` to kill) that runs a provider CLI's login (`claude auth login`, `codex login --device-auth`, `opencode auth login`, `agy`) in a browser terminal. Admin only (admin-flagged WS tickets; scoped tokens and the remote MCP are refused), one session per provider, 10-minute timeout, killed ~30s after the last socket closes, nothing logged or persisted. Qwen Code is unsupported (use an API key).
 
@@ -121,6 +127,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Multi-repo stage 7 (ADR 0041): change-set UI and cost roll-up.** Task Detail on a multi-repo parent shows a read-only "Change set" panel (children grouped by repo with PR, verify, diff stats, auto-merge / `change_set_order` reason, merge order and a link to each child's own diff), children show a "Part of change set" line, the board gets a repo chip on foreign-child cards and an "N repos" badge on the parent, and the parent shows its own cost plus all children's (`rolled_up_cost_usd`, computed on read, no cap). New `GET /tasks/{id}/change-set`; new derived task fields `change_set_repo_count` and `foreign_child`; `?tab=diff` deep link on Task Detail. Docs: [multi-repo.md](docs/multi-repo.md).
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
 - **Multi-repo stage 6 (ADR 0041): merge ordering and partial-merge escalation.** Auto-merge of a foreign child's PR now waits for its dependency-edge predecessors to merge (`change_set_order`) and holds back while a sibling PR is closed or failing (`change_set_sibling_failed`). A parent with some PRs merged and a failed sibling gets the needs-me reason `change_set_partial` (single definition in `internal/needsme`, `task.needs_human` event, outbound webhook, Inbox preview); rerun or archive the failed child to clear it. Manual merges are never blocked, but the board warns ("Merge after: ...", Task API `merge_order_pending`). ATE never reverts merged work; see the accepted risk in `docs/task-sources.md`. ghsync now clears the stored failed-check fingerprint when checks go green.
 - **Multi-repo stage 5 (ADR 0041): cross-linked PRs.** PRs of a change set get a generated "Part of change set" section (parent title + board link, sibling repos/PR URLs or "not opened yet", intended merge order from child dependencies); when a later sibling's PR opens, earlier siblings' PR bodies are updated between HTML markers (human text outside is untouched) via the new `change_set_links` outbox effect (migration 100), falling back to one marker-deduped comment if the forge refuses the edit. New `forge.Forge.EditPRBody` (GitHub, Gitea). Single-repo PRs are unchanged.
 
@@ -169,6 +177,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Autonomy dial on the Pipeline.** Gate nodes show a dial chip (Always ask / Ask on flags / Auto). Clicking a gate opens a panel with the mode control, flag checkboxes, guardrails, hold and max cost, warnings (PRs without review, repos without a verify command), a 30-day backtest strip, the gate's ask rules (with an Unused chip) and escape/step-down history with Change back. On phones a Gates list opens a bottom sheet. Saves go through the workflow YAML update and preserve everything else. The graph editor shows a gate's mode read-only and links to the panel. See `docs/workflows.md#pipeline-overview`.
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
 - **Should have asked dialog.** A "Should have asked" button on Home's "Approved for you" rows and popup, on policy entries in Task Detail History, and in the Task Detail header when the last gate exit was by policy opens a dialog (a sheet on phones): tick suggested conditions (paths, task type, size) that combine into one ask rule or just log it, pick this repo/all repos and this gate/all gates, see a live 30-day backtest line, optionally send the task back with a note and save a lesson. The toast names what was created. Nested modals now only react to keys on the topmost one.
 - **Autonomy escapes, ask rules and "Should have asked".** New ask rules (`GET/POST/PATCH/DELETE /autonomy/ask-rules`) force a human decision at a gate when a task's changed paths (lesson glob syntax), type or size match; the evaluator reports an `ask_rule` reason and counts hits. `GET /tasks/{id}/autonomy/suggestions` proposes rule conditions from a task and `POST /tasks/{id}/autonomy/should-have-asked` records an escape, creates the rule, optionally sends the task back and creates a lesson. Escapes are also recorded automatically when a policy-approved task is rejected at a later human gate or reopened from a terminal label within 14 days. A gate with N escaped approvals within W days (`GET/PUT /settings/autonomy`, defaults 2 and 14) is stepped down one notch (auto → on_flags → ask), recorded in the new `autonomy_changes` history (workflow updates that change a gate's autonomy are recorded too; `GET /workflows/{id}/labels/{label}/autonomy/history`), and announced with the `autonomy.stepped_down` WebSocket event and webhook. The backtest accepts `extra_rules` and reports how many recent policy approvals a draft rule would have stopped.
 
@@ -313,6 +323,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **`archive_task` board MCP tool** — the remote MCP's `full` profile can now archive (or, with `archived: false`, unarchive) a task from any label, backed by `PATCH /tasks/{id}/archive`. Before this, a connector had no way to clear finished or obsolete tasks: `move_task` only follows workflow transitions, and there is none from `not_ready` to `done`.
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
 - **Remote MCP endpoint for claude.ai custom connectors** — set `MCP_REMOTE_ENABLED=true` (plus `MCP_PUBLIC_URL`, `MCP_GOOGLE_CLIENT_ID`/`MCP_GOOGLE_CLIENT_SECRET`/`MCP_ALLOWED_EMAILS`/`MCP_SIGNING_KEY`; `true` with any missing fails startup) and the backend serves the board tools over MCP streamable HTTP at `<MCP_PUBLIC_URL>/mcp`, guarded by a built-in OAuth server that signs you in with Google. Beyond `list_repos`/`list_workflows`/`create_task`, the remote surface adds `list_tasks`, `get_task`, `list_runs`, `get_run_logs`, `get_diff`, `reply_to_run`, `approve_task`, `reject_task` and `move_task`; changes are recorded in label history under the signed-in email. The bundled nginx forwards the new paths, and the opt-in override `docker-compose.mcp-remote.yml` (separate from `docker-compose.traefik.yml`; `./run.sh`/`./dev.sh --with-remote-mcp` include it and set the flag) adds a Traefik router for just those paths that skips `forward-auth` and goes straight to the backend. Sign-in shows a consent page and is bound to the browser that started it. Hardened: `MCP_SIGNING_KEY` (required, independent of the Google secret) signs tokens; the endpoint defaults to a read-only tool profile (`MCP_TOOL_PROFILE=full` adds create/reply/approve/reject/move); OAuth redirects are pinned to exact URIs (`MCP_REDIRECT_URIS`, default claude.ai's callbacks) with an optional `MCP_ALLOWED_CLIENT_IDS`; each sign-in is a revocable grant (`server mcp-grants list|revoke|revoke-email`); and the in-process trusted-actor bypass no longer applies to `/metrics`. Strictly opt-in and off by default: `MCP_PUBLIC_URL` and the other `MCP_*` settings alone do nothing, and neither the public route nor the backend endpoint exists without the flag. See `docs/board-mcp.md#remote-connector`.
 - **Pipeline graph editor**: the Pipeline overview now has an **Edit workflow** mode for basic graph editing without YAML. Add, rename and delete labels (blocked while tasks are on them), drag or use a form to connect labels and pick each transition's type (agent success / failure / human), delete transitions, set a human approval gate, mark a label terminal / open-PR, set a WIP limit and choose its verify mode. Edits are staged with an unsaved indicator and Save / Discard, validated client-side, saved via the existing workflow YAML endpoint, and a change made on the server in the meantime is surfaced as a conflict instead of overwritten. The YAML tab remains as the Advanced view. See `docs/workflows.md#editing-the-workflow-graph`.
 - **Pipeline overview**: `/pipeline` now opens on a read-only graph of the workflow (labels as nodes, transitions as edges) showing who works each stage (agent name and provider, "Human gate", or a "No agent assigned" warning chip), plus verify-mode, terminal and open-PR markers. Click a stage to assign or unassign agent configs, which edits their `labels`. A workflow selector appears when several workflows exist. Board column headers show the same "No agent assigned" chip for unstaffed agent-triggerable labels. The workflow graph now follows the light/dark theme.
@@ -421,6 +433,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **`install.sh`** — one-line installer (`curl ... | bash`) that downloads
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   just `run.sh` and the two Compose files needed to run from prebuilt images,
   without a full `git clone`. README Quick Start now leads with it, and
   documents `run.sh`'s subcommands (`stop`/`restart`/`pull`/`logs`/`login`/`shell`)
@@ -461,6 +475,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Reasoning effort selection on agent configs.** A new optional `effort`
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   field (`""`/low/medium/high/xhigh/max) lets an agent config request a
   specific reasoning effort level. `claude` maps it directly to the CLI's
   `--effort` flag (verified against a live claude CLI, v2.1.223); `codex_cli`
@@ -1861,6 +1877,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **In-app help modals on every page.** Each page (Overview, Board, Chat,
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   Workflows, Agents, Providers, Pricing, Repos, Templates, Health, Cost &
   Usage, Agent Performance) now has an "i" info button that opens a modal
   explaining what the page does and how to configure it — aimed at making the
@@ -1977,6 +1995,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Board MCP server (`mcp-board`) for creating tickets from a chat.** A new MCP
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   server lets you work through a plan in a chat and have it create tickets on the
   board via `list_repos`, `list_workflows`, and `create_task`. It talks to the
   backend over REST and is deliberately separate from the per-run MCP sidecar, so
@@ -2052,6 +2072,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Provider Config: provider/model/API keys split out into a separate,
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   reusable entity.** Previously `AgentConfig` bundled which provider CLI to
   use, its model, and its env vars (API keys) together with unrelated
   workflow-behavior settings (system prompt, labels, retry policy, plugins,
@@ -2200,6 +2222,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Recurring scheduled tasks from templates.** New `task_schedules` table
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   (migration 035) links a task template to a repo and a cron expression. A
   background sweep (`internal/schedule`, same poll-loop shape as the GitHub
   Issues importer) fires due, enabled schedules and creates a task from the
@@ -2268,6 +2292,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Agent config priority / failover.** Agent configs now have a `priority`
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   (lower runs first). When multiple enabled configs share a label, dispatch
   tries them in priority order and skips any that are currently
   rate-limited/out of usage credits, so a lower-priority config
@@ -2278,6 +2304,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Container-local `qwen_code` config.** The backend now reads qwen settings
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   from a repo-managed `backend/qwen-config/settings.json` (mounted read-write as
   the single `settings.json` under `QWEN_HOME=/home/node/qwen-home`) instead of
   the host's `~/.qwen`. This lets the container point the model `baseUrl` at
@@ -2332,6 +2360,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **`-all-cli` backend release image**. The release workflow now also builds
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   and publishes `ghcr.io/myinisjap/agent-task-editor-backend:{version,latest}-all-cli`,
   a backend image with the Gemini, Codex, and Qwen CLIs preinstalled (the
   `INSTALL_GEMINI_CLI`/`INSTALL_CODEX_CLI`/`INSTALL_QWEN_CLI` build args, all
@@ -2697,6 +2727,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **SQLite backup/restore story** (#89).
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   - `GET /api/v1/backup` streams a consistent point-in-time database
     snapshot as `application/octet-stream`, generated via SQLite's
     `VACUUM INTO` (not a raw file copy), so it's safe to call even while
@@ -2753,6 +2785,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Cost budgets per agent config / task, plus new cost analytics** (#42).
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   - `max_cost_usd` (migration 030) can be set on an agent config and/or on
     an individual task as an advisory USD spending cap. Before each
     sweep-dispatch, the dispatcher sums a task's recorded `cost_usd` across
@@ -2847,6 +2881,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Per-agent-config run analytics** on the Dashboard (#47). A new "Agent
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   config performance" table breaks run history down by `agent_config_id`
   instead of just provider: success rate (completed/failed/waiting_human
   counts), average and p90 run duration, average "turns to done" per task,
@@ -2906,6 +2942,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - Shift-click a task card's select checkbox to select every task between it and
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   the last-clicked card in that column, instead of toggling one at a time.
 - README and `docs/overview.md` now include real screenshots (board, task detail
   with live logs, diff viewer with an inline comment, workflow editor, dashboard,
@@ -2935,6 +2973,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Dark / light theme toggle** (#87). The UI now ships an explicit theme switch in the
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   sidebar; it defaults to the operating system's `prefers-color-scheme` and remembers your
   choice in `localStorage`. The theme is applied before first paint (an inline bootstrap in
   `index.html`) so there's no flash of the wrong theme on load. The dark theme is unchanged;
@@ -3060,6 +3100,8 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - **Session continuity across runs** (#77). The `claude` provider now records each
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   run's conversation `session_id` (from the CLI's stream-json envelope) and, when
   the same agent config runs the task again — a review rejection back to `work`, a
   re-run after a failure — resumes it with `claude --resume` instead of starting
@@ -3100,6 +3142,8 @@ First tagged release.
 
 ### Added
 - Versioned multi-arch (amd64 + arm64) Docker images published to GHCR on every
+- **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+
   `v*` tag push, plus an automated GitHub Release.
 - `docker-compose.release.yml` for running from the prebuilt
   `ghcr.io/myinisjap/agent-task-editor-{backend,frontend}` images instead of

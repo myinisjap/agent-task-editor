@@ -6,11 +6,9 @@ checks it; a human approves it. Full specification:
 [designs/design-workflow/spec.md](designs/design-workflow/spec.md). Workflow
 settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
 
-> **Status.** The seeded workflow, its settings and the agent templates exist
-> today. Coming in later releases: the dispatcher run that executes the
-> designer and critic, the Design tab, the approval panel and creation of build
-> tasks on approval. Until then the workflow can be filed and moved, but no agent
-> produces a package.
+> **Status.** The seeded workflow, settings, agent templates, Design tab,
+> approval and build progress exist today. Saving the approved docs to the repo
+> is coming in a later release.
 
 ## Filing a design
 
@@ -84,3 +82,19 @@ the same revision again returns the existing approval. Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
+
+## Build progress
+
+Once a design is approved, its Overview tab shows a Build progress panel
+(`GET /tasks/{id}/design/build`, see [api.md](api.md)): an "n of m done" bar
+(done means archived or on a terminal label), one row per created task with its
+label, PR link and verify result, and blocked tasks listed under the task that
+blocks them ("waiting: ..."). A docs PR row appears when the docs save option
+was used. The panel refetches on board events; it does not poll. Build task
+cards on the board carry a "From design: <title>" chip that links back to the
+design.
+
+The board MCP exposes `get_design` (readonly profile: package, proposed tasks
+and build progress) and `approve_design` (full profile); see
+[board-mcp.md](board-mcp.md). `approve_design` does not expose the docs save
+option.

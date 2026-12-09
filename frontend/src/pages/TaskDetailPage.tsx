@@ -5,6 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Task, type AgentRun, type TaskLabelHistoryEntry, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
 import { wsClient } from '../api/ws'
 import DesignTab from '../components/design/DesignTab'
+import BuildProgressPanel from '../components/design/BuildProgressPanel'
 import { useAgentsStore } from '../stores/agents'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
 import DependenciesPanel from '../components/DependenciesPanel'
@@ -76,6 +77,7 @@ export default function TaskDetailPage() {
   const [showHelp, setShowHelp] = useState(false)
   const [workflow, setWorkflow] = useState<Workflow | null>(null)
   const [designKey, setDesignKey] = useState(0)
+  const [buildKey, setBuildKey] = useState(0)
   const isDesignWorkflow = workflow?.kind === 'design'
   // Design workflows show the Design tab in place of Diff (and vice versa).
   const effectiveTab: Tab = isDesignWorkflow && activeTab === 'diff' ? 'design' : !isDesignWorkflow && activeTab === 'design' ? 'diff' : activeTab
@@ -238,6 +240,10 @@ export default function TaskDetailPage() {
     wsClient.subscribeTask(id)
 
     const off = wsClient.on((event) => {
+      // Build tasks change elsewhere; any of these may move the build progress panel.
+      if (event.type === 'task.design_approved' || event.type === 'task.label_changed' || event.type === 'task.git_state_changed' || event.type === 'task.verification' || event.type === 'task.updated') {
+        setBuildKey((k) => k + 1)
+      }
       if (event.type === 'resync') {
         // Dropped events or a reconnect: refetch everything this page derives
         // from WS events.
@@ -700,6 +706,9 @@ export default function TaskDetailPage() {
               onDuplicate={() => setDuplicating(true)}
               onShouldHaveAsked={lastGateExitByPolicy(labelHistory) && !task.archived ? () => setShaOpen(true) : undefined}
             />
+            {isDesignWorkflow && workflow?.labels.find((l) => l.name === task.label)?.is_terminal && (
+              <BuildProgressPanel taskId={task.id} refreshKey={buildKey} />
+            )}
 
             {!inReview && showBrief && <ReviewBriefCard taskId={task?.id} refreshKey={briefKey} />}
 

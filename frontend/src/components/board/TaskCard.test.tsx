@@ -600,4 +600,24 @@ describe('TaskCard multi-repo chips (ADR 0041)', () => {
     renderCard(baseTask({ workflow_id: 'wb', design_revision_number: 0 }))
     expect(screen.queryByTestId('design-chip')).toBeNull()
   })
+
+  it('shows a From design chip linking to the design, without triggering the card click', () => {
+    const onClick = vi.fn()
+    render(<MemoryRouter><div onClick={onClick}><TaskCard task={baseTask({ design_task_id: 'd1', design_title: 'My design' })} /></div></MemoryRouter>)
+    const chip = screen.getByTestId('from-design-chip')
+    expect(chip).toHaveTextContent('From design: My design')
+    fireEvent.click(chip)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the board store for the design title', () => {
+    useTasksStore.setState({ tasks: [baseTask({ id: 'd1', title: 'Stored design' })] })
+    renderCard(baseTask({ design_task_id: 'd1', design_title: '' }))
+    expect(screen.getByTestId('from-design-chip')).toHaveTextContent('From design: Stored design')
+  })
+
+  it('has no From design chip for ordinary tasks', () => {
+    renderCard(baseTask({ design_task_id: null }))
+    expect(screen.queryByTestId('from-design-chip')).toBeNull()
+  })
 })

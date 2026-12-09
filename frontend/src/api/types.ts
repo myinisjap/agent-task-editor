@@ -2343,6 +2343,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/design/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Build progress of an approved design
+         * @description Each task created from the design with its label, PR, latest verify status and unsatisfied blockers, plus the docs-save PR state. Tasks follow the approval's creation order; deleted tasks drop out.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignBuild"];
+                    };
+                };
+                /** @description Task not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/design/revisions": {
         parameters: {
             query?: never;
@@ -8891,6 +8939,43 @@ export interface components {
             note: string;
             created_at: string;
         };
+        DesignBuildBlocker: {
+            task_id: string;
+            title: string;
+            label: string;
+        };
+        DesignBuildTask: {
+            id: string;
+            title: string;
+            label: string;
+            workflow_id: string;
+            repo_id: string;
+            archived: boolean;
+            /** @description Archived, or on a terminal label of its own workflow. */
+            done: boolean;
+            pr_url: string;
+            merge_status: string;
+            /** @description Latest verification status (pass, fail, timeout, error); empty when none. */
+            verify_status: string;
+            /** @description Unsatisfied blockers only; may include tasks outside the design. */
+            blocked_by: components["schemas"]["DesignBuildBlocker"][];
+        };
+        DesignBuildDocs: {
+            enabled: boolean;
+            path: string;
+            /** @description none, pending, pr_open, merged or failed */
+            status: string;
+            pr_url: string;
+            error: string;
+        };
+        DesignBuild: {
+            approval: components["schemas"]["DesignApproval"];
+            /** @description Build tasks that still exist. */
+            total: number;
+            done: number;
+            tasks: components["schemas"]["DesignBuildTask"][];
+            docs: components["schemas"]["DesignBuildDocs"];
+        };
         DesignView: {
             revision: components["schemas"]["DesignRevision"];
             revision_count: number;
@@ -9581,6 +9666,11 @@ export interface components {
             subtask_conflicts?: number;
             /** @description Derived: distinct repos across a multi-repo parent and its non-archived children (always >= 2), or 0 for every other task. */
             change_set_repo_count?: number;
+            /** @description Design task this task was created from. */
+            design_task_id?: string | null;
+            design_revision_id?: string | null;
+            /** @description Derived: title of the design this task was created from; empty otherwise. */
+            design_title?: string;
             /** @description Derived: latest design revision number; 0 when the task has none (design workflows only). */
             design_revision_number?: number;
             /** @description Derived: true when this task is a child whose repo differs from its parent's (a change-set member). */
