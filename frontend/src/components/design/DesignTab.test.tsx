@@ -71,15 +71,16 @@ describe('DesignTab', () => {
     expect(screen.getByText('| a | b |')).toBeInTheDocument()
   })
 
-  it('shows a placeholder for html without fetching it', async () => {
+  it('renders html in a sandboxed iframe', async () => {
     const user = userEvent.setup()
     render(<DesignTab taskId="t1" />)
     await screen.findByText('Build thing')
     vi.mocked(api.design.fetchFileText).mockClear()
     await user.click(screen.getByRole('button', { name: /m\.html/ }))
-    expect(screen.getByText(/Sandboxed mockup preview/)).toBeInTheDocument()
-    expect(api.design.fetchFileText).not.toHaveBeenCalled()
-    expect(document.querySelector('iframe')).toBeNull()
+    const frame = await screen.findByTitle('m.html')
+    expect(frame.tagName).toBe('IFRAME')
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(api.design.fetchFileText).toHaveBeenCalledWith('t1', 2, 'm.html')
   })
 
   it('renders images from a blob URL', async () => {
