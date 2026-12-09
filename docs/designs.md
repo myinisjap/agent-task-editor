@@ -6,11 +6,10 @@ checks it; a human approves it. Full specification:
 [designs/design-workflow/spec.md](designs/design-workflow/spec.md). Workflow
 settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
 
-> **Status.** The designer and critic runs, the Design tab, the approval panel
-> and task creation on approval have all shipped. Not available yet: **Save
-> design to repo** (own docs PR or with the first task's PR), a "From design"
-> chip on build cards, "Build progress" on the design task and the pipeline gate
-> caption.
+> **Status.** The designer and critic runs, the Design tab, the approval panel,
+> task creation on approval, build progress and the "From design" chip on build
+> cards have all shipped. Not available yet: **Save design to repo** (own docs
+> PR or with the first task's PR) and the pipeline gate caption.
 
 ## Filing a design
 
@@ -117,6 +116,22 @@ Tick "Save design to repo" in the approval panel to keep the design in git. Afte
 - **With the first task's PR** (`mode: first_task`): offered only when every kept task is in the design's repo and none has related repos (validated server-side). No docs PR is opened. When the first created task's worktree is created, ate commits the files under the path onto that task's branch before its first run, so they land in its PR. Status: `waiting_task` then `committed`. This is best-effort: if the commit fails (for example the path now overwrites a non-design file) the status is `failed` and **Retry** opens a separate docs PR instead. If the first task never gets an agent run, no worktree is created and the files are not committed.
 
 Design revisions are also trimmed to keep storage bounded; see [Design revision retention](backup.md#design-revision-retention).
+
+## Build progress
+
+Once a design is approved, its Overview tab shows a Build progress panel
+(`GET /tasks/{id}/design/build`, see [api.md](api.md)): an "n of m done" bar
+(done means archived or on a terminal label), one row per created task with its
+label, PR link and verify result, and blocked tasks listed under the task that
+blocks them ("waiting: ..."). A docs PR row appears when the docs save option
+was used. The panel refetches on board events; it does not poll. Build task
+cards on the board carry a "From design: <title>" chip that links back to the
+design.
+
+The board MCP exposes `get_design` (readonly profile: package, proposed tasks
+and build progress) and `approve_design` (full profile); see
+[board-mcp.md](board-mcp.md). `approve_design` does not expose the docs save
+option.
 
 ## Commenting on designs
 

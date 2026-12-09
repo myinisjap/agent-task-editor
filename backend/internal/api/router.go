@@ -331,6 +331,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Get("/tasks/{id}/design/revisions/{n}/files/*", tasksH.GetDesignFile)
 			r.Get("/tasks/{id}/design/diff", tasksH.DesignDiff)
 			r.Post("/tasks/{id}/design/approve", tasksH.ApproveDesign)
+			r.Get("/tasks/{id}/design/build", tasksH.DesignBuild)
+
 			r.Post("/tasks/{id}/design/save", tasksH.RetryDesignSave)
 			r.Post("/tasks/{id}/design/follow-up", tasksH.FollowUp)
 			r.Get("/tasks/{id}/design/links", tasksH.DesignLinks)

@@ -26,6 +26,7 @@ type approveFixture struct {
 	repoID   string
 	taskID   string
 	rev      string
+	sqlDB    *sql.DB
 	h        *handlers.TasksHandler
 	sql      *sql.DB
 }
@@ -46,7 +47,7 @@ func newApproveFixture(t *testing.T) *approveFixture {
 	q := gen.New(db.SQL())
 	ctx := context.Background()
 	wfs, _ := q.ListWorkflows(ctx)
-	f := &approveFixture{q: q, pub: &eventPub{}, buildWF: wfs[0].ID, repoID: uuid.NewString()}
+	f := &approveFixture{sqlDB: db.SQL(), q: q, pub: &eventPub{}, buildWF: wfs[0].ID, repoID: uuid.NewString()}
 	labels, _ := q.ListWorkflowLabels(ctx, f.buildWF)
 	for _, l := range labels {
 		if l.IsTerminal == 0 {
@@ -108,6 +109,10 @@ func newApproveFixture(t *testing.T) *approveFixture {
 	r.Post("/tasks/{id}/design/save", h.RetryDesignSave)
 	r.Get("/tasks/{id}/design", h.GetDesign)
 	r.Post("/tasks/{id}/approve", h.Approve)
+	r.Get("/tasks/{id}/design/build", h.DesignBuild)
+	r.Get("/tasks/{id}", h.Get)
+	r.Get("/tasks", h.List)
+
 	r.Post("/tasks", h.Create)
 	r.Post("/tasks/bulk", h.Bulk)
 	r.Patch("/tasks/{id}/label", h.MoveLabel)

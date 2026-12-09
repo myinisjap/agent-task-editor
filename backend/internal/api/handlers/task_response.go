@@ -18,6 +18,8 @@ import (
 // JSON-encoded array; embedding the struct and shadowing the field with
 // json.RawMessage lets us pass the stored JSON bytes through as-is.
 type taskResponse struct {
+	// DesignTitle is derived: title of the design this task was created from.
+	DesignTitle string `json:"design_title"`
 	gen.Task
 	Attachments json.RawMessage `json:"attachments"`
 	Paused      bool            `json:"paused"`
@@ -585,6 +587,38 @@ func (h *TasksHandler) foreignChildMap(ctx context.Context, ids []string) map[st
 func applyForeignChild(resp taskResponse, m map[string]bool) taskResponse {
 	if m[resp.ID] {
 		resp.ForeignChild = true
+	}
+	return resp
+}
+
+// designTitleMap returns design task titles keyed by id for the responses that
+// came from a design. Best effort: nil on error.
+func (h *TasksHandler) designTitleMap(ctx context.Context, resps []taskResponse) map[string]string {
+	seen := map[string]bool{}
+	var ids []string
+	for _, r := range resps {
+		if r.DesignTaskID != nil && !seen[*r.DesignTaskID] {
+			seen[*r.DesignTaskID] = true
+			ids = append(ids, *r.DesignTaskID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := h.q.ListTaskTitlesByIDs(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	m := make(map[string]string, len(rows))
+	for _, row := range rows {
+		m[row.ID] = row.Title
+	}
+	return m
+}
+
+func applyDesignTitle(resp taskResponse, m map[string]string) taskResponse {
+	if resp.DesignTaskID != nil {
+		resp.DesignTitle = m[*resp.DesignTaskID]
 	}
 	return resp
 }
