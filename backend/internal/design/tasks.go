@@ -19,27 +19,66 @@ type Repo struct{ ID, Name string }
 type RepoResolver interface {
 	Resolve(nameOrID string) (id string, ok bool)
 	DesignRepoID() string
+	Accepted() []string
 }
 
 type repoSet struct {
-	design string
-	m      map[string]string
+	design   string
+	m        map[string]string
+	accepted []string
 }
 
-// NewRepoSet builds a map-backed RepoResolver.
+// NewRepoSet builds a map-backed RepoResolver. Names match case-insensitively;
+// the short name (after the last "/") also matches when unambiguous.
 func NewRepoSet(designRepo Repo, related []Repo) RepoResolver {
 	s := &repoSet{design: designRepo.ID, m: map[string]string{}}
+	var repos []Repo
+	seen := map[string]bool{}
 	for _, r := range append([]Repo{designRepo}, related...) {
-		s.m[r.ID] = r.ID
+		if seen[r.ID] {
+			continue
+		}
+		seen[r.ID] = true
+		repos = append(repos, r)
+	}
+	shortOf := func(n string) string { return strings.ToLower(n[strings.LastIndex(n, "/")+1:]) }
+	shortCount := map[string]int{}
+	for _, r := range repos {
 		if r.Name != "" {
-			s.m[r.Name] = r.ID
+			shortCount[shortOf(r.Name)]++
 		}
 	}
+	for _, r := range repos {
+		s.m[r.ID] = r.ID
+		if r.Name == "" {
+			s.accepted = append(s.accepted, r.ID)
+			continue
+		}
+		s.m[strings.ToLower(r.Name)] = r.ID
+		s.accepted = append(s.accepted, r.Name)
+	}
+	for _, r := range repos {
+		if r.Name == "" {
+			continue
+		}
+		sh := shortOf(r.Name)
+		if _, taken := s.m[sh]; !taken && shortCount[sh] == 1 {
+			s.m[sh] = r.ID
+		}
+	}
+	slices.Sort(s.accepted)
 	return s
 }
 
-func (s *repoSet) Resolve(k string) (string, bool) { id, ok := s.m[k]; return id, ok }
-func (s *repoSet) DesignRepoID() string            { return s.design }
+func (s *repoSet) Resolve(k string) (string, bool) {
+	if id, ok := s.m[k]; ok {
+		return id, true
+	}
+	id, ok := s.m[strings.ToLower(strings.TrimSpace(k))]
+	return id, ok
+}
+func (s *repoSet) DesignRepoID() string { return s.design }
+func (s *repoSet) Accepted() []string   { return slices.Clone(s.accepted) }
 
 // TasksDoc is the parsed tasks.yaml.
 type TasksDoc struct {
@@ -103,7 +142,7 @@ func ParseTasks(data []byte, r RepoResolver, lim Limits) (*TasksDoc, []ProposedT
 	resolve := func(id, field, name string) (string, error) {
 		rid, ok := r.Resolve(name)
 		if !ok {
-			return "", fmt.Errorf("%s: task %s: %s %q is not the design repo or a related repo", TasksFile, id, field, name)
+			return "", fmt.Errorf("%s: task %s: %s %q is not the design repo or a related repo (use one of: %s)", TasksFile, id, field, name, strings.Join(r.Accepted(), ", "))
 		}
 		return rid, nil
 	}

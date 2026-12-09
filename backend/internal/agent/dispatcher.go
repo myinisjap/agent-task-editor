@@ -1014,9 +1014,11 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	var setupDesign func(context.Context) (*DesignRun, error)
 	var currentDesign *DesignIndex
 	var designRefs []DesignReference
+	var prevRejection string
 	if isDesign {
 		var revID string
 		revID, currentDesign = d.loadDesignIndex(ctx, t.ID)
+		prevRejection = d.loadDesignPrevRejection(ctx, t.ID, runID)
 		designRefs = d.loadDesignReferences(ctx, t.ID)
 		setupDesign = d.designSetup(t, repo, attachmentAbsPaths, agentCfg.Provider, matched.ID, revID, designRefs, d.relatedRepoIDs(ctx, t.ID), log)
 	} else if prReview != nil {
@@ -1149,6 +1151,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			PRReview:             prReview,
 			CurrentDesign:        currentDesign,
 			DesignReferences:     designRefs,
+			DesignPrevRejection:  prevRejection,
 		},
 	})
 	if !enqueued {

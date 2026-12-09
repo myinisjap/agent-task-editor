@@ -77,3 +77,52 @@ func TestParseTasksValid(t *testing.T) {
 		t.Fatal("own repo should be nil")
 	}
 }
+
+func TestRepoSetResolve(t *testing.T) {
+	uniq := NewRepoSet(Repo{"r1", "myinisjap/agent-task-editor"}, []Repo{{"r2", "myinisjap/other"}})
+	amb := NewRepoSet(Repo{"r1", "myinisjap/agent-task-editor"}, []Repo{{"r2", "myinisjap/other"}, {"r3", "someone/other"}})
+	tests := []struct {
+		name string
+		rs   RepoResolver
+		in   string
+		want string
+	}{
+		{"full", uniq, "myinisjap/agent-task-editor", "r1"},
+		{"full mixed case", uniq, "MyInisJap/Agent-Task-Editor", "r1"},
+		{"short", uniq, "agent-task-editor", "r1"},
+		{"short upper", uniq, "AGENT-TASK-EDITOR", "r1"},
+		{"id", uniq, "r2", "r2"},
+		{"unknown", uniq, "nope", ""},
+		{"ambiguous short", amb, "other", ""},
+		{"ambiguous full a", amb, "myinisjap/other", "r2"},
+		{"ambiguous full b", amb, "someone/other", "r3"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			id, ok := tc.rs.Resolve(tc.in)
+			if (tc.want != "") != ok || id != tc.want {
+				t.Fatalf("Resolve(%q) = %q,%v want %q", tc.in, id, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseTasksShortNames(t *testing.T) {
+	rs := NewRepoSet(Repo{"r1", "myinisjap/agent-task-editor"}, []Repo{{"r2", "myinisjap/other"}})
+	_, ts, err := ParseTasks([]byte("tasks:\n"+task("T1", "    repo: agent-task-editor\n    also_touches: [other]\n")), rs, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ts[0].RepoID != nil || !reflect.DeepEqual(ts[0].RelatedRepoIDs, []string{"r2"}) {
+		t.Fatalf("got %+v", ts[0])
+	}
+	_, _, err = ParseTasks([]byte("tasks:\n"+task("T1", "    also_touches: [x]\n")), rs, DefaultLimits())
+	want := `also_touches "x" is not the design repo or a related repo (use one of: myinisjap/agent-task-editor, myinisjap/other)`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v", err)
+	}
+	amb := NewRepoSet(Repo{"r1", "a/x"}, []Repo{{"r2", "b/x"}})
+	if _, _, err = ParseTasks([]byte("tasks:\n"+task("T1", "    repo: x\n")), amb, DefaultLimits()); err == nil {
+		t.Fatal("ambiguous short name accepted")
+	}
+}
