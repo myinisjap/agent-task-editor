@@ -193,13 +193,11 @@ func TestApproveDesign_Happy(t *testing.T) {
 	if len(hist) != 1 || hist[0].Trigger != "human" || hist[0].Note == nil || *hist[0].Note != "lgtm" {
 		t.Fatalf("history %+v", hist)
 	}
-	var got *struct{}
-	_ = got
 	found := false
 	for i, ty := range f.pub.types {
 		if ty == "task.design_approved" {
 			found = true
-			p := f.pub.payloads[i].(interface{})
+			p := f.pub.payloads[i]
 			b, _ := json.Marshal(p)
 			if !strings.Contains(string(b), ap.CreatedTaskIDs[2]) || !strings.Contains(string(b), ap.ID) {
 				t.Fatalf("payload %s", b)
@@ -347,8 +345,8 @@ func TestApproveDesign_RelatedReposAndDocsOnly(t *testing.T) {
 
 func TestApproveDesign_DocsOnly(t *testing.T) {
 	f := newApproveFixture(t)
-	rev2 := addRev(t, f.q, f.taskID, 2, map[string]string{"spec.md": "# 2\n"})
-	_ = rev2
+	addRev(t, f.q, f.taskID, 2, map[string]string{"spec.md": "# 2\n"})
+
 	w := f.approve(`{"revision":2}`)
 	if w.Code != 201 || !strings.Contains(w.Body.String(), `"created_task_ids":[]`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
