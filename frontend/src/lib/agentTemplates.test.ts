@@ -27,6 +27,10 @@ const CASES: Array<[string, string]> = [
   ['Lesson distiller', distiller],
 ]
 
+// Design templates get docs/agent-configs snapshots once they run on the
+// project's own board (docs/designs/design-workflow/spec.md section 6).
+const NO_SNAPSHOT_YET = ['Designer', 'Design critic']
+
 describe('agent templates match docs/agent-configs snapshots', () => {
   it.each(CASES)('%s prompt', (name, yaml) => {
     const t = TEMPLATES.find((x) => x.name === name)
@@ -35,6 +39,16 @@ describe('agent templates match docs/agent-configs snapshots', () => {
   })
 
   it('covers every template', () => {
-    expect(TEMPLATES.map((t) => t.name).sort()).toEqual(CASES.map((c) => c[0]).sort())
+    expect(TEMPLATES.map((t) => t.name).filter((n) => !NO_SNAPSHOT_YET.includes(n)).sort()).toEqual(
+      CASES.map((c) => c[0]).sort(),
+    )
+  })
+
+  it('design templates carry their contract wording', () => {
+    const designer = TEMPLATES.find((t) => t.name === 'Designer')!
+    expect(designer.system_prompt).toContain('DESIGN OUTPUT CONTRACT')
+    expect(designer.system_prompt).toContain('REFERENCE DESIGN')
+    const critic = TEMPLATES.find((t) => t.name === 'Design critic')!
+    expect(critic.system_prompt).toContain('store_info')
   })
 })

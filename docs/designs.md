@@ -1,0 +1,54 @@
+# Design workflow
+
+A **design** plans a large change before any code is written. A designer agent
+writes a package (a spec, HTML mockups and a task breakdown); a critic agent
+checks it; a human approves it. Full specification:
+[designs/design-workflow/spec.md](designs/design-workflow/spec.md). Workflow
+settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
+
+> **Status.** The seeded workflow, its settings and the agent templates exist
+> today. Coming in later releases: the dispatcher run that executes the
+> designer and critic, the Design tab, the approval panel and creation of build
+> tasks on approval. Until then the workflow can be filed and moved, but no agent
+> produces a package.
+
+## Filing a design
+
+New Task → choose the **Design** workflow. The task starts on `idea` (agents
+ignore it). Describe the change, then move it to `design` to start work.
+
+## Staffing
+
+Pipeline → Agents → Templates offers **Designer** and **Design critic**; Get
+Started staffs both in one click. Templates cannot set a model, so give the
+Designer an Opus provider config. Recommended Designer settings: 80 turns,
+20 minutes (the template default). The critic is enabled by default; to skip it
+delete the `design-critique` label (see workflows.md). These two templates have
+no snapshot in [agent-configs/](agent-configs/README.md) yet.
+
+## Stages
+
+`idea` → `design` (designer writes the package) → `design-critique` (critic
+checks it against the code) → `design-review` (human gate) → `approved`.
+A failed critique sends the task back to `design`; so does a human rejecting at
+`design-review`, with feedback for the next revision.
+
+## The package
+
+`spec.md` (problem, design grounded in real code, API/UI/migration, risks),
+`mockups/*.html` (self-contained, no external assets) and `tasks.yaml` (small,
+independently shippable tasks with `file_scope` and `depends_on`, each written
+as an implementation plan). Format: spec §5.4.
+
+## Review and approval
+
+Approval is a human action at `design-review`. Approved designs are final and
+are never reopened. A follow-up is a new design that references the approved
+one (spec §3.1), so the designer sees it as a REFERENCE DESIGN. Changes that
+span repos are split into one task per repo where possible (spec §5.6).
+
+## Where approved tasks go
+
+Each design workflow has a target workflow and start label. The seed uses
+Default and `work`. To point it at another workflow (for example Agent-filed),
+change the workflow settings or `design_target_workflow` in the workflow YAML.

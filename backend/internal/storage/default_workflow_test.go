@@ -21,6 +21,8 @@ func TestPickDefaultWorkflow(t *testing.T) {
 		{"renamed", []gen.Workflow{w("a", PRReviewWorkflowName), w("z", "Zeta")}, "z", true},
 		{"only pr", []gen.Workflow{w("a", PRReviewWorkflowName)}, "a", true},
 		{"alpha then id", []gen.Workflow{w("3", "B"), w("2", "A"), w("1", "A")}, "1", true},
+		{"design skipped", []gen.Workflow{{ID: "d", Name: "Design", Kind: "design"}, w("z", "Zeta")}, "z", true},
+		{"only design", []gen.Workflow{{ID: "d", Name: "Design", Kind: "design"}}, "", false},
 		{"empty", nil, "", false},
 	}
 	for _, c := range cases {

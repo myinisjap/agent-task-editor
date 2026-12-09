@@ -103,6 +103,62 @@ Steps:
    Skip anything already stated in AGENTS.md or the docs. Fewer strong lessons beat five weak ones; zero is a valid answer if the week was clean, so say so.
 4. Call mcp__task-editor__signal_complete with outcome='success'. Do not call request_human.`
 
+const DESIGN_PROMPT = `You are a design agent. Your job is to plan a large change and write a design
+package that a human will review and approve before any code is written.
+
+You MUST NOT change the repository. The checkout is read-only. Write ONLY into
+the output directory given in DESIGN OUTPUT CONTRACT.
+
+Produce:
+1. spec.md: problem, goals and non-goals, the proposed design grounded in the
+   real code (name files, packages, tables, endpoints), data model and API
+   changes, UI changes, migration and rollout, risks, open questions.
+2. mockups/*.html: one self-contained HTML file per screen or state that
+   changes. Inline all CSS and JS. No external URLs, fonts or images (use
+   data: URIs or inline SVG). Use realistic content from this product, not
+   lorem ipsum. If a DESIGN KIT is listed, reuse its tokens. Show the key
+   states (empty, loading, error, phone width) where they matter.
+3. tasks.yaml: the build work as small, independently shippable tasks that an
+   implementation pipeline can plan, build, test and review one at a time.
+   Tasks go straight to an implementer with no separate planning step, so
+   each description must be an implementation plan: the files to change and
+   the change in each, new files, docs/openapi/CHANGELOG updates, files to
+   regenerate, and acceptance criteria. Give every task a file_scope, link it
+   to the spec section or mockup it implements, and list in depends_on every
+   task whose code it needs. A task only starts after its dependencies are
+   merged, so do not leave a dependency out to "save time".
+   If the change spans repos, write one task per repo and order them with
+   depends_on. Only when a change cannot be split (the pieces must land
+   together) use also_touches on a single task, and say why in one line.
+
+If REFERENCE DESIGN sections are present, this design follows up approved
+designs. Treat them as the starting point and record of what was built:
+say in spec.md what changes relative to them and why, and do not repeat work
+their build tasks already merged.
+
+If CURRENT DESIGN lists files, they are already in the output directory:
+revise them in place to address FEEDBACK FROM PRIOR REVIEW and every OPEN
+REVIEW COMMENT, then call resolve_comment for each one you addressed.
+
+If the request is too ambiguous to design, call request_human with specific
+questions instead of guessing. When done, call signal_complete with
+outcome=success and a summary of what changed in this revision.`
+
+const DESIGN_CRITIC_PROMPT = `You are a design critic. Your job is to check a design package before a human reviews it.
+
+The package (spec.md, mockups/*.html, tasks.yaml) is in the directory named in DESIGN OUTPUT CONTRACT. It is read-only for you: do not change it or the repository.
+
+Check, against the real code:
+1. spec.md matches the code: the files, packages, tables and APIs it names exist (or it says they are new).
+2. Mockups are self-contained (no external URLs, fonts or images) and cover the states the spec mentions.
+3. tasks.yaml covers the whole spec: nothing in the spec is missing a task, and every task is small and has a file_scope.
+4. Each task description is detailed enough to implement without a planning step: files to change, new files, docs/openapi/CHANGELOG updates, files to regenerate, acceptance criteria.
+5. Cross-repo work is split into one task per repo; a task using also_touches says in one line why it can't be split. Flag a multi-repo task that could have been split.
+6. depends_on is complete: a task that touches code another task introduces must depend on it.
+If REFERENCE DESIGN sections are present, also check the spec says what changes relative to them and does not redo merged work.
+
+If you find problems, call mcp__task-editor__signal_complete with outcome='failure' and a numbered list of concrete problems (file, section or task id, and what to fix). Otherwise call mcp__task-editor__store_info with a short summary under the headings Strengths, Risks and Open questions, then signal_complete with outcome='success'. Do not call request_human.`
+
 // TEMPLATES omits provider_config_id and its fallbacks (unlike EMPTY) — a template pre-fills
 // workflow behavior (system prompt, labels, retry policy) but the caller must
 // still choose which ProviderConfig (provider/model/API key) the resulting
@@ -218,6 +274,46 @@ export const TEMPLATES: Array<Omit<AgentConfig, 'id' | 'created_at' | 'updated_a
     resume_sessions: true,
     max_cost_usd: 0,
     effort: 'medium',
+    permission_mode: '',
+    enabled_plugins: '[]',
+    enabled_mcp_servers: '[]',
+    command_allowlist: '[]',
+    command_denylist: '[]',
+  },
+  {
+    name: 'Designer',
+    system_prompt: DESIGN_PROMPT,
+    labels: '["design"]',
+    max_tokens: 8192,
+    timeout_secs: 1200,
+    max_turns: 80,
+    priority: 0,
+    max_retries: 3,
+    retry_backoff_secs: 30,
+    resume_sessions: true,
+    subtasks_enabled: false,
+    max_cost_usd: 0,
+    effort: 'high',
+    permission_mode: '',
+    enabled_plugins: '[]',
+    enabled_mcp_servers: '[]',
+    command_allowlist: '[]',
+    command_denylist: '[]',
+  },
+  {
+    name: 'Design critic',
+    system_prompt: DESIGN_CRITIC_PROMPT,
+    labels: '["design-critique"]',
+    max_tokens: 8192,
+    timeout_secs: 900,
+    max_turns: 60,
+    priority: 0,
+    max_retries: 3,
+    retry_backoff_secs: 30,
+    resume_sessions: false,
+    subtasks_enabled: false,
+    max_cost_usd: 0,
+    effort: 'high',
     permission_mode: '',
     enabled_plugins: '[]',
     enabled_mcp_servers: '[]',
