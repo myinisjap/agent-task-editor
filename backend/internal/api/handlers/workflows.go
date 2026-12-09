@@ -371,7 +371,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback() }()
 	tq := gen.New(tx)
 
-	wf, err := tq.UpdateWorkflow(r.Context(), gen.UpdateWorkflowParams{
+	_, err = tq.UpdateWorkflow(r.Context(), gen.UpdateWorkflowParams{
 		Name:        name,
 		Description: description,
 		ID:          wfID,
@@ -454,7 +454,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wf, err = tq.UpdateWorkflowDesignSettings(r.Context(), gen.UpdateWorkflowDesignSettingsParams{
+	wf, err := tq.UpdateWorkflowDesignSettings(r.Context(), gen.UpdateWorkflowDesignSettingsParams{
 		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: targetLabel, DesignSavePath: savePath,
 	})
 	if err != nil {

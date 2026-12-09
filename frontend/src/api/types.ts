@@ -9799,11 +9799,10 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             /**
-             * @description design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400.
-             * @default build
+             * @description Defaults to build. design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400.
              * @enum {string}
              */
-            kind: "build" | "design";
+            kind?: "build" | "design";
             /** @description Default build workflow for approved design tasks. Must be a build workflow. YAML uses design_target_workflow (the workflow name; an id is accepted on import). */
             design_target_workflow_id?: string | null;
             /** @description Default start label in the target workflow; must exist there and not be terminal. */

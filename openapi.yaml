@@ -1712,7 +1712,7 @@ components:
         transitions: { type: array, items: { $ref: "#/components/schemas/WorkflowTransition" } }
         created_at:  { type: string, format: date-time }
         updated_at:  { type: string, format: date-time }
-        kind: { type: string, enum: [build, design], default: build, description: "design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400." }
+        kind: { type: string, enum: [build, design], description: "Defaults to build. design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400." }
         design_target_workflow_id: { type: string, nullable: true, description: "Default build workflow for approved design tasks. Must be a build workflow. YAML uses design_target_workflow (the workflow name; an id is accepted on import)." }
         design_target_label: { type: string, nullable: true, description: "Default start label in the target workflow; must exist there and not be terminal." }
         design_save_path: { type: string, description: "Default repo path for Save design to repo. Placeholders {slug} and {date}. Default docs/designs/{slug}/." }

@@ -235,7 +235,7 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	wf, err := h.q.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{
+	_, err = h.q.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{
 		ID:          wfID,
 		Name:        in.Name,
 		Description: in.Description,
@@ -350,7 +350,7 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	wf, err = tq.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
+	wf, err := tq.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
 		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: in.DesignTargetLabel, DesignSavePath: savePath,
 	})
 	if err != nil {
@@ -414,7 +414,7 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	wf, err := h.q.CreateWorkflow(ctx, gen.CreateWorkflowParams{
+	_, err = h.q.CreateWorkflow(ctx, gen.CreateWorkflowParams{
 		ID:          wfID,
 		Name:        in.Name,
 		Description: in.Description,
@@ -423,7 +423,7 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	wf, err = h.q.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
+	wf, err := h.q.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{
 		ID: wfID, Kind: kind, DesignTargetWorkflowID: targetID, DesignTargetLabel: in.DesignTargetLabel, DesignSavePath: savePath,
 	})
 	if err != nil {
