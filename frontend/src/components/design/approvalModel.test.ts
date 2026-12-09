@@ -91,7 +91,7 @@ describe('effectiveRepos', () => {
   it('buildRequest sends repo_id only when changed', () => {
     const sel = initialSelection([{ ...mk(1, []), ...t }])
     const base = { revision: 1, sel, tasks: [{ ...mk(1, []), ...t }], workflowId: 'w', label: 'l', note: '' }
-    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'a' } } }).tasks[0].repo_id).toBeUndefined()
-    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'b' } } }).tasks[0].repo_id).toBe('b')
+    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'a' } } }).tasks?.[0]?.repo_id).toBeUndefined()
+    expect(buildRequest({ ...base, drafts: { 1: { repo_id: 'b' } } }).tasks?.[0]?.repo_id).toBe('b')
   })
 })
