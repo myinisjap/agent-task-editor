@@ -560,12 +560,31 @@ func (p *Pool) run(ctx context.Context, job Job) {
 		result = Result{Status: "failed"}
 	}
 
+	// Design ingest (spec §5.2.3). Runs before persistRunResult so a rejected
+	// output is a genuine failure (counts toward the consecutive-failure limit).
+	// DESIGN_OUT is still on disk (dr.Close is deferred).
+	var ingested *gen.DesignRevision
+	if isDesignJob(job) && result.Status == "completed" && result.Outcome == "success" {
+		rev, ierr := p.ingestDesign(ctx, job, dr, derefStr(result.Message))
+		if ierr != nil {
+			msg := "Design output rejected: " + ierr.Error()
+			log.Warn("pool: design ingest failed", "err", ierr)
+			result.Status = "failed"
+			result.Outcome = ""
+			result.Message = &msg
+			result.designIngestErr = msg
+		} else {
+			ingested = &rev
+		}
+	}
+
 	finalStatus := p.persistRunResult(ctx, job, &result, startedAt, log)
 
-	// Design ingest (spec §5.2.3) goes here: on finalStatus == "completed" and
-	// result.Outcome == "success", walk job.Input.DesignOutDir (still on disk;
-	// dr.Close is deferred) and write the revision. dr.BaseSHA is the commit
-	// the checkout was taken at.
+	if ingested != nil && p.pub != nil {
+		p.pub.Publish(wsevent.TypeTaskDesignRevision, wsevent.TaskDesignRevision{
+			TaskID: job.Input.Task.ID, RunID: job.RunID, RevisionID: ingested.ID, Number: ingested.Number,
+		})
+	}
 	design := isDesignJob(job)
 
 	p.safetyNetCommit(ctx, job, finalStatus, log)
@@ -888,6 +907,9 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 	// kept) instead. Auth failures are already escalated above and don't count.
 	genuineFailure := finalStatus == "failed"
 	runNotes := result.Notes // run-row notes only; task agent_notes keeps the agent's own text
+	if result.designIngestErr != "" {
+		runNotes = &result.designIngestErr
+	}
 	if authNotes != nil {
 		// Store the reason on the run so the UI can show it (previously a
 		// login failure left the run with no notes or feedback at all).

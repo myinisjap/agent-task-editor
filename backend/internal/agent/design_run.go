@@ -2,25 +2,24 @@ package agent
 
 import (
 	"os"
+
+	"github.com/myinisjap/agent-task-editor/backend/internal/design"
 )
 
-// Design output limits (spec §4.3). Shared by the prompt contract and the
-// ingest step so both state the same numbers.
+// Design output limits (spec §4.3) live in the design package so the prompt
+// contract and the ingest step state the same numbers.
 const (
-	DesignMaxFiles         = 50
-	DesignMaxFileBytes     = 2 << 20
-	DesignMaxTotalBytes    = 10 << 20
-	DesignMaxTasks         = 30
-	DesignMaxTaskDescBytes = 8 << 10
-	// DesignMainDoc is the primary design document.
-	DesignMainDoc = "spec.md"
-	// DesignTasksFile is the reserved proposed-tasks file (spec §5.4).
-	DesignTasksFile = "tasks.yaml"
+	DesignMaxFiles         = design.MaxFiles
+	DesignMaxFileBytes     = design.MaxFileBytes
+	DesignMaxTotalBytes    = design.MaxTotalBytes
+	DesignMaxTasks         = design.MaxTasks
+	DesignMaxTaskDescBytes = design.MaxTaskDescBytes
+	DesignMainDoc          = design.MainDoc
+	DesignTasksFile        = design.TasksFile
 )
 
 // DesignAllowedExts are the artifact extensions a design run may write.
-// tasks.yaml is the one allowed .yaml file (DesignTasksFile).
-var DesignAllowedExts = []string{".md", ".html", ".png", ".jpg", ".svg", ".txt"}
+var DesignAllowedExts = design.AllowedExts
 
 // DesignCheckout is one read-only repo checkout handed to a design run.
 type DesignCheckout struct {
