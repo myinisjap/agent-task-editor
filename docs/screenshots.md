@@ -192,6 +192,31 @@ with autonomy switched on, plus a task the policy actually approved.
 `/pipeline/overview?gate=review` deep-links straight to the gate panel, so it
 needs no clicking — a plain single-shot capture gets it.
 
+## 4c. Design tab and approval panel shots
+
+Output files: `docs/img/design-tab.png` and `docs/img/design-approve.png`.
+They are not committed until someone captures them, and no doc links to them yet.
+
+Setup:
+
+1. Staff the Design workflow: Get Started, then apply the Designer and Design
+   critic templates (give Designer an Opus provider config).
+2. Optionally set `design_kit_paths` on the demo repo (see [designs.md](designs.md#design-kit)).
+3. File a task in the **Design** workflow and move it from `idea` to `design`.
+   Wait for designer, critic, then `design-review`. Request changes once so
+   there is a rev 2 for the Compare view and changed dots.
+
+Capture (`cdp_shot.py <url> [click-text] <out>`, 1440x900):
+
+```bash
+# Design tab; clicking a mockup row shows the sandboxed viewer
+python3 scripts/cdp_shot.py "http://localhost:5173/tasks/$TASK?tab=design" "<mockup filename>" docs/img/design-tab.png
+# Approval panel; clicking Approve only opens the drawer, it does not approve
+python3 scripts/cdp_shot.py "http://localhost:5173/tasks/$TASK" "Approve" docs/img/design-approve.png
+```
+
+Blur local paths in the rail and logs (section 5).
+
 ## 5. Blur any leaked local paths
 
 Screenshots of the Health page and agent logs will contain real absolute
@@ -255,4 +280,4 @@ agent dispatch for the recording itself.
 Screenshots referenced from `README.md` and `docs/overview.md` use
 `docs/img/*.png` and `docs/img/hero-demo.gif` — keep filenames stable so
 re-running this process is a drop-in replacement, no doc edits needed unless
-you're adding a new shot.
+you're adding a new shot. New in 4c: `docs/img/design-tab.png`, `docs/img/design-approve.png`.
