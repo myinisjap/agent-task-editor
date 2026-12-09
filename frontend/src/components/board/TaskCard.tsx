@@ -63,6 +63,8 @@ function TaskCard({
   onToggleSelect?: (taskId: string, shiftKey: boolean) => void
 }) {
   const navigate = useNavigate()
+  const designTitle = useTasksStore((s) =>
+    task.design_title || (task.design_task_id ? s.tasks.find((t) => t.id === task.design_task_id)?.title : undefined) || 'design')
   const needsMe = useNeedsMeStore((st) => st.byTask[task.id])
   const upsert = useTasksStore((s) => s.upsert)
   const isDesign = useWorkflowStore((s) => s.workflows.find((w) => w.id === task.workflow_id)?.kind === 'design')
@@ -414,6 +416,17 @@ function TaskCard({
               title="Subtask — click to open its parent"
             >
               <Icon icon={CornerDownRight} size="xs" />subtask
+            </button>
+          )}
+          {task.design_task_id && (
+            <button
+              data-testid="from-design-chip"
+              onClick={(e) => { e.stopPropagation(); navigate(`/tasks/${task.design_task_id}`) }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="inline-flex items-center max-w-full text-[10px] px-1.5 py-0.5 rounded border border-border bg-surface-2 text-fg-muted font-medium hover:text-fg"
+              title={`From design: ${designTitle}`}
+            >
+              <span className="truncate">From design: {designTitle}</span>
             </button>
           )}
           {isDesign && (
