@@ -5,7 +5,7 @@ import { api, type DesignArtifact } from '../../api/client'
 import { headingOutline } from './designFiles'
 import { parseDiff, type FileDiff } from '../../lib/parseDiff'
 import FileDiffViewer from '../diff/FileDiffViewer'
-import SandboxedHtml from './SandboxedHtml'
+import HtmlMockupViewer from './HtmlMockupViewer'
 
 type Mode = 'rendered' | 'source' | 'changes'
 
@@ -108,23 +108,19 @@ export default function DesignViewer({ taskId, revNumber, artifact, compareRev, 
         <div className="min-w-0">
           <p className="text-xs text-fg-muted mb-1">Rev {compareRev}</p>
           {compareArtifact ? (
-            <SandboxedHtml taskId={taskId} revNumber={compareRev} path={path} title={`${path} rev ${compareRev}`} />
+            <HtmlMockupViewer key={`${compareRev}:${path}`} taskId={taskId} revNumber={compareRev} path={path} />
           ) : (
             <p className="text-sm text-fg-muted border border-border rounded p-4">Not in rev {compareRev}</p>
           )}
         </div>
         <div className="min-w-0">
           <p className="text-xs text-fg-muted mb-1">Rev {revNumber} (current)</p>
-          <SandboxedHtml taskId={taskId} revNumber={revNumber} path={path} title={`${path} rev ${revNumber}`} />
+          <HtmlMockupViewer key={`${revNumber}:${path}`} taskId={taskId} revNumber={revNumber} path={path} />
         </div>
       </div>
     )
   } else if (kind === 'html') {
-    body = (
-      <p className="text-sm text-fg-muted border border-border rounded p-4">
-        Sandboxed mockup preview arrives in a later update.
-      </p>
-    )
+    body = <HtmlMockupViewer key={`${revNumber}:${path}`} taskId={taskId} revNumber={revNumber} path={path} />
   } else if (kind === 'markdown' && mode === 'changes') {
     body = diffError ? (
       <p className="text-sm text-danger">{diffError}</p>
@@ -188,7 +184,7 @@ export default function DesignViewer({ taskId, revNumber, artifact, compareRev, 
           </div>
         )}
       </div>
-      <div className="p-3">{body}</div>
+      <div className={kind === 'html' ? '' : 'p-3'}>{body}</div>
     </div>
   )
 }
