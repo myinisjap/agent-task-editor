@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, type DesignArtifact } from '../../api/client'
 import { headingOutline } from './designFiles'
+import HtmlMockupViewer from './HtmlMockupViewer'
 
 function Markdown({ text }: { text: string }) {
   // Heading ids come from headingOutline keyed by source line, so they match
@@ -73,11 +74,7 @@ export default function DesignViewer({ taskId, revNumber, artifact }: Props) {
 
   let body: ReactNode
   if (kind === 'html') {
-    body = (
-      <p className="text-sm text-fg-muted border border-border rounded p-4">
-        Sandboxed mockup preview arrives in a later update.
-      </p>
-    )
+    body = <HtmlMockupViewer key={`${revNumber}:${path}`} taskId={taskId} revNumber={revNumber} path={path} />
   } else if (error) {
     body = <p className="text-sm text-danger">{error}</p>
   } else if (kind === 'image') {
@@ -133,7 +130,7 @@ export default function DesignViewer({ taskId, revNumber, artifact }: Props) {
           </div>
         )}
       </div>
-      <div className="p-3">{body}</div>
+      <div className={kind === 'html' ? '' : 'p-3'}>{body}</div>
     </div>
   )
 }
