@@ -47,6 +47,11 @@ const answer = {
   ...gate('t3', 'Asked'), reason: 'waiting_human', escalation_reason: 'agent_question', label: 'dev', run_id: 'run1', message: 'Which database?',
 }
 
+function Detail() {
+  const loc = useLocation()
+  return <div data-testid="detail">{loc.pathname + loc.search}</div>
+}
+
 function Harness({ initial, onClose }: { initial: string; onClose?: () => void }) {
   const sections = useInboxSections()
   const flat = flattenInbox(sections)
@@ -64,7 +69,7 @@ const renderPopup = (initial = 't1', onClose?: () => void) =>
     <MemoryRouter>
       <Routes>
         <Route path="/" element={<Harness initial={initial} onClose={onClose} />} />
-        <Route path="/tasks/:id" element={<div data-testid="detail" />} />
+        <Route path="/tasks/:id" element={<Detail />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -182,6 +187,18 @@ describe('ReviewPopup', () => {
     renderPopup()
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByTestId('detail')).toBeInTheDocument()
+  })
+
+  it('design gate: shows the headline, an Open design link and opens the Design tab', async () => {
+    const dg = { ...gate('t1', 'Design it'), design: { revision: 3, docs: 4, mockups: 3, proposed_tasks: 7 } }
+    m.needsMe.mockResolvedValue([dg])
+    await load()
+    renderPopup()
+    expect(screen.getByTestId('design-gate-headline')).toHaveTextContent('Design ready for review: rev 3, 4 docs, 3 mockups, 7 proposed tasks')
+    expect(screen.getByTestId('design-gate-open')).toHaveAttribute('href', '/tasks/t1?tab=design')
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByTestId('detail')).toHaveTextContent('/tasks/t1?tab=design')
   })
 
   it('shows All clear after the last item and closes after ~1.5s', async () => {

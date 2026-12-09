@@ -14,8 +14,10 @@ import VerificationPanel from './VerificationPanel'
 import { rejectDisabled, rejectPlaceholder } from './TaskActions'
 import { Badge, Button, Field, controlClasses, Icon } from '../ui'
 import { isReviewSource } from '../../lib/prReview'
+import DesignTab from '../design/DesignTab'
+import { DesignCriticCard, DesignRevisionRunsCard, useDesignRevisions } from '../design/DesignReviewRail'
 
-type MainTab = 'plan' | 'diff' | 'logs' | 'details'
+type MainTab = 'plan' | 'diff' | 'logs' | 'details' | 'design'
 
 // ReviewLayout is the desktop (≥1280px) decision-first screen for a task
 // sitting at a human gate: header with the decision buttons, diff/plan in the
@@ -27,6 +29,7 @@ export default function ReviewLayout({
   rejectNote, setRejectNote, onReject, openCommentsCount, actionError, actionPending,
   diffComments, onAddComment, onRemoveComment, onReopenComment, onCreatePR, creatingPR,
   verificationKey, briefKey, mode, onBack, onHelp, details, labelHistory, variant = 'desktop', labels, alwaysAsk, autoApproving, onHold,
+  isDesignGate = false, designRefreshKey = 0,
 }: {
   task: Task
   repoName?: string
@@ -69,9 +72,13 @@ export default function ReviewLayout({
   /** Set while the gate's autonomy policy is counting down to approve this task. */
   autoApproving?: { dueAt: string }
   onHold?: () => void
+  /** Task sits on a design_gate label: the Design tab is the main pane and the rail shows critic notes and revisions. */
+  isDesignGate?: boolean
+  designRefreshKey?: number
 }) {
   const multiCost = task.rolled_up_cost_usd != null && (task.change_set_repo_count ?? 0) >= 2
-  const defaultTab: MainTab = mode === 'plan' ? 'plan' : 'diff'
+  const defaultTab: MainTab = isDesignGate ? 'design' : mode === 'plan' ? 'plan' : 'diff'
+  const designRevisions = useDesignRevisions(isDesignGate ? task.id : undefined, designRefreshKey)
   const [tab, setTab] = useState<MainTab>(defaultTab)
   const [showRejectForm, setShowRejectForm] = useState(false)
   const [briefVerification, setBriefVerification] = useState<string | null>(null)
@@ -93,7 +100,9 @@ export default function ReviewLayout({
   useEffect(() => { setShowRejectForm(false) }, [task.label])
 
   const tabs: { id: MainTab; label: string }[] =
-    mode === 'plan'
+    isDesignGate
+      ? [{ id: 'design', label: 'Design' }, { id: 'logs', label: 'Logs' }, { id: 'details', label: 'Details' }]
+      : mode === 'plan'
       ? [{ id: 'plan', label: 'Plan' }, { id: 'diff', label: 'Diff' }, { id: 'logs', label: 'Logs' }, { id: 'details', label: 'Details' }]
       : [{ id: 'diff', label: 'Diff' }, { id: 'logs', label: 'Logs' }, { id: 'details', label: 'Details' }]
 
@@ -218,7 +227,30 @@ export default function ReviewLayout({
     </div>
   )
 
-  const rail = (
+  const designRevisionsCard = (
+    <DesignRevisionRunsCard
+      runs={runs}
+      revisions={designRevisions}
+      agentConfigs={agentConfigs}
+      totalCost={task.cumulative_cost_usd}
+      onOpenRun={selectRun}
+    />
+  )
+  const allRuns = (
+    <details className="rounded border border-border bg-surface-raised/60 p-2" data-testid="design-all-runs">
+      <summary className="cursor-pointer text-xs font-semibold text-fg-muted">All runs</summary>
+      <div className="mt-2">{runsList}</div>
+    </details>
+  )
+
+  const rail = isDesignGate ? (
+    <>
+      <DesignCriticCard runs={runs} revisions={designRevisions} />
+      {banner()}
+      {designRevisionsCard}
+      {allRuns}
+    </>
+  ) : (
     <>
       <ReviewBriefCard taskId={task.id} refreshKey={briefKey} hidePreview={mode === 'diff'} onLoaded={onBriefLoaded} />
       {banner()}
@@ -229,8 +261,8 @@ export default function ReviewLayout({
 
   const detailsPane = phone ? (
     <>
-      <VerificationPanel taskId={task.id} refreshKey={verificationKey} />
-      {runsList}
+      {isDesignGate ? designRevisionsCard : <VerificationPanel taskId={task.id} refreshKey={verificationKey} />}
+      {isDesignGate ? allRuns : runsList}
       {details}
     </>
   ) : details
@@ -252,6 +284,11 @@ export default function ReviewLayout({
         ))}
       </div>
       <div className={stacked ? 'min-w-0' : 'flex-1 min-h-0 overflow-hidden'}>
+        {tab === 'design' && (
+          <div data-testid="review-design-pane" className={stacked ? 'h-[70vh] min-w-0' : 'h-full min-w-0'}>
+            <DesignTab taskId={task.id} refreshKey={designRefreshKey} onOpenRun={selectRun} />
+          </div>
+        )}
         {tab === 'plan' && (
           <div data-testid="review-plan-pane" className={`${paneCls} p-5 flex flex-col gap-4`}>
             {task.description && (
@@ -297,7 +334,7 @@ export default function ReviewLayout({
               providerConfigs={providerConfigs}
               labelHistory={labelHistory}
               onRetry={canRerun ? onRerun : undefined}
-              onOpenDiff={() => setTab('diff')}
+              onOpenDiff={() => setTab(isDesignGate ? 'design' : 'diff')}
             />
           )
           return stacked ? <div className="h-[70vh]">{pane}</div> : pane
@@ -344,7 +381,14 @@ export default function ReviewLayout({
       {header}
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="p-3">
-          <ReviewBriefCard taskId={task.id} refreshKey={briefKey} compact onLoaded={onBriefLoaded} footer={banner(true)} />
+          {isDesignGate ? (
+            <div className="flex flex-col gap-2">
+              <DesignCriticCard runs={runs} revisions={designRevisions} compact />
+              {banner(true)}
+            </div>
+          ) : (
+            <ReviewBriefCard taskId={task.id} refreshKey={briefKey} compact onLoaded={onBriefLoaded} footer={banner(true)} />
+          )}
         </div>
         {mainTabs}
       </div>

@@ -15,6 +15,9 @@ SELECT * FROM design_revisions WHERE task_id = ? ORDER BY number DESC LIMIT 1;
 -- name: ListDesignRevisions :many
 SELECT * FROM design_revisions WHERE task_id = ? ORDER BY number ASC;
 
+-- name: ListLatestDesignRevisionNumbers :many
+SELECT task_id, CAST(MAX(number) AS INTEGER) AS number FROM design_revisions GROUP BY task_id;
+
 -- name: NextDesignRevisionNumber :one
 SELECT CAST(COALESCE(MAX(number), 0) + 1 AS INTEGER) FROM design_revisions WHERE task_id = ?;
 

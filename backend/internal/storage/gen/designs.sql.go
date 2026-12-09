@@ -556,6 +556,38 @@ func (q *Queries) ListDesignRevisions(ctx context.Context, taskID string) ([]Des
 	return items, nil
 }
 
+const listLatestDesignRevisionNumbers = `-- name: ListLatestDesignRevisionNumbers :many
+SELECT task_id, CAST(MAX(number) AS INTEGER) AS number FROM design_revisions GROUP BY task_id
+`
+
+type ListLatestDesignRevisionNumbersRow struct {
+	TaskID string `json:"task_id"`
+	Number int64  `json:"number"`
+}
+
+func (q *Queries) ListLatestDesignRevisionNumbers(ctx context.Context) ([]ListLatestDesignRevisionNumbersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestDesignRevisionNumbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLatestDesignRevisionNumbersRow
+	for rows.Next() {
+		var i ListLatestDesignRevisionNumbersRow
+		if err := rows.Scan(&i.TaskID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrunableDesignRevisions = `-- name: ListPrunableDesignRevisions :many
 SELECT r.id FROM design_revisions r
 WHERE r.id > ?1

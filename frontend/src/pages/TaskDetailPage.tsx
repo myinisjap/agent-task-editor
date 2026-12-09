@@ -760,6 +760,7 @@ export default function TaskDetailPage() {
   const reviewVariant: 'desktop' | 'tablet' | 'phone' = isWide ? 'desktop' : isPhone ? 'phone' : 'tablet'
   // Heuristic: plan-review labels (e.g. review-plan) show the plan; all other gates show the diff.
   const reviewMode: 'plan' | 'diff' = /plan/i.test(task.label) ? 'plan' : 'diff'
+  const isDesignGate = isDesignWorkflow && !!workflow?.labels.find((l) => l.name === task.label)?.design_gate
   const approveTarget = humanPathTargetLabel(workflow ?? undefined, task.label, 'success')
   const approveLabel = approveTarget?.create_pr ? 'Approve and open PR' : 'Approve'
 
@@ -808,6 +809,8 @@ export default function TaskDetailPage() {
       onHold={handleHold}
       alwaysAsk={!!task.always_ask}
       mode={reviewMode}
+      isDesignGate={isDesignGate}
+      designRefreshKey={designKey}
       onBack={() => navigate('/board')}
       onHelp={() => setShowHelp(true)}
       details={overviewSections(true)}
