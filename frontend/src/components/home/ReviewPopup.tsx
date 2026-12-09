@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import type { Workflow } from '../../api/client'
 import ModalShell from '../shared/ModalShell'
 import InboxPreview from '../inbox/InboxPreview'
+import DesignThumbStrip from '../design/DesignThumbStrip'
 import ShouldHaveAskedDialog from '../shared/ShouldHaveAskedDialog'
 import { Icon } from '../ui'
 import { useNeedsMeStore } from '../../stores/needsMe'
@@ -133,7 +134,12 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
             <p className="text-xs text-fg-subtle mt-1">Nothing is waiting on you.</p>
           </div>
         ) : (
+          <>
+            {entry?.kind === 'needs_me' && entry.item.reason === 'human_gate' && workflowOf(entry)?.kind === 'design' && (
+              <DesignThumbStrip taskId={entry.item.task_id} />
+            )}
           <InboxPreview {...actions.previewProps(entry, workflowOf(entry), nextAfterRemoval(flat, selectedKey))} />
+          </>
         )}
       </div>
       {shaEntry && (

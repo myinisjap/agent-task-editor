@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -135,4 +136,31 @@ func processGone(pid int) bool {
 	s := string(b)
 	i := strings.LastIndexByte(s, ')')
 	return i >= 0 && i+2 < len(s) && s[i+2] == 'Z'
+}
+
+// A BaseURL request never runs Command and forwards --base/--block-network.
+func TestPreviewCapture_BaseURLSkipsCommand(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not available")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "capture.mjs")
+	if err := os.WriteFile(script, []byte(`process.stdout.write(JSON.stringify([{route:"/x",width:1,height:1,file:process.argv.slice(2).join("|")}]))`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(dir, "ran")
+	res := PreviewCapturer{ScriptPath: script}.Capture(context.Background(), agent.PreviewRequest{
+		Command: "touch " + sentinel, Dir: dir, BaseURL: "http://127.0.0.1:9", BlockNetwork: true,
+		Routes: []string{"/x"}, Viewports: []agent.Viewport{{Width: 1, Height: 1, Name: "x"}}, OutDir: dir,
+	})
+	if res.Err != nil || len(res.Shots) != 1 {
+		t.Fatalf("res = %+v", res)
+	}
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("Command ran")
+	}
+	f := res.Shots[0].File
+	if !strings.HasPrefix(f, "--base|http://127.0.0.1:9|") || !strings.HasSuffix(f, "|--block-network") {
+		t.Errorf("args = %s", f)
+	}
 }

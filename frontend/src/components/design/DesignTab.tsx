@@ -5,10 +5,13 @@ import DesignFileList from './DesignFileList'
 import DesignViewer from './DesignViewer'
 import ProposedTasksTable from './ProposedTasksTable'
 import { compareArtifacts, groupArtifacts } from './designFiles'
+import { useDesignThumbs } from './useDesignThumbs'
 
 interface Props {
   taskId: string
   refreshKey?: number
+  /** Bumped when preview captures change (thumbnails), without reloading the tab. */
+  thumbsKey?: number
   onOpenRun?: (runId: string) => void
 }
 
@@ -17,7 +20,7 @@ function defaultPath(v: DesignView): string | null {
   return (g.docs[0] ?? g.mockups[0] ?? g.other[0])?.path ?? null
 }
 
-export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) {
+export default function DesignTab({ taskId, refreshKey = 0, thumbsKey = 0, onOpenRun }: Props) {
   const [revisions, setRevisions] = useState<DesignRevisionListItem[]>([])
   const [views, setViews] = useState<Record<number, DesignView>>({})
   const [selectedRev, setSelectedRev] = useState<number | null>(null)
@@ -55,6 +58,7 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
   }, [taskId, refreshKey])
 
   const cur = selectedRev !== null ? views[selectedRev] : undefined
+  const { thumbs } = useDesignThumbs(taskId, selectedRev, thumbsKey + refreshKey)
   // Fetch the compared revision's view when it isn't cached.
   useEffect(() => {
     let cancelled = false
@@ -115,7 +119,7 @@ export default function DesignTab({ taskId, refreshKey = 0, onOpenRun }: Props) 
         onOpenRun={onOpenRun}
       />
       <div className="flex flex-col md:flex-row gap-3">
-        <DesignFileList artifacts={cur.artifacts} dots={dots} selectedPath={selectedPath} onSelect={setSelectedPath} />
+        <DesignFileList artifacts={cur.artifacts} dots={dots} thumbs={thumbs} selectedPath={selectedPath} onSelect={setSelectedPath} />
         {artifact ? (
           <DesignViewer taskId={taskId} revNumber={cur.revision.number} artifact={artifact} />
         ) : (

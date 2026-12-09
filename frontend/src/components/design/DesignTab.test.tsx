@@ -8,9 +8,11 @@ vi.mock('../../api/client', async (orig) => {
   const mod = await orig<typeof import('../../api/client')>()
   return {
     ...mod,
+    authedRawFetch: vi.fn(async () => new Response(new Blob(['x']))),
     api: {
       ...mod.api,
       design: { get: vi.fn(), revisions: vi.fn(), revision: vi.fn(), fetchFileText: vi.fn(), fetchFileBlob: vi.fn() },
+      tasks: { ...mod.api.tasks, previews: vi.fn() },
     },
   }
 })
@@ -49,6 +51,7 @@ describe('DesignTab', () => {
       { ...v2.revision, artifact_count: 3, proposed_task_count: 1 },
     ])
     vi.mocked(api.design.get).mockResolvedValue(v2)
+    vi.mocked(api.tasks.previews).mockResolvedValue({ capture: null })
     vi.mocked(api.design.revision).mockImplementation(async (_t, n) => (n === 1 ? v1 : v2))
     vi.mocked(api.design.fetchFileText).mockResolvedValue('# Title\n\n## Part\n\n| a | b |\n|---|---|\n| 1 | 2 |\n')
     vi.mocked(api.design.fetchFileBlob).mockResolvedValue(new Blob(['x']))
@@ -120,5 +123,34 @@ describe('DesignTab', () => {
     await screen.findByText('Build thing')
     await user.click(screen.getByText('Build thing'))
     expect(screen.getByText('it').tagName).toBe('STRONG')
+  })
+
+  const pimg = (route: string, width: number) => ({ id: route + width, route, variant: 'after' as const, width, height: 800, url: '/uploads/t1/p.png' })
+  const capture = (status: 'ok' | 'failed', images: ReturnType<typeof pimg>[]) =>
+    ({ capture: { id: 'c', status, error: '', created_at: '', finished_at: null, images } }) as Awaited<ReturnType<typeof api.tasks.previews>>
+
+  it('shows thumbnails for mockups of the matching revision only', async () => {
+    vi.mocked(api.tasks.previews).mockResolvedValue(
+      capture('ok', [pimg('design/r2/m.html', 1280), pimg('design/r2/m.html', 390), pimg('design/r1/other.html', 1280)]),
+    )
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    const nav = screen.getByRole('navigation', { name: 'Design files' })
+    expect(await within(nav).findByAltText('m.html at 1280px')).toBeInTheDocument()
+    expect(within(nav).getByAltText('m.html at 390px')).toBeInTheDocument()
+  })
+
+  it('shows no thumbnails for another revision or a failed capture', async () => {
+    vi.mocked(api.tasks.previews).mockResolvedValue(capture('ok', [pimg('design/r1/m.html', 1280)]))
+    const { unmount } = render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await waitFor(() => expect(api.tasks.previews).toHaveBeenCalled())
+    expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
+    unmount()
+    vi.mocked(api.tasks.previews).mockResolvedValue(capture('failed', [pimg('design/r2/m.html', 1280)]))
+    render(<DesignTab taskId="t1" />)
+    await screen.findByText('Build thing')
+    await waitFor(() => expect(api.tasks.previews).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId('design-file-thumbs')).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 // Screenshots routes of a running app with headless Chromium (playwright-core).
-// Usage: node capture.mjs --base URL --out DIR --routes-json JSON --viewports-json JSON
+// Usage: node capture.mjs --base URL --out DIR --routes-json JSON --viewports-json JSON [--block-network]
 // Prints a JSON manifest [{route,width,height,file,error?}] on stdout.
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -13,8 +13,13 @@ const out = arg('out');
 const routes = JSON.parse(arg('routes-json') || '[]');
 const viewports = JSON.parse(arg('viewports-json') || '[]');
 
+const blockNetwork = process.argv.includes('--block-network');
+const baseOrigin = new URL(base).origin;
+
 const manifest = [];
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const launchArgs = ['--no-sandbox', '--disable-dev-shm-usage'];
+if (blockNetwork) launchArgs.push('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1');
+const browser = await chromium.launch({ args: launchArgs });
 try {
   let idx = 0;
   for (const route of routes) {
@@ -24,7 +29,14 @@ try {
       const entry = { route, width: vp.width, height: vp.height, file };
       let ctx;
       try {
-        ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });
+        ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, ...(blockNetwork ? { serviceWorkers: 'block' } : {}) });
+        if (blockNetwork) {
+          await ctx.route('**/*', (r) => {
+            let ok = false;
+            try { ok = new URL(r.request().url()).origin === baseOrigin; } catch {}
+            return ok ? r.continue() : r.abort();
+          });
+        }
         const page = await ctx.newPage();
         try {
           await page.goto(base + route, { waitUntil: 'networkidle', timeout: 20000 });

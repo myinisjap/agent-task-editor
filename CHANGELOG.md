@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Added
+- Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 
 - **Sandboxed HTML mockup viewer** in the Design tab: mockups render in an `<iframe sandbox="allow-scripts">` (never same-origin) via `srcdoc`, with the design CSP injected as a meta tag, a Desktop 1280 / Tablet 820 / Phone 390 viewport toggle, zoom-to-fit, and open-in-new-tab (a noopener blob wrapper that keeps the mockup sandboxed).
 - Design tab on Task Detail for design-workflow tasks (replaces Diff): revision and compare-with selectors, file list grouped Docs/Mockups/Other with changed/new/unchanged dots, markdown viewer (GFM tables, heading outline, Rendered/Source toggle), inline images, and a read-only proposed tasks table.

@@ -53,6 +53,15 @@ main repo and every "Also touches" repo) uses its own setting. Limits: at most 2
 globs (no absolute paths or `..`) and 50 listed files per repo; `.git` and
 `node_modules` are skipped. Empty means no kit.
 
+## Mockup thumbnails
+
+After a design revision is ingested, each HTML artifact (up to 20) is rendered at 1280 and 390 px wide and shown in the Design tab file list (Mockups group) and in the Needs-you review popup for the design gate. Rendering runs in the background and never changes the run result.
+
+- The artifacts are served from a loopback-only server with the same Content-Security-Policy as the HTML viewer, and the browser blocks all requests outside that server.
+- It needs the preview browser ([runtime.md](runtime.md#preview-screenshots)) but not a repo preview command. Without the browser the capture is recorded as failed and no thumbnails appear.
+- Thumbnails are stored as task preview images with routes like `design/r<N>/<path>`. Only the 3 newest captures are kept, so only the latest revision normally shows thumbnails.
+- The HTML view itself is unaffected.
+
 ## Review and approval
 
 Approval is a human action at `design-review`. Approved designs are final and

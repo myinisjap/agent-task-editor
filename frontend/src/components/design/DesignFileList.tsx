@@ -1,5 +1,7 @@
 import type { DesignArtifact } from '../../api/client'
 import { groupArtifacts, type ChangeKind } from './designFiles'
+import type { DesignThumb as Thumb } from './designThumbs'
+import DesignThumb from './DesignThumb'
 
 const dotClass: Record<ChangeKind, string> = {
   changed: 'bg-warning',
@@ -10,11 +12,12 @@ const dotClass: Record<ChangeKind, string> = {
 interface Props {
   artifacts: DesignArtifact[]
   dots: Map<string, ChangeKind> | undefined
+  thumbs?: Map<string, Thumb>
   selectedPath: string | null
   onSelect: (path: string) => void
 }
 
-export default function DesignFileList({ artifacts, dots, selectedPath, onSelect }: Props) {
+export default function DesignFileList({ artifacts, dots, thumbs, selectedPath, onSelect }: Props) {
   const g = groupArtifacts(artifacts)
   const groups: [string, DesignArtifact[]][] = [
     ['Docs', g.docs],
@@ -35,7 +38,7 @@ export default function DesignFileList({ artifacts, dots, selectedPath, onSelect
                   type="button"
                   onClick={() => onSelect(a.path)}
                   aria-current={a.path === selectedPath ? 'true' : undefined}
-                  className={`w-full flex items-center gap-2 px-2 py-1 rounded text-left ${
+                  className={`w-full flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 rounded text-left ${
                     a.path === selectedPath ? 'bg-surface-raised text-fg' : 'text-fg-muted hover:text-fg'
                   }`}
                 >
@@ -48,6 +51,12 @@ export default function DesignFileList({ artifacts, dots, selectedPath, onSelect
                     />
                   )}
                   <span className="truncate">{a.path}</span>
+                  {name === 'Mockups' && thumbs?.get(a.path) && (
+                    <span className="basis-full flex items-end gap-1" data-testid="design-file-thumbs">
+                      {thumbs.get(a.path)?.desktop && <DesignThumb img={thumbs.get(a.path)!.desktop!} path={a.path} />}
+                      {thumbs.get(a.path)?.phone && <DesignThumb img={thumbs.get(a.path)!.phone!} path={a.path} />}
+                    </span>
+                  )}
                 </button>
               )
             })}

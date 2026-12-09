@@ -877,6 +877,7 @@ export default function TaskDetailPage() {
           <DesignTab
             taskId={task.id}
             refreshKey={designKey}
+            thumbsKey={verificationKey}
             onOpenRun={(runId) => {
               setSelectedRun(runId)
               setActiveTab('logs')
