@@ -22,6 +22,7 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - **Design revision retention:** the log-retention pruner keeps the newest 10 revisions per design task in full and trims older ones to their markdown files; approved and referenced revisions are never trimmed. Configurable (`design_revisions_keep`, 0 disables) on the Health page's log retention form (migration 108).
+- **Design read API:** `GET /tasks/{id}/design`, `/design/revisions`, `/design/revisions/{n}`, `/design/revisions/{n}/files/{path}` (served with a sandboxing CSP, nosniff, inline only for HTML; SVG never as HTML) and `/design/diff?from=&to=` (unified diff of text artifacts).
 - Per-repo `design_kit_paths` setting: designer runs get a DESIGN KIT prompt section listing the matching files so mockups use the app's real tokens.
 
 - Design workflow: a design run's output (`DESIGN_OUT`) is validated (no symlinks/traversal, allowed extensions, size limits, `tasks.yaml` schema) and stored as a design revision with artifacts and proposed tasks. Invalid output fails the run (counts toward the consecutive-failure limit). New `task.design_revision` WebSocket event.

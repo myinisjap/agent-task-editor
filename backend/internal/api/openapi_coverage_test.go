@@ -32,6 +32,12 @@ var nonAPIRoutes = map[string]bool{
 	"GET /readyz":  true,
 }
 
+// wildcardSpecPaths maps chi wildcard (*) patterns to the named-parameter
+// path under which openapi.yaml documents them (OpenAPI has no wildcards).
+var wildcardSpecPaths = map[string]string{
+	"/tasks/{id}/design/revisions/{n}/files/*": "/tasks/{id}/design/revisions/{n}/files/{path}",
+}
+
 // openAPIRepoRootPath locates openapi.yaml relative to this test file's own
 // location (backend/internal/api/openapi_coverage_test.go), so the test is
 // robust regardless of the working directory `go test` is invoked from.
@@ -109,6 +115,9 @@ func TestOpenAPISpecCoversAllRoutes(t *testing.T) {
 			return nil
 		}
 		specPath := strings.TrimPrefix(pattern, "/api/v1")
+		if alias, ok := wildcardSpecPaths[specPath]; ok {
+			specPath = alias
+		}
 
 		methods, ok := specPaths[specPath]
 		if !ok {

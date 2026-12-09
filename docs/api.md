@@ -230,6 +230,26 @@ Get the task's accumulated changes — the diff of its per-task branch against t
 
 Returns `{ "branch": "...", "diff": "..." }`. `diff` is empty until an agent has been dispatched and a branch provisioned. When the task reaches a terminal label and the worktree is torn down, the diff is computed against the main repo clone (branch is preserved).
 
+### `GET /tasks/{id}/design`
+Latest design revision of a task (see [designs.md](designs.md)). Returns `{revision, revision_count, previous_revision_number, artifacts, removed_paths, proposed_tasks, approval}`. Each artifact is `{path, kind, size, sha256, change}` where `change` is `new`, `changed` or `unchanged` relative to the previous revision (everything is `new` for revision 1); `removed_paths` lists paths present in the previous revision but not this one. Proposed tasks carry decoded arrays (`related_repo_ids`, `depends_on` ordinals, `file_scope`, `artifact_refs`). `approval` is the approval of this revision or `null`. `404` with `"no design revisions"` when the task has none (distinct from `"task not found"`). Artifact content is not included; fetch it from the files route.
+
+### `GET /tasks/{id}/design/revisions`
+Array (oldest first, `[]` when empty) of revisions `{id, number, summary, base_sha, total_bytes, run_id, created_at, artifact_count, proposed_task_count}`.
+
+### `GET /tasks/{id}/design/revisions/{n}`
+Same shape as `GET /tasks/{id}/design`, for revision number `n` (>= 1). `400` for a non-numeric or non-positive `n`, `404` for an unknown revision.
+
+### `GET /tasks/{id}/design/revisions/{n}/files/{path}`
+Raw artifact content; `path` may contain `/` (e.g. `mockups/home.html`) and is percent-decoded, then validated (no `..`, absolute, backslash or hidden segments → `400`); unknown file → `404`. Every `200` carries:
+
+- `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; sandbox allow-scripts`
+- `X-Content-Type-Options: nosniff`
+- `Content-Type` chosen by extension only: `.html` → `text/html`, `.md` → `text/markdown`, `.txt`/`tasks.yaml` → `text/plain`, `.png` → `image/png`, `.jpg` → `image/jpeg`, `.svg` → `image/svg+xml` (never HTML), otherwise `application/octet-stream`.
+- `Content-Disposition: inline` for `.html` only; everything else (including SVG) is `attachment; filename=...`.
+
+### `GET /tasks/{id}/design/diff?from=&to=`
+Unified diff between two revisions, in the same git format as `GET /tasks/{id}/diff` (`diff --git a/<path> b/<path>`, `/dev/null` for added/removed files). Returns `{from, to, diff}`. Only text artifacts (markdown, html, text incl. `tasks.yaml`) are diffed; images are skipped. `from == to` gives an empty diff. `400` for missing/invalid params, `404` for an unknown revision.
+
 ### `GET /tasks/{id}/review-brief`
 Deterministic review brief for a task waiting on a human (see
 [workflows.md § Review brief](workflows.md#review-brief)). Returns `human_gate`,
