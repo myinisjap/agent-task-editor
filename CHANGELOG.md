@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- Design tab: Changes mode compares the selected revision with the "Compare with" revision. Markdown docs show a line diff like the Diff tab, and HTML mockups show both revisions side by side in sandboxed frames.
 - Design tab on Task Detail for design-workflow tasks (replaces Diff): revision and compare-with selectors, file list grouped Docs/Mockups/Other with changed/new/unchanged dots, markdown viewer (GFM tables, heading outline, Rendered/Source toggle), inline images, and a read-only proposed tasks table. HTML mockups show a placeholder until the sandboxed viewer lands.
 - **Design revision retention:** the log-retention pruner keeps the newest 10 revisions per design task in full and trims older ones to their markdown files; approved and referenced revisions are never trimmed. Configurable (`design_revisions_keep`, 0 disables) on the Health page's log retention form (migration 108).
 - **Design read API:** `GET /tasks/{id}/design`, `/design/revisions`, `/design/revisions/{n}`, `/design/revisions/{n}/files/{path}` (served with a sandboxing CSP, nosniff, inline only for HTML; SVG never as HTML) and `/design/diff?from=&to=` (unified diff of text artifacts).
