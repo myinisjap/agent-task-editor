@@ -16,6 +16,10 @@ export type DiffComment = {
   comment: string
   status: 'open' | 'resolved'
   resolutionNote?: string | null
+  // Design-artifact comments: set when the comment is anchored to a design
+  // revision + artifact. startLine/endLine 0 means a whole-file comment.
+  designRevisionId?: string | null
+  artifactPath?: string | null
 }
 
 /** Map an API ReviewComment to the diff viewer's view model. */
@@ -30,5 +34,7 @@ export function fromApiComment(c: ReviewComment): DiffComment {
     comment: c.body,
     status: c.status,
     resolutionNote: c.resolution_note,
+    designRevisionId: c.design_revision_id,
+    artifactPath: c.artifact_path,
   }
 }

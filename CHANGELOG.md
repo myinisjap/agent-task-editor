@@ -21,8 +21,13 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+<<<<<<< HEAD
 - **Design build progress:** `GET /tasks/{id}/design/build` and an Overview panel on approved designs with an n-of-m done bar and blocked dependents listed under their blocker; a "From design" chip on build task cards; board MCP `get_design` (readonly) and `approve_design` (full).
+=======
+- **Design comments:** line comments on markdown design files (Source view) and whole-file comments on HTML mockups and images; open-comment counts in the Design file list; the designer's OPEN REVIEW COMMENTS section lists the artifact path (and line) and `resolve_comment` resolves them (migration 109). Changes-view line comments will follow with the Changes mode.
+>>>>>>> origin/main
 - **Design workflow: save to repo.** Ticking "Save design to repo" on approval commits the design to a `design/<slug>` branch and opens a docs PR (best-effort, after the approval commits). The approved design shows the docs PR state with a Retry button; `POST /tasks/{id}/design/save` retries. `GET /tasks/{id}/design` returns `save_default_path`.
+- **Design workflow: save with the first task's PR.** Save mode `first_task` (single-repo designs only) commits the design files onto the first created task's branch when its worktree is created, so they land in that task's PR instead of a separate docs PR. New `save_status` values `waiting_task` and `committed`.
 - **Help and docs for design review:** In-app help on Task Detail now covers the Design tab and the design approval panel; `docs/designs.md`, `workflows.md` and the screenshots runbook are updated for the shipped design review flow.
 - Build tasks created from an approved design now get a fenced, untrusted DESIGN CONTEXT prompt section at the top of every run (task description from tasks.yaml, the spec.md sections named in `implements` capped at 24 KiB, mockup file names, where the full design lives) ending with a drift-check instruction (Design workflow 13).
 - **Follow-up designs:** approved designs are locked (a design task on its terminal label returns 409 `approved designs can't be reopened; start a new design from it` on move, force-move, rerun, approve/reject and bulk move; Move and Rerun are hidden in the UI). New `POST /tasks/{id}/design/follow-up` and "New design from this" button, `GET /tasks/{id}/design/links` ("Based on" / "Follow-up designs" links), and `reference_design_task_ids` on `POST /tasks` and MCP `create_task` (references must be approved designs, stored in `design_references`). Designer runs for a task with references get a read-only `REFERENCE DESIGN` prompt section per reference (approved spec.md capped at 24 KiB, file index, build task states) and the files under `DESIGN_REF/<n>/`.

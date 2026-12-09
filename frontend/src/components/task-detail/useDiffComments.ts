@@ -51,6 +51,8 @@ export function useDiffComments(taskId: string | undefined) {
         end_line: draft.endLine,
         quoted_text: draft.quotedText,
         body: draft.comment,
+        design_revision_id: draft.designRevisionId ?? undefined,
+        artifact_path: draft.artifactPath ?? undefined,
       })
       // Bail if the user navigated to a different task while this request
       // was in flight — applying it now would inject task A's comment into

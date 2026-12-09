@@ -2,6 +2,7 @@ import type { DesignProposedTask } from '../../api/client'
 import type { DesignApproveRequest, DesignApproveTask } from './designApproveApi'
 
 type PT = Pick<DesignProposedTask, 'ordinal' | 'title' | 'description' | 'depends_on'>
+type PTRepo = PT & Partial<Pick<DesignProposedTask, 'repo_id' | 'related_repo_ids'>>
 
 export type Selection = {
   included: Set<number>
@@ -120,7 +121,7 @@ export function buildRequest(a: {
   workflowId: string
   label: string
   note: string
-  save?: { enabled: boolean; path: string }
+  save?: { enabled: boolean; path: string; mode?: 'own_pr' | 'first_task' }
 }): DesignApproveRequest {
   const tasks: DesignApproveTask[] = a.tasks.map((t) => {
     const include = a.sel.included.has(t.ordinal)
@@ -138,7 +139,7 @@ export function buildRequest(a: {
     target_workflow_id: a.workflowId,
     target_label: a.label,
     tasks,
-    save: a.save?.enabled ? { enabled: true, path: a.save.path.trim(), mode: 'own_pr' } : { enabled: false },
+    save: a.save?.enabled ? { enabled: true, path: a.save.path.trim(), mode: a.save.mode ?? 'own_pr' } : { enabled: false },
   }
   if (a.note.trim()) req.note = a.note.trim()
   return req
@@ -161,4 +162,17 @@ export function validateSavePath(p: string): string | null {
   if (segs.every((s) => s === '' || s === '.')) return 'Path must not be the repo root'
   if (v.length > 255) return 'Path is too long'
   return null
+}
+
+/**
+ * singleRepo mirrors the server rule for save mode first_task: at least one
+ * kept task, every kept task on the design's repo (repo_id null = the design
+ * repo) and none with related repos. The server stays authoritative.
+ */
+export function singleRepo(tasks: PTRepo[], sel: Selection, designRepoId?: string): boolean {
+  const kept = tasks.filter((t) => sel.included.has(t.ordinal))
+  if (kept.length === 0) return false
+  return kept.every(
+    (t) => (t.repo_id == null || (!!designRepoId && t.repo_id === designRepoId)) && (t.related_repo_ids ?? []).length === 0,
+  )
 }

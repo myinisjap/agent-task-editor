@@ -39,7 +39,7 @@ SQLite with WAL (Write-Ahead Logging) enabled for better concurrent read perform
 - `dashboard.sql` — aggregate queries for the dashboard
 - `repo_lessons.sql` — curated per-repo/global lessons injected into agent prompts
 - `repo_map.sql` — repo map: per-repo opt-in config (`repo_map_config`, absent row = off), global injection settings singleton (`repo_map_global`), generation runs with cost (`repo_map_runs`) and pages of the last few successful runs (`repo_map_pages`, pruned by `PruneRepoMapPages`)
-- `review_comments.sql` — inline diff review comment CRUD, both locally-created and GitHub-ingested
+- `review_comments.sql` — inline diff review comment CRUD, both locally-created and GitHub-ingested, plus design-artifact comments (design_revision_id + artifact_path; line 0 = whole file)
 - `pr_review_state.sql` — per-task GitHub PR review/check ingestion cursor (`task_pr_review_state`)
 
 Long or paginated queries use positional `?N` params, not `@named` (ADR 0020). After editing any `.sql` file, run `sqlc generate` (or `go generate ./...` from the backend root) to regenerate `gen/`.

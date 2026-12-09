@@ -289,7 +289,6 @@ func TestApproveDesign_BadRequests(t *testing.T) {
 	cases := map[string]string{
 		"cycle":         `{"revision":1,"tasks":[{"ordinal":1,"depends_on":[3]}]}`,
 		"unknown ord":   `{"revision":1,"tasks":[{"ordinal":9}]}`,
-		"save first":    `{"revision":1,"save":{"enabled":true,"mode":"first_task"}}`,
 		"save bad mode": `{"revision":1,"save":{"enabled":true,"mode":"zzz"}}`,
 		"save bad path": `{"revision":1,"save":{"enabled":true,"path":"../x"}}`,
 		"foreign repo":  `{"revision":1,"tasks":[{"ordinal":1,"repo_id":"nope"}]}`,

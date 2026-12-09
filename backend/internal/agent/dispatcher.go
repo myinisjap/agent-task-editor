@@ -1273,6 +1273,7 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 		// parentBranchBase does a DB read; resolve it before taking the repo git
 		// lock so a slow DB doesn't hold the lock.
 		base := d.parentBranchBase(ctx, t)
+		seed := d.prepareDesignSeed(ctx, t, repo, log)
 
 		var wtPath, branch, baseRef string
 		var perr error
@@ -1295,6 +1296,7 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 		}); err != nil {
 			return WorktreeResult{}, fmt.Errorf("persist worktree: %w", err)
 		}
+		d.applyDesignSeed(ctx, seed, repo, wtPath, log)
 		if len(attachmentAbsPaths) > 0 {
 			if err := copyAttachmentsToWorktree(wtPath, attachmentAbsPaths); err != nil {
 				log.Warn("dispatcher: copy attachments to worktree", "err", err)
@@ -1484,8 +1486,9 @@ func (d *Dispatcher) loadReviewComments(ctx context.Context, taskID string, log 
 	if rows, err := d.q.ListOpenTaskReviewComments(ctx, taskID); err != nil {
 		log.Warn("dispatcher: list open review comments", "err", err)
 	} else {
+		revNums := map[string]int64{}
 		for _, c := range rows {
-			reviewComments = append(reviewComments, ReviewComment{
+			rc := ReviewComment{
 				ID:         c.ID,
 				FilePath:   c.FilePath,
 				Side:       c.Side,
@@ -1493,7 +1496,23 @@ func (d *Dispatcher) loadReviewComments(ctx context.Context, taskID string, log 
 				EndLine:    c.EndLine,
 				QuotedText: c.QuotedText,
 				Body:       c.Body,
-			})
+			}
+			if c.ArtifactPath != nil {
+				rc.ArtifactPath = *c.ArtifactPath
+			}
+			if c.DesignRevisionID != nil {
+				n, ok := revNums[*c.DesignRevisionID]
+				if !ok {
+					if rev, err := d.q.GetDesignRevision(ctx, *c.DesignRevisionID); err != nil {
+						log.Warn("dispatcher: load design revision for review comment", "err", err)
+					} else {
+						n = rev.Number
+					}
+					revNums[*c.DesignRevisionID] = n
+				}
+				rc.DesignRevisionNumber = n
+			}
+			reviewComments = append(reviewComments, rc)
 		}
 	}
 	return reviewComments
