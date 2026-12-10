@@ -134,10 +134,11 @@ See `docs/getting-started.md` for full setup including Claude CLI auth and repo 
 
 ## Development Workflow
 
-- **Backend code gen:** `cd backend && go generate ./...` (runs sqlc after editing `.sql` files)
-- **Tests:** `cd backend && go test ./...`
+- **Run CI locally:** `scripts/ci-check.sh` is the one way to run CI's Backend and Frontend checks locally (lint, build, tests, sqlc / API-types / capability-matrix drift, coverage floors, govulncheck). Use `scripts/ci-check.sh --fast` for the quick variant (skips only -race, coverage, floors, govulncheck). Use `backend`/`frontend`/`<check-name>` to run a subset. The ate repo's verify_command should be `scripts/ci-check.sh --fast` (set in repo settings, not in this repo).
+- **Backend code gen:** `cd backend && go generate ./...` (runs sqlc after editing `.sql` files) `sqlc` need not be installed: `scripts/ci-check.sh backend-sqlc-drift` falls back to `go run` at the CI-pinned version. Never hand-edit files under `internal/storage/gen/`.
+- **Tests:** `cd backend && go test ./...`, or `scripts/ci-check.sh --fast` for the full verify set
 - **Frontend checks:** a fresh worktree has no `frontend/node_modules`. Run `cd frontend && npm ci` once before `tsc`, lint or `vitest`; don't report them as "couldn't run".
-- **Frontend types:** `frontend/src/api/types.ts` is generated from the root `openapi.yaml`. When changing the API, edit `openapi.yaml`, then run `cd frontend && npm run gen:api` to regenerate the types and commit the result. Don't hand-edit `types.ts` — CI's "Check generated API types are up to date" step fails on any drift between the spec and the committed types.
+- **Frontend types:** `frontend/src/api/types.ts` is generated from the root `openapi.yaml`. When changing the API, edit `openapi.yaml`, then run `cd frontend && npm run gen:api` to regenerate the types and commit the result. Don't hand-edit `types.ts` — `scripts/ci-check.sh` and CI's "Check generated API types are up to date" step fail on any drift between the spec and the committed types.
 - **Migrations:** add numbered files to `backend/internal/storage/migrations/`; they run automatically on startup
 - **Changelog:** always add an entry under `## [Unreleased]` in `CHANGELOG.md` for any user-facing change (features, fixes, security, breaking changes). This file drives the GitHub Release notes, so keep it current with every PR.
 - **Commit messages:** keep them to the plain message only (subject + body). Do **not** append a `Co-Authored-By:` trailer or a `Claude-Session:` line to any commit or merge message.

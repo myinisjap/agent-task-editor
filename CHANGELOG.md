@@ -19,6 +19,9 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+- `scripts/ci-check.sh` runs the same Backend/Frontend checks as CI (including sqlc, API-types and capability-matrix drift checks), with `--fast` for agent verify; CI now calls it, so local runs and CI can't drift apart.
+
 ### Fixed
 - **Claude task runs failing "Not logged in" after signing in from the Health page.** The sign-in runs `claude auth login` as the agent user, which rewrites `~/.claude/.credentials.json` readable only by the agent. The server could then no longer read the token it hands to `claude --bare` task runs, so every run failed even though chat worked. The server now re-shares the file (group read/write, via a chmod run as the agent user when the server doesn't own it) before reading it. This also keeps the host user, who shares that file through the bind mount, able to read it.
 - Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers).
