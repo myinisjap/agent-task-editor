@@ -159,11 +159,11 @@ func resolveFile(lang, file string, read FileReader) (string, string) {
 	if !ok {
 		return "", fmt.Sprintf("version file %s not found on default branch", p)
 	}
-	raw := ""
-	switch {
-	case base == ".tool-versions":
+	var raw string
+	switch base {
+	case ".tool-versions":
 		raw = toolVersion(lang, string(data))
-	case base == "go.mod" || base == "go.work":
+	case "go.mod", "go.work":
 		raw = goModVersion(string(data))
 	default:
 		raw = firstLine(string(data))
