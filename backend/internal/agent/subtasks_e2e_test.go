@@ -323,7 +323,7 @@ func TestE2E_ForeignSubtaskFlow(t *testing.T) {
 			// (i.e. held by the caller across OpenPR) is a failure.
 			l := RepoGitLock(p)
 			acquired := make(chan struct{})
-			go func() { l.Lock(); l.Unlock(); close(acquired) }()
+			go func() { l.Lock(); close(acquired); l.Unlock() }()
 			select {
 			case <-acquired:
 			case <-time.After(10 * time.Second):
