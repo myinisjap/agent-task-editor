@@ -74,6 +74,10 @@ type Syncer struct {
 	getReviews        func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Review, error)
 	getReviewComments func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.PRReviewComment, error)
 	getFailedChecks   func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Check, error)
+	// getCheckDetail fetches failing-step names and a log excerpt for one
+	// failed check. nil, or a forge without forge.CheckDetailer, means no
+	// detail (link-only feedback).
+	getCheckDetail func(ctx context.Context, repo repoInfo, c forge.Check, maxBytes int) (forge.CheckDetail, error)
 	// getChecks returns every check on the PR head (auto-merge eligibility).
 	getChecks func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Check, error)
 
@@ -131,6 +135,16 @@ func New(db *sql.DB, hub Publisher, interval time.Duration, engine *workflow.Eng
 		},
 		getFailedChecks: func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Check, error) {
 			return repo.forge.FailedChecks(ctx, repo.ghName, prNumber)
+		},
+		getCheckDetail: func(ctx context.Context, repo repoInfo, c forge.Check, maxBytes int) (forge.CheckDetail, error) {
+			if repo.forge == nil {
+				return forge.CheckDetail{}, nil
+			}
+			d, ok := repo.forge.(forge.CheckDetailer)
+			if !ok {
+				return forge.CheckDetail{}, nil
+			}
+			return d.FailedCheckDetail(ctx, repo.ghName, c, maxBytes)
 		},
 		getChecks: func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Check, error) {
 			return repo.forge.PRChecks(ctx, repo.ghName, prNumber)

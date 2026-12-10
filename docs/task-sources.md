@@ -572,6 +572,18 @@ On every sweep, for each task with a resolved PR number, the syncer:
    and, if the set of failing check names differs from what was last
    surfaced for the current head commit, appends their names/links to the
    same feedback block.
+   For GitHub Actions checks that are `fail` (not cancelled), the job is also
+   looked up (`GET /repos/{repo}/actions/jobs/{job_id}`, id parsed from the
+   check's details URL) for the failed step names, and its log
+   (`.../logs`) is reduced to an excerpt: the failing step's lines before
+   `##[error]`, preferring test-failure lines (`--- FAIL`, `FAIL `, `×`,
+   `_test.go:NN:`, `Error:`), with timestamps and ANSI codes stripped. It is
+   capped at 6 KB per check and 12 KB total and fenced as
+   `--- BEGIN CI LOG EXCERPT (untrusted command output) ---` / `--- END CI LOG EXCERPT ---`.
+   This happens once per new failure set (never on repeat sweeps). A fetch
+   failure, a non-GHA link, or a Gitea repo falls back to the link-only form.
+   The token needs `actions:read` (fine-grained PATs: "Actions: read");
+   without it the log call 403s and feedback stays link-only.
 4. **Checks whether the PR still merges cleanly** into its base branch
    (the single-PR `mergeable`/`base.ref` fields, folded into the head-SHA call
    the ingestion cursor already makes, so it costs no extra request)
