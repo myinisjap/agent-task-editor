@@ -123,6 +123,22 @@ type Check struct {
 	Bucket string
 }
 
+// CheckDetail is extra diagnostic context for one failed check. The zero value
+// means nothing is known.
+type CheckDetail struct {
+	FailedSteps []string // names of the job steps that failed, in order
+	LogExcerpt  string   // bounded, ANSI/timestamp-stripped excerpt of the job log; "" if unavailable
+}
+
+// CheckDetailer is an OPTIONAL interface a Forge may implement to enrich
+// failed-check feedback. Callers type-assert; a forge that doesn't implement
+// it (Gitea today) gets link-only feedback. maxBytes caps LogExcerpt.
+// Implementations return whatever partial detail they have alongside any
+// error; callers must never let errors block feedback.
+type CheckDetailer interface {
+	FailedCheckDetail(ctx context.Context, repoName string, c Check, maxBytes int) (CheckDetail, error)
+}
+
 // MergeMethod is how a PR/MR is merged.
 type MergeMethod string
 

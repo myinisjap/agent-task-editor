@@ -257,6 +257,50 @@ func apiDo(ctx context.Context, method, path string, payload any) ([]byte, strin
 	return body, nextLink(resp.Header.Get("Link")), nil
 }
 
+// apiGetText GETs path and returns at most the last keepTail bytes of the
+// response body (so a huge log cannot blow memory). Redirects are followed;
+// Go drops the Authorization header on cross-host redirects.
+func apiGetText(ctx context.Context, path string, keepTail int) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBase()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "agent-task-editor")
+	if tok, _ := resolveToken(); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, &apiError{Status: resp.StatusCode, Body: string(b), Method: http.MethodGet, Path: path}
+	}
+	var tail []byte
+	buf := make([]byte, 64*1024)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		tail = append(tail, buf[:n]...)
+		if len(tail) > 2*keepTail {
+			tail = append([]byte(nil), tail[len(tail)-keepTail:]...)
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+	}
+	if len(tail) > keepTail {
+		tail = tail[len(tail)-keepTail:]
+	}
+	return tail, nil
+}
+
 // nextLink extracts the rel="next" URL from a Link header.
 func nextLink(h string) string {
 	for _, part := range strings.Split(h, ",") {
