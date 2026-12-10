@@ -34,7 +34,7 @@ src/
 │   ├── pipeline/      GateDialPanel, GateDialSheet, GateBacktestCard, GateAskRules, GateHistory (autonomy dial UI on the Pipeline)
 │   ├── ui/            Button, Badge, Card, Field, PageFrame, Icon + design tokens (see ui/README.md)
 │   ├── skills/        SkillPicker (chip multi-select for agent/repo skills)
-│   └── shared/        ApiTokenGate, GitHubAuthWarning, NavSidebar, Toast (message, variant, optional Undo action), ToastHost (renders the global toast store), ConfirmDialog (in-page confirm built on ModalShell; optional typed confirmation), CommandPalette, CommandHost, ShortcutSheet (Cmd/Ctrl+K palette, global shortcuts host, shortcut sheet), WorkflowFlowchart
+│   └── shared/        ApiTokenGate, GitHubAuthWarning, NavSidebar, Toast (message, variant, optional Undo action), ToastHost (renders the global toast store), ConfirmDialog (in-page confirm built on ModalShell; optional typed confirmation), CommandPalette, CommandHost, MultiSelect (accessible chip + filterable listbox multi-select), ShortcutSheet (Cmd/Ctrl+K palette, global shortcuts host, shortcut sheet), WorkflowFlowchart
 ├── pages/
 │   ├── BoardPage.tsx        Main Kanban board
 │   ├── TaskDetailPage.tsx   Task detail + live agent log stream
