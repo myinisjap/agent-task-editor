@@ -97,7 +97,10 @@ func TestCollectRejects(t *testing.T) {
 			}
 		}, small, "too many files"},
 		{"file too big", func(d string) { write(t, d, "spec.md", strings.Repeat("x", 11)) }, small, "file too large"},
-		{"total too big", func(d string) { write(t, d, "spec.md", strings.Repeat("x", 8)); write(t, d, "a.md", strings.Repeat("x", 8)) }, small, "too large"},
+		{"total too big", func(d string) {
+			write(t, d, "spec.md", strings.Repeat("x", 8))
+			write(t, d, "a.md", strings.Repeat("x", 8))
+		}, small, "too large"},
 		{"missing spec", func(d string) { write(t, d, "a.md", "x") }, DefaultLimits(), "must contain spec.md"},
 		{"empty", func(d string) {}, DefaultLimits(), "must contain spec.md"},
 	}
