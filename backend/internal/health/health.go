@@ -96,6 +96,10 @@ type Input struct {
 	// api_auth check.
 	AuthConfigured bool
 	ListenAddr     string
+
+	// RuntimeCI is the per-repo pins-vs-CI comparison, computed by the caller
+	// (git reads); this package only renders it.
+	RuntimeCI []RepoRuntimeCI
 }
 
 // Deps are the environment interactions the checks depend on, injectable so the
@@ -221,6 +225,7 @@ func Checks(in Input, d *Deps) []Check {
 	checks = append(checks, ghCheck(deps))
 	checks = append(checks, apiAuthCheck(in))
 	checks = append(checks, repoBaseDirCheck(in, deps))
+	checks = append(checks, runtimeCIChecks(in)...)
 	checks = append(checks, autoBackupCheck(in))
 	checks = append(checks, dbSizeCheck(in))
 	checks = append(checks, versionCheck(in))

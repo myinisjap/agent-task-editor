@@ -58,6 +58,8 @@ volumes:
 
 The `ANTHROPIC_AUTH_TOKEN` is auto-injected from `~/.claude/.credentials.json` at run time.
 
+Task runs use `--bare`, which never reads the credentials file itself, so they depend on this injected token. The server must be able to read the file. A Health page sign-in runs `claude auth login` as the agent user, and that leaves the file owner-only to the agent. So before reading it, the server re-grants group read/write, running `chmod` as the agent user when it doesn't own the file. Interactive chat (no `--bare`) reads the file directly.
+
 **Subprocess environment:** the `claude` subprocess does not inherit the
 backend's full environment (see [providers/README.md § Subprocess
 environment](README.md#subprocess-environment)). It receives `PATH`/`HOME`

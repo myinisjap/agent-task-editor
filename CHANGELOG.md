@@ -20,12 +20,15 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- **Claude task runs failing "Not logged in" after signing in from the Health page.** The sign-in runs `claude auth login` as the agent user, which rewrites `~/.claude/.credentials.json` readable only by the agent. The server could then no longer read the token it hands to `claude --bare` task runs, so every run failed even though chat worked. The server now re-shares the file (group read/write, via a chmod run as the agent user when the server doesn't own it) before reading it. This also keeps the host user, who shares that file through the bind mount, able to read it.
+- Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers).
 - Rerun (API, MCP `rerun_task`, UI) no longer clears the dispatch lock while the task's run is still pending/running. It now returns 409 "task has a run in progress; cancel it first". Otherwise it releases the lock only if it still belongs to the run it read, which prevents two concurrent agent runs on one task.
 - Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
 
 ### Added
 - Lesson distiller uses failed CI checks paired with the PR-fixer run's notes (`ci_failure`) and notes of runs that handled rework feedback (`rework_notes`, one per task) as evidence. Human decisions keep priority under the 40-item cap.
+- Runtime pins vs CI check: warns on the Health page and the Repos edit form when a repo's Node (major) or Go (major.minor) pin differs from the `actions/setup-node` / `actions/setup-go` versions in `.github/workflows` on the default branch. Deterministic, read-only, no model calls; expressions, matrices and ranges like `lts/*` are reported as "couldn't determine". New `GET /api/v1/repos/{id}/runtime/ci-check`.
 - PR-fixer feedback for failed GitHub Actions checks now includes the failing step name(s) and a bounded log excerpt (up to 6 KB per check, 12 KB total, fenced as untrusted output) instead of only the job URL. Needs a token with `actions:read`; without it, or on Gitea, the feedback stays link-only.
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 

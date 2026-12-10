@@ -62,6 +62,7 @@ export type ModelList = Schemas['ModelList']
 export type ClaudeOptions = Schemas['ClaudeOptions']
 export type Repo = Schemas['Repo']
 export type RuntimeLanguagePin = Schemas['RuntimeLanguagePin']
+export type RuntimeCICheck = Schemas['RuntimeCICheck']
 export type ReviewComment = Schemas['ReviewComment']
 export type TaskSourceComment = Schemas['TaskSourceComment']
 export type AgentRun = Schemas['AgentRun']
@@ -571,6 +572,7 @@ export const api = {
     // human still saves explicitly.
     detectRuntime: (id: string) =>
       request<{ suggestions?: (RuntimeLanguagePin & { source: string })[] }>(`/repos/${id}/runtime/detect`, { method: 'POST' }),
+    runtimeCICheck: (id: string) => request<RuntimeCICheck>(`/repos/${id}/runtime/ci-check`),
   },
   skills: {
     list: () => request<Skill[]>('/skills'),

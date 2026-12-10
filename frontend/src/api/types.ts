@@ -7208,6 +7208,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{id}/runtime/ci-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare saved runtime pins with the versions used by CI
+         * @description Deterministic (no model calls, no network). Reads .github/workflows/*.yml|yaml from the repo's default branch via git objects, finds actions/setup-node and actions/setup-go steps (node-version / go-version, or the version file), and compares them with the repo's saved node (major) and go (major.minor) pins. Expressions/matrix values and aliases or ranges such as lts/* are reported as unknown rather than guessed. Composite actions and reusable workflows are not followed.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RuntimeCICheck"];
+                    };
+                };
+                /** @description Repo not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/needs-me": {
         parameters: {
             query?: never;
@@ -10890,6 +10938,26 @@ export interface components {
             /** @description A mise-installable version string, e.g. "1.21", "22", "3.12". Validated server-side against ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ (no "@", no spaces, no leading "-") since it becomes an argv element passed to mise/uv subprocesses. */
             version: string;
         };
+        /** @description Result of comparing a repo's saved runtime pins with the Node/Go versions its GitHub Actions workflows use. Overall status is mismatch if any language mismatches, else unknown if any is unknown, else ok; not_applicable when there are no node/go pins, no workflows, or no setup-node/setup-go steps. */
+        RuntimeCICheck: {
+            /** @enum {string} */
+            status: "ok" | "mismatch" | "unknown" | "not_applicable";
+            /** @description Why the result is not_applicable or unknown, when applicable. */
+            reason?: string;
+            langs: {
+                /** @enum {string} */
+                lang: "node" | "go";
+                pinned: string;
+                /** @enum {string} */
+                status: "ok" | "mismatch" | "unknown" | "not_applicable";
+                /** @description Distinct determinable CI versions (node major, go major.minor). */
+                ci_versions: string[];
+                /** @description e.g. "node: pinned 26, CI uses 22 (ci.yml: Frontend job)" */
+                message: string;
+                /** @description Suggested remedy; present on mismatch. */
+                fix?: string;
+            }[];
+        };
         /** @description A persistent, file/line-anchored inline review comment on a task's diff. Open comments are injected into every agent run's prompt until resolved (by an agent via the MCP resolve_comment tool, or by a human). May instead be anchored to a design artifact (design_revision_id + artifact_path); line 0/0 is then a whole-artifact comment. */
         ReviewComment: {
             id: string;
@@ -11288,7 +11356,7 @@ export interface components {
         };
         /** @description A single provider/onboarding readiness row. */
         ProviderCheck: {
-            /** @description Stable identifier (e.g. claude_cli, mcp_sidecar, gh_auth). */
+            /** @description Stable identifier (e.g. claude_cli, mcp_sidecar, gh_auth; runtime_ci:<repo_id> for per-repo runtime-pins-vs-CI rows). */
             id: string;
             /** @description Human-readable check name. */
             name: string;

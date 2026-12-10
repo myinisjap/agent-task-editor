@@ -1883,3 +1883,41 @@ func TestReposUpdate_ReviewReplyRoundTrip(t *testing.T) {
 		t.Errorf("after resolve switch = %v / %v", repo["review_reply_enabled"], repo["review_reply_resolve_enabled"])
 	}
 }
+
+func TestReposRuntimeCICheck(t *testing.T) {
+	base := t.TempDir()
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewReposHandler(q, base, nil)
+	router := chi.NewRouter()
+	router.Post("/repos", h.Create)
+	router.Get("/repos/{id}/runtime/ci-check", h.RuntimeCICheck)
+
+	rw := httptest.NewRecorder()
+	router.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/repos/nope/runtime/ci-check", nil))
+	if rw.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rw.Code)
+	}
+
+	repoDir := filepath.Join(base, "myrepo")
+	initBareGitRepo(t, repoDir)
+	w := postJSON(t, router, "/repos", map[string]any{"name": "myrepo", "path": repoDir})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	var repo map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&repo)
+
+	rw = httptest.NewRecorder()
+	router.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/repos/"+repo["id"].(string)+"/runtime/ci-check", nil))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rw.Code, rw.Body.String())
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(rw.Body).Decode(&body)
+	if body.Status != "not_applicable" {
+		t.Fatalf("status = %q", body.Status)
+	}
+}
