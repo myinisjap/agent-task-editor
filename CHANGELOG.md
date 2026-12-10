@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- **Claude task runs failing "Not logged in" after signing in from the Health page.** The sign-in runs `claude auth login` as the agent user, which rewrites `~/.claude/.credentials.json` readable only by the agent. The server could then no longer read the token it hands to `claude --bare` task runs, so every run failed even though chat worked. The server now re-shares the file (group read/write, via a chmod run as the agent user when the server doesn't own it) before reading it. This also keeps the host user, who shares that file through the bind mount, able to read it.
 - Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers).
 - Rerun (API, MCP `rerun_task`, UI) no longer clears the dispatch lock while the task's run is still pending/running. It now returns 409 "task has a run in progress; cancel it first". Otherwise it releases the lock only if it still belongs to the run it read, which prevents two concurrent agent runs on one task.
 - Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
