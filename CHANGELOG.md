@@ -69,6 +69,7 @@ triggers the "Release" workflow the same way.
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
 
 ### Changed
+- **Dependency updates:** Go golang.org/x/image 0.48.0→0.49.0, golang.org/x/sys 0.50.0→0.51.0; frontend @tanstack/react-virtual 3.14.32→3.14.34, @xyflow/react 13.0.3→13.1.0, @testing-library/user-event 14.6.14→14.6.15, @types/node 26.6.11→26.6.12. Skipped: jsdom 31.1.0 (breaks HomePage "scene collapse" wide-screen test; stays on 31.0.1), TypeScript 7 (major; openapi-typescript peer is ^5.x), nhooyr.io/websocket (deprecated), indirect Go modules from golang-migrate graph.
 - CI now runs the frontend and E2E jobs on Node 26, matching the Docker images and agent toolchain.
 - `backend/go.mod` now declares `go 1.27.4` (was 1.26.0), matching CI and the Docker builder.
 
