@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -312,21 +313,29 @@ func TestE2E_ForeignSubtaskFlow(t *testing.T) {
 		t.Fatalf("create config: %v", err)
 	}
 
+	var openedMu sync.Mutex
 	var opened []string
 	h.coord.OpenPR = func(ctx context.Context, task gen.Task, repo gen.Repo) (string, error) {
 		// No repo git lock may be held across the PR call.
 		for _, p := range []string{h.repo, repoB} {
+			// The lock is process-global, so unrelated workers may hold it
+			// briefly. Only a lock that stays held while we block here
+			// (i.e. held by the caller across OpenPR) is a failure.
 			l := RepoGitLock(p)
-			if !l.TryLock() {
-				t.Errorf("repo git lock for %s held during OpenPR", p)
-				continue
+			acquired := make(chan struct{})
+			go func() { l.Lock(); l.Unlock(); close(acquired) }()
+			select {
+			case <-acquired:
+			case <-time.After(10 * time.Second):
+				t.Errorf("repo git lock for %s held across OpenPR", p)
 			}
-			l.Unlock()
 		}
 		if repo.ID != repoBID || task.RepoID != repoBID {
 			t.Errorf("OpenPR called for wrong repo: task=%s repo=%s", task.RepoID, repo.ID)
 		}
+		openedMu.Lock()
 		opened = append(opened, task.ID)
+		openedMu.Unlock()
 		if _, err := h.q.SetTaskPR(ctx, gen.SetTaskPRParams{GitState: "pr_open", PrUrl: "https://example.invalid/pr/1", ID: task.ID}); err != nil {
 			return "", err
 		}
@@ -363,8 +372,11 @@ func TestE2E_ForeignSubtaskFlow(t *testing.T) {
 	pollT(t, h.q, homeID, func(tk gen.Task) bool { return tk.MergeStatus == "merged" }, "home child merged")
 	f := pollT(t, h.q, foreignID, func(tk gen.Task) bool { return tk.Label == "done" && tk.MergeStatus == "pr_open" }, "foreign child pr_open")
 
-	if len(opened) != 1 || opened[0] != foreignID {
-		t.Fatalf("OpenPR calls = %v, want exactly [%s]", opened, foreignID)
+	openedMu.Lock()
+	gotOpened := append([]string(nil), opened...)
+	openedMu.Unlock()
+	if len(gotOpened) != 1 || gotOpened[0] != foreignID {
+		t.Fatalf("OpenPR calls = %v, want exactly [%s]", gotOpened, foreignID)
 	}
 	if f.WorktreePath != "" {
 		t.Fatalf("foreign worktree path should be cleared after teardown, got %q", f.WorktreePath)
