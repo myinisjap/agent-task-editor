@@ -8,6 +8,8 @@ import type { PossibleDuplicate, Repo, Task, TaskTemplate, Workflow } from '../.
 import { useTasksStore } from '../../stores/tasks'
 import { PRIORITY_LEVELS } from '../../lib/priority'
 import ModalShell from '../shared/ModalShell'
+import MultiSelect from '../shared/MultiSelect'
+import { repoLocation } from '../../lib/repoLocation'
 
 type Props = {
   // Optional hint for the initially-selected workflow (e.g. the board's
@@ -97,6 +99,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
   // Multi-repo (ADR 0041 stage 4): extra repos the change touches, and optional
   // children created together with the task (one editor row per repo).
   const [relatedRepoIds, setRelatedRepoIds] = useState<string[]>([])
+  const [repoNotice, setRepoNotice] = useState('')
   const [createChildren, setCreateChildren] = useState(false)
   const [childDrafts, setChildDrafts] = useState<Record<string, { title: string; description: string }>>({})
   const titleRef = useRef<HTMLInputElement>(null)
@@ -162,11 +165,13 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
 
   function changePrimaryRepo(id: string) {
     setRepoId(id)
+    if (relatedRepoIds.includes(id)) {
+      const name = repos.find((r) => r.id === id)?.name ?? id
+      setRepoNotice(`${name} is now the primary repo and was removed from Also touches.`)
+    } else {
+      setRepoNotice('')
+    }
     setRelatedRepoIds((prev) => prev.filter((r) => r !== id))
-  }
-
-  function toggleRelated(id: string) {
-    setRelatedRepoIds((prev) => (prev.includes(id) ? prev.filter((r) => r !== id) : [...prev, id]))
   }
 
   function setChildDraft(id: string, patch: Partial<{ title: string; description: string }>) {
@@ -463,22 +468,25 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
 
         {repos.length > 1 && (
           <div className="flex flex-col gap-1.5" data-testid="new-task-related-repos">
-            <label className="text-xs font-medium text-fg-muted">Also touches</label>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {repos
+            <MultiSelect
+              label="Also touches"
+              placeholder="Add repos…"
+              noMatchText={(q) => `No repos match "${q}"`}
+              options={repos
                 .filter((r) => r.id !== repoId)
-                .map((r) => (
-                  <label key={r.id} className="flex items-center gap-1.5 text-xs text-fg">
-                    <input
-                      type="checkbox"
-                      checked={relatedRepoIds.includes(r.id)}
-                      onChange={() => toggleRelated(r.id)}
-                      data-testid={`new-task-related-${r.id}`}
-                    />
-                    {r.name}
-                  </label>
-                ))}
-            </div>
+                .map((r) => ({ value: r.id, label: r.name, description: repoLocation(r) }))}
+              value={relatedRepoIds}
+              onChange={(ids) => {
+                setRepoNotice('')
+                setRelatedRepoIds(ids)
+              }}
+              testId="new-task-related"
+            />
+            {repoNotice && (
+              <p role="status" className="text-xs text-info" data-testid="new-task-repo-notice">
+                {repoNotice}
+              </p>
+            )}
             {relatedRepoIds.length > 0 && (
               <>
                 <p className="text-xs text-fg-subtle">

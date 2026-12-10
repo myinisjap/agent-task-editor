@@ -471,6 +471,10 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     ] as Workflow['labels'],
   })
 
+  async function openList(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByTestId('new-task-related-input'))
+  }
+
   beforeEach(() => {
     reposListMock.mockReset().mockResolvedValue([
       repo({ id: 'repo-1', name: 'repo-one' }),
@@ -494,12 +498,40 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     const user = userEvent.setup()
     render(<NewTaskModal onClose={() => {}} />)
     await screen.findByTestId('new-task-related-repos')
-    await waitFor(() => expect(screen.queryByTestId('new-task-related-repo-1')).toBeNull())
-    expect(screen.queryByTestId('new-task-related-repo-1')).toBeNull()
-    await user.click(screen.getByTestId('new-task-related-repo-2'))
+    await openList(user)
+    expect(screen.queryByTestId('new-task-related-option-repo-1')).toBeNull()
+    await user.click(screen.getByTestId('new-task-related-option-repo-2'))
+    expect(screen.getByTestId('new-task-related-chip-repo-2')).toBeInTheDocument()
     await user.selectOptions(screen.getByTestId('new-task-repo-select'), 'repo-2')
-    expect(screen.queryByTestId('new-task-related-repo-2')).toBeNull()
-    expect((screen.getByTestId('new-task-related-repo-1') as HTMLInputElement).checked).toBe(false)
+    expect(screen.queryByTestId('new-task-related-chip-repo-2')).toBeNull()
+    expect(screen.getByTestId('new-task-repo-notice')).toHaveTextContent('repo-two is now the primary repo')
+    await openList(user)
+    expect(screen.queryByTestId('new-task-related-option-repo-2')).toBeNull()
+    expect(screen.getByTestId('new-task-related-option-repo-1')).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('picks via keyboard', async () => {
+    const user = userEvent.setup()
+    render(<NewTaskModal onClose={() => {}} />)
+    await user.type(await screen.findByPlaceholderText('Short task description'), 'Kb')
+    await user.type(await screen.findByTestId('new-task-related-input'), 'three{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    const fd = createMock.mock.calls[0][0] as FormData
+    expect(fd.getAll('related_repo_ids')).toEqual(['repo-3'])
+  })
+
+  it('Escape closes the list first and the dialog only once the list is closed', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<NewTaskModal onClose={onClose} />)
+    await openList(user)
+    expect(screen.getByTestId('new-task-related-option-repo-2')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('new-task-related-option-repo-2')).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('sends repeated related_repo_ids and a children JSON, with the auto-start warning', async () => {
@@ -507,8 +539,9 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     render(<NewTaskModal onClose={() => {}} />)
     await screen.findByTestId('new-task-related-repos')
     await user.type(screen.getByPlaceholderText('Short task description'), 'Cross repo')
-    await user.click(screen.getByTestId('new-task-related-repo-2'))
-    await user.click(screen.getByTestId('new-task-related-repo-3'))
+    await openList(user)
+    await user.click(screen.getByTestId('new-task-related-option-repo-2'))
+    await user.click(screen.getByTestId('new-task-related-option-repo-3'))
     await user.click(screen.getByTestId('new-task-create-children'))
     await user.type(screen.getByLabelText('Child title for repo-two'), 'Two half')
     expect(await screen.findByTestId('new-task-children-warning')).toHaveTextContent('not_ready')
@@ -537,7 +570,8 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     render(<NewTaskModal onClose={() => {}} />)
     await screen.findByTestId('new-task-related-repos')
     await user.type(screen.getByPlaceholderText('Short task description'), 'X')
-    await user.click(screen.getByTestId('new-task-related-repo-2'))
+    await openList(user)
+    await user.click(screen.getByTestId('new-task-related-option-repo-2'))
     await user.click(screen.getByTestId('new-task-create-children'))
     await user.type(screen.getByLabelText('Child title for repo-two'), 'c')
     expect(await screen.findByTestId('new-task-children-nogate')).toBeInTheDocument()
