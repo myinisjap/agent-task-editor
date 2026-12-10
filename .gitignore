@@ -41,3 +41,4 @@ backend/test_output.txt
 backend/test_output.log
 backend/test_backend.log
 frontend/test_output.txt
+backend/test.json

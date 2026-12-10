@@ -19,6 +19,9 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+- `scripts/ci-check.sh` runs the same Backend/Frontend checks as CI (including sqlc, API-types and capability-matrix drift checks), with `--fast` for agent verify; CI now calls it, so local runs and CI can't drift apart.
+
 ### Fixed
 - Rerun (API, MCP `rerun_task`, UI) no longer clears the dispatch lock while the task's run is still pending/running. It now returns 409 "task has a run in progress; cancel it first". Otherwise it releases the lock only if it still belongs to the run it read, which prevents two concurrent agent runs on one task.
 - Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
