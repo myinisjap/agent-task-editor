@@ -144,3 +144,26 @@ func TestSanitizeVersion(t *testing.T) {
 		t.Fatalf("expected empty")
 	}
 }
+
+func TestRuntimeCIChecks(t *testing.T) {
+	d := fakeDeps(nil, nil, nil, "/home/u", false)
+	checks := Checks(Input{RuntimeCI: []RepoRuntimeCI{
+		{RepoID: "1", RepoName: "a", Status: "ok"},
+		{RepoID: "2", RepoName: "b", Status: "mismatch", Messages: []string{"node: pinned 26, CI uses 22 (ci.yml: F job)"}, Fixes: []string{"Change the node pin to 22 or update CI to 26."}},
+		{RepoID: "3", RepoName: "c", Status: "unknown", Messages: []string{"node: couldn't determine CI version"}},
+		{RepoID: "4", RepoName: "d", Status: "not_applicable"},
+	}}, d)
+	if c := find(t, checks, "runtime_ci:1"); c.Status != StatusOK {
+		t.Fatalf("%+v", c)
+	}
+	c := find(t, checks, "runtime_ci:2")
+	if c.Status != StatusWarn || !strings.Contains(c.Detail, "pinned 26") || !strings.Contains(c.Hint, "Change the node pin to 22") || !strings.Contains(c.Hint, "Repos page") {
+		t.Fatalf("%+v", c)
+	}
+	if c := find(t, checks, "runtime_ci:3"); c.Status != StatusInfo || c.Hint == "" {
+		t.Fatalf("%+v", c)
+	}
+	if hasID(checks, "runtime_ci:4") {
+		t.Fatal("not_applicable must not emit a row")
+	}
+}

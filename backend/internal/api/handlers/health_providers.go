@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/health"
+	"github.com/myinisjap/agent-task-editor/backend/internal/runtimeci"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
@@ -153,6 +155,8 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 		backupKeep = int(row.Keep)
 	}
 
+	runtimeCI := h.runtimeCIRows(r.Context())
+
 	checks := health.Checks(health.Input{
 		MCPBinary:       h.mcpBinary,
 		RepoBaseDir:     h.repoBaseDir,
@@ -166,6 +170,7 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 		CheckForUpdates: h.checkForUpdates,
 		AuthConfigured:  h.authConfigured,
 		ListenAddr:      h.listenAddr,
+		RuntimeCI:       runtimeCI,
 	}, nil)
 
 	resp := map[string]any{"checks": checks}
@@ -201,4 +206,39 @@ func (h *HealthHandler) ResumeProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	resumed := h.pauses.ResumeProvider(chi.URLParam(r, "provider"))
 	JSON(w, http.StatusOK, map[string]any{"resumed": resumed})
+}
+
+// runtimeCIRows compares each repo's saved runtime pins against its default
+// branch's CI workflows (read-only git, no network). Repos without pins or
+// still cloning are skipped before touching git; each repo gets a short
+// timeout so a slow checkout can't stall the health page.
+func (h *HealthHandler) runtimeCIRows(ctx context.Context) []health.RepoRuntimeCI {
+	repos, err := h.q.ListRepos(ctx)
+	if err != nil {
+		return nil
+	}
+	var rows []health.RepoRuntimeCI
+	for _, repo := range repos {
+		if repo.RuntimeLanguages == "" || repo.CloneStatus == "cloning" || repo.CloneStatus == "error" {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		res := runtimeci.CheckRepo(rctx, repo.Path, repo.RuntimeLanguages)
+		cancel()
+		row := health.RepoRuntimeCI{RepoID: repo.ID, RepoName: repo.Name, Status: string(res.Status)}
+		for _, l := range res.Langs {
+			if l.Status == runtimeci.StatusOK {
+				continue
+			}
+			row.Messages = append(row.Messages, l.Message)
+			if l.Fix != "" {
+				row.Fixes = append(row.Fixes, l.Fix)
+			}
+		}
+		if res.Status == runtimeci.StatusUnknown && len(row.Messages) == 0 && res.Reason != "" {
+			row.Messages = append(row.Messages, res.Reason)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }

@@ -9,6 +9,7 @@ const createMock = vi.fn()
 const updateMock = vi.fn()
 const deleteMock = vi.fn()
 const detectRuntimeMock = vi.fn()
+const ciCheckMock = vi.fn()
 const workflowsListMock = vi.fn()
 const lessonsMock = vi.fn()
 const skillsListMock = vi.fn()
@@ -29,6 +30,7 @@ vi.mock('../api/client', async () => {
         delete: (...args: unknown[]) => deleteMock(...args),
         lessons: (...args: unknown[]) => lessonsMock(...args),
         detectRuntime: (...args: unknown[]) => detectRuntimeMock(...args),
+        runtimeCICheck: (...args: unknown[]) => ciCheckMock(...args),
         skills: (...args: unknown[]) => repoSkillsMock(...args),
         setSkills: (...args: unknown[]) => setSkillsMock(...args),
       },
@@ -69,6 +71,7 @@ describe('ReposPage — Agent runtime section', () => {
     updateMock.mockReset()
     deleteMock.mockReset()
     detectRuntimeMock.mockReset()
+    ciCheckMock.mockReset().mockResolvedValue({ status: 'not_applicable', langs: [] })
     skillsListMock.mockReset().mockResolvedValue([])
     repoSkillsMock.mockReset().mockResolvedValue([])
     setSkillsMock.mockReset().mockResolvedValue([])
@@ -157,6 +160,25 @@ describe('ReposPage — Agent runtime section', () => {
 
     await waitFor(() => expect(detectRuntimeMock).toHaveBeenCalledWith('repo-1'))
     expect(await screen.findByText('from go.mod')).toBeInTheDocument()
+  })
+
+  it('warns when runtime pins mismatch CI and spells out the fix', async () => {
+    ciCheckMock.mockResolvedValue({
+      status: 'mismatch',
+      langs: [{
+        lang: 'node', pinned: '26', status: 'mismatch', ci_versions: ['22'],
+        message: 'node: pinned 26, CI uses 22 (ci.yml: Frontend job)',
+        fix: 'Change the node pin to 22 or update CI to 26.',
+      }],
+    })
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+
+    await userEvent.click(screen.getByText('Edit'))
+
+    expect(await screen.findByText('node: pinned 26, CI uses 22 (ci.yml: Frontend job)')).toBeInTheDocument()
+    expect(screen.getByText(/Change the node pin to 22/)).toBeInTheDocument()
+    expect(ciCheckMock).toHaveBeenCalledWith('repo-1')
   })
 
   it('shows "Nothing detected." when detection returns no suggestions', async () => {

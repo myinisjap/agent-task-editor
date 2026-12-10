@@ -2522,6 +2522,42 @@ components:
             element passed to mise/uv subprocesses.
       required: [id, version]
 
+    RuntimeCICheck:
+      type: object
+      description: >
+        Result of comparing a repo's saved runtime pins with the Node/Go
+        versions its GitHub Actions workflows use. Overall status is
+        mismatch if any language mismatches, else unknown if any is unknown,
+        else ok; not_applicable when there are no node/go pins, no workflows,
+        or no setup-node/setup-go steps.
+      properties:
+        status:
+          type: string
+          enum: [ok, mismatch, unknown, not_applicable]
+        reason:
+          type: string
+          description: Why the result is not_applicable or unknown, when applicable.
+        langs:
+          type: array
+          items:
+            type: object
+            properties:
+              lang: { type: string, enum: [node, go] }
+              pinned: { type: string }
+              status: { type: string, enum: [ok, mismatch, unknown, not_applicable] }
+              ci_versions:
+                type: array
+                items: { type: string }
+                description: Distinct determinable CI versions (node major, go major.minor).
+              message:
+                type: string
+                description: 'e.g. "node: pinned 26, CI uses 22 (ci.yml: Frontend job)"'
+              fix:
+                type: string
+                description: Suggested remedy; present on mismatch.
+            required: [lang, pinned, status, ci_versions, message]
+      required: [status, langs]
+
     ReviewComment:
       type: object
       description: >-
@@ -3180,7 +3216,9 @@ components:
       properties:
         id:
           type: string
-          description: Stable identifier (e.g. claude_cli, mcp_sidecar, gh_auth).
+          description: >-
+            Stable identifier (e.g. claude_cli, mcp_sidecar, gh_auth;
+            runtime_ci:<repo_id> for per-repo runtime-pins-vs-CI rows).
         name:
           type: string
           description: Human-readable check name.
@@ -7174,6 +7212,32 @@ paths:
                           required: [source]
         "404": { description: Repo not found }
 
+
+  /repos/{id}/runtime/ci-check:
+    get:
+      summary: Compare saved runtime pins with the versions used by CI
+      description: >
+        Deterministic (no model calls, no network). Reads
+        .github/workflows/*.yml|yaml from the repo's default branch via git
+        objects, finds actions/setup-node and actions/setup-go steps
+        (node-version / go-version, or the version file), and compares them
+        with the repo's saved node (major) and go (major.minor) pins.
+        Expressions/matrix values and aliases or ranges such as lts/* are
+        reported as unknown rather than guessed. Composite actions and
+        reusable workflows are not followed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeCICheck"
+        "404": { description: Repo not found }
   /needs-me:
     get:
       summary: Tasks that need a human, oldest first

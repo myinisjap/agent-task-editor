@@ -561,6 +561,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Delete("/repos/{id}", reposH.Delete)
 			r.Get("/repos/{id}/tree", reposH.Tree)
 			r.Post("/repos/{id}/runtime/detect", reposH.Detect)
+			r.Get("/repos/{id}/runtime/ci-check", reposH.RuntimeCICheck)
 
 			// Repo map: generated codebase guide (docs/repo-map.md)
 			r.Get("/repos/{id}/map", repoMapH.Get)
