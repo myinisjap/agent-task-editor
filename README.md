@@ -261,10 +261,10 @@ The fastest path is the dev helper script:
 Or run services individually:
 
 ```bash
-# Backend (Go 1.25+)
+# Backend (Go 1.27.4+)
 cd backend && go run ./cmd/server
 
-# Frontend (Node 20+)
+# Frontend (Node 26+)
 cd frontend && npm install && npm run dev
 
 # MCP sidecar (needed for claude provider label transitions)

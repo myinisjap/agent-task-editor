@@ -26,6 +26,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 - Runtime pins vs CI check: warns on the Health page and the Repos edit form when a repo's Node (major) or Go (major.minor) pin differs from the `actions/setup-node` / `actions/setup-go` versions in `.github/workflows` on the default branch. Deterministic, read-only, no model calls; expressions, matrices and ranges like `lts/*` are reported as "couldn't determine". New `GET /api/v1/repos/{id}/runtime/ci-check`.
+- PR-fixer feedback for failed GitHub Actions checks now includes the failing step name(s) and a bounded log excerpt (up to 6 KB per check, 12 KB total, fenced as untrusted output) instead of only the job URL. Needs a token with `actions:read`; without it, or on Gitea, the feedback stays link-only.
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 
 - **Multi-repo designs:** design runs get a read-only checkout of every repo on the design task, and the prompt says the designer can read all of them. The designer is told to write one task per repo ordered with `depends_on`, and to use `also_touches` (created as a multi-repo task with `related_repo_ids`) only when the change cannot be split. The critic flags tasks that could have been split. The approval panel shows each task's repo and "Also touches" chips and adds a per-task repo select; moving a task to one of its also-touches repos swaps the two.
@@ -64,6 +65,10 @@ triggers the "Release" workflow the same way.
 ### Fixed
 
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
+
+### Changed
+- CI now runs the frontend and E2E jobs on Node 26, matching the Docker images and agent toolchain.
+- `backend/go.mod` now declares `go 1.27.4` (was 1.26.0), matching CI and the Docker builder.
 
 ## [1.2.1] - 2026-12-04
 
