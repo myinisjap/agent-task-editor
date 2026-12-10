@@ -65,6 +65,10 @@ triggers the "Release" workflow the same way.
 
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
 
+### Changed
+- CI now runs the frontend and E2E jobs on Node 26, matching the Docker images and agent toolchain.
+- `backend/go.mod` now declares `go 1.27.4` (was 1.26.0), matching CI and the Docker builder.
+
 ## [1.2.1] - 2026-12-04
 
 ### Added
