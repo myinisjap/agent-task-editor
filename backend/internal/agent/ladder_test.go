@@ -85,9 +85,12 @@ func TestRungProviderIDsAndEffort(t *testing.T) {
 
 // seedLadderTask creates the repo, task (with the given breaker count) and a
 // ladder agent config on "ready": rung 1 = bigPC/max, rung 2 = smallPC/high.
-// The task is created before the config so the running dispatcher cannot
-// pick it up before the failure count is set.
-func (h *e2eHarness) seedLadderTask(t *testing.T, wfID string, failures int) (taskID, configID, primaryPC, bigPC string) {
+// The dispatcher's pickup query does not depend on any agent config, so a
+// sweep can snapshot the task before the config exists. The failure count is
+// therefore committed atomically with the task row. beforeConfig (optional)
+// runs after the provider configs exist but before the agent config is
+// created, so tests can set up state the dispatcher must see first.
+func (h *e2eHarness) seedLadderTask(t *testing.T, wfID string, failures int, beforeConfig func(primaryPC, bigPC string)) (taskID, configID, primaryPC, bigPC string) {
 	t.Helper()
 	ctx := context.Background()
 	repoID := uuid.NewString()
@@ -97,11 +100,23 @@ func (h *e2eHarness) seedLadderTask(t *testing.T, wfID string, failures int) (ta
 	primaryPC = h.createProviderConfig(t, "fake", "cheap")
 	bigPC = h.createProviderConfig(t, "fake", "big")
 	taskID = uuid.NewString()
-	if _, err := h.q.CreateTask(ctx, gen.CreateTaskParams{ID: taskID, Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "ready"}); err != nil {
+	tx, err := h.sqlDB.BeginTx(ctx, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.sqlDB.ExecContext(ctx, "UPDATE tasks SET consecutive_failure_count = ? WHERE id = ?", failures, taskID); err != nil {
+	if _, err := h.q.WithTx(tx).CreateTask(ctx, gen.CreateTaskParams{ID: taskID, Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "ready"}); err != nil {
+		_ = tx.Rollback()
 		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE tasks SET consecutive_failure_count = ? WHERE id = ?", failures, taskID); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if beforeConfig != nil {
+		beforeConfig(primaryPC, bigPC)
 	}
 	configID = uuid.NewString()
 	if _, err := h.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{
@@ -138,7 +153,7 @@ func TestE2E_Ladder_RungSelection(t *testing.T) {
 		fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed", Outcome: "success"}}}}
 		h := newE2EHarness(t, fp)
 		wfID := seedE2EWorkflow(t, h.q)
-		taskID, _, primaryPC, bigPC := h.seedLadderTask(t, wfID, c.failures)
+		taskID, _, primaryPC, bigPC := h.seedLadderTask(t, wfID, c.failures, nil)
 		run := h.firstRun(t, taskID)
 		if run.LadderRung == nil || *run.LadderRung != c.rung {
 			t.Errorf("failures=%d: rung = %v want %d", c.failures, run.LadderRung, c.rung)
@@ -171,8 +186,9 @@ func TestE2E_Ladder_RateLimitedRungProviderFallsBack(t *testing.T) {
 	h := newE2EHarness(t, fp)
 	h.disp.RateLimits = NewRateLimitRegistry()
 	wfID := seedE2EWorkflow(t, h.q)
-	taskID, _, primaryPC, bigPC := h.seedLadderTask(t, wfID, 1)
-	h.disp.RateLimits.Block(providerPool(t, h.q, bigPC), time.Now().Add(time.Hour))
+	taskID, _, primaryPC, _ := h.seedLadderTask(t, wfID, 1, func(_, bigPC string) {
+		h.disp.RateLimits.Block(providerPool(t, h.q, bigPC), time.Now().Add(time.Hour))
+	})
 	run := h.firstRun(t, taskID)
 	if run.LadderRung == nil || *run.LadderRung != 1 {
 		t.Errorf("rung = %v want 1", run.LadderRung)

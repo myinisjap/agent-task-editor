@@ -171,3 +171,36 @@ func TestShareClaudeConfigDisabledIsNoop(t *testing.T) {
 		t.Fatalf("mode changed to %o", fi.Mode().Perm())
 	}
 }
+
+// A credentials file the agent user rewrote (Health page sign-in) is not the
+// server's, so the server's chmod fails; sharing must fall back to a chmod run
+// as the agent, its owner.
+func TestShareGroupRWFallsBackToAgentChmod(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	creds := filepath.Join(dir, ".credentials.json")
+	if err := os.WriteFile(creds, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+
+	prevS, prevA := serverChmod, chmodAsAgent
+	t.Cleanup(func() { serverChmod, chmodAsAgent = prevS, prevA })
+	serverChmod = func(string, os.FileMode) error { return os.ErrPermission }
+	got := map[string]os.FileMode{}
+	chmodAsAgent = func(p string, m os.FileMode) error { got[p] = m; return nil }
+
+	shareGroupRW(home, claudeConfigPaths)
+
+	if m, ok := got[creds]; !ok || m != 0o660 {
+		t.Fatalf("agent chmod of credentials = %v (called=%v), want 0660; calls=%v", m, ok, got)
+	}
+	if _, ok := got[dir]; ok {
+		t.Fatalf("directory already group-rwx must not be touched: %v", got)
+	}
+}

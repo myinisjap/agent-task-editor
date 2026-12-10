@@ -23,11 +23,15 @@ triggers the "Release" workflow the same way.
 - `scripts/ci-check.sh` runs the same Backend/Frontend checks as CI (including sqlc, API-types and capability-matrix drift checks), with `--fast` for agent verify; CI now calls it, so local runs and CI can't drift apart.
 
 ### Fixed
+- **Claude task runs failing "Not logged in" after signing in from the Health page.** The sign-in runs `claude auth login` as the agent user, which rewrites `~/.claude/.credentials.json` readable only by the agent. The server could then no longer read the token it hands to `claude --bare` task runs, so every run failed even though chat worked. The server now re-shares the file (group read/write, via a chmod run as the agent user when the server doesn't own it) before reading it. This also keeps the host user, who shares that file through the bind mount, able to read it.
+- Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers).
 - Rerun (API, MCP `rerun_task`, UI) no longer clears the dispatch lock while the task's run is still pending/running. It now returns 409 "task has a run in progress; cancel it first". Otherwise it releases the lock only if it still belongs to the run it read, which prevents two concurrent agent runs on one task.
 - Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
 
 ### Added
+- Runtime pins vs CI check: warns on the Health page and the Repos edit form when a repo's Node (major) or Go (major.minor) pin differs from the `actions/setup-node` / `actions/setup-go` versions in `.github/workflows` on the default branch. Deterministic, read-only, no model calls; expressions, matrices and ranges like `lts/*` are reported as "couldn't determine". New `GET /api/v1/repos/{id}/runtime/ci-check`.
+- PR-fixer feedback for failed GitHub Actions checks now includes the failing step name(s) and a bounded log excerpt (up to 6 KB per check, 12 KB total, fenced as untrusted output) instead of only the job URL. Needs a token with `actions:read`; without it, or on Gitea, the feedback stays link-only.
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 
 - **Multi-repo designs:** design runs get a read-only checkout of every repo on the design task, and the prompt says the designer can read all of them. The designer is told to write one task per repo ordered with `depends_on`, and to use `also_touches` (created as a multi-repo task with `related_repo_ids`) only when the change cannot be split. The critic flags tasks that could have been split. The approval panel shows each task's repo and "Also touches" chips and adds a per-task repo select; moving a task to one of its also-touches repos swaps the two.
@@ -66,6 +70,10 @@ triggers the "Release" workflow the same way.
 ### Fixed
 
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
+
+### Changed
+- CI now runs the frontend and E2E jobs on Node 26, matching the Docker images and agent toolchain.
+- `backend/go.mod` now declares `go 1.27.4` (was 1.26.0), matching CI and the Docker builder.
 
 ## [1.2.1] - 2026-12-04
 

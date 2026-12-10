@@ -2,6 +2,7 @@ package ghsync
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -687,5 +688,80 @@ func TestIngestFailedChecks_ClearsFingerprintWhenGreen(t *testing.T) {
 	}
 	if state.LastFailedCheckSha != nil {
 		t.Fatalf("fingerprint should clear on green, got %v", *state.LastFailedCheckSha)
+	}
+}
+
+func detailSyncer(t *testing.T, checks []forge.Check, det func(c forge.Check, maxBytes int) (forge.CheckDetail, error)) *Syncer {
+	t.Helper()
+	getChecks := func(ctx context.Context, repo repoInfo, prNumber int) ([]forge.Check, error) { return checks, nil }
+	s, _, _ := newTestSyncerFull(t, nil, nil, nil, getChecks, false)
+	s.getCheckDetail = func(ctx context.Context, repo repoInfo, c forge.Check, maxBytes int) (forge.CheckDetail, error) {
+		return det(c, maxBytes)
+	}
+	return s
+}
+
+func TestIngestFailedChecks_WithDetail(t *testing.T) {
+	checks := []forge.Check{{Name: "build", Bucket: "fail", Link: "https://x/job/1"}}
+	calls := 0
+	s := detailSyncer(t, checks, func(c forge.Check, n int) (forge.CheckDetail, error) {
+		calls++
+		return forge.CheckDetail{FailedSteps: []string{"Run tests"}, LogExcerpt: "--- FAIL: TestFoo"}, nil
+	})
+	state := &gen.TaskPrReviewState{}
+	_, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	if len(parts) != 1 {
+		t.Fatalf("parts = %v", parts)
+	}
+	for _, want := range []string{"- build (fail): https://x/job/1", "Failed step(s): Run tests", ciLogBegin + "\n--- FAIL: TestFoo\n" + ciLogEnd} {
+		if !strings.Contains(parts[0], want) {
+			t.Errorf("missing %q in %q", want, parts[0])
+		}
+	}
+	// Dedupe: second sweep neither surfaces nor fetches.
+	_, parts = s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	if len(parts) != 0 || calls != 1 {
+		t.Fatalf("second sweep parts=%v calls=%d", parts, calls)
+	}
+}
+
+func TestIngestFailedChecks_DetailErrorFallsBack(t *testing.T) {
+	checks := []forge.Check{{Name: "build", Bucket: "fail", Link: "https://x/job/1"}}
+	s := detailSyncer(t, checks, func(c forge.Check, n int) (forge.CheckDetail, error) {
+		return forge.CheckDetail{}, errors.New("403")
+	})
+	state := &gen.TaskPrReviewState{}
+	ok, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	want := "GitHub Actions — failed checks on the current commit:\n- build (fail): https://x/job/1"
+	if !ok || len(parts) != 1 || parts[0] != want {
+		t.Fatalf("ok=%v parts=%q", ok, parts)
+	}
+	if state.LastFailedCheckSha == nil || *state.LastFailedCheckSha != "sha1|build" {
+		t.Fatalf("fingerprint = %v", state.LastFailedCheckSha)
+	}
+}
+
+func TestIngestFailedChecks_TotalCapAndCancelled(t *testing.T) {
+	checks := []forge.Check{
+		{Name: "a", Bucket: "fail"}, {Name: "gone", Bucket: "cancel"},
+		{Name: "b", Bucket: "fail"}, {Name: "c", Bucket: "fail"}, {Name: "d", Bucket: "fail"},
+	}
+	var budgets []int
+	var fetched []string
+	s := detailSyncer(t, checks, func(c forge.Check, n int) (forge.CheckDetail, error) {
+		budgets = append(budgets, n)
+		fetched = append(fetched, c.Name)
+		return forge.CheckDetail{LogExcerpt: strings.Repeat("x", n)}, nil
+	})
+	state := &gen.TaskPrReviewState{}
+	_, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	if strings.Join(fetched, ",") != "a,b" {
+		t.Fatalf("fetched %v (budgets %v); want a,b only", fetched, budgets)
+	}
+	if got := strings.Count(parts[0], "x"); got > ciLogExcerptTotalBytes {
+		t.Fatalf("total excerpt bytes %d > cap", got)
+	}
+	if budgets[0] != ciLogExcerptPerCheckBytes || budgets[1] != ciLogExcerptPerCheckBytes {
+		t.Fatalf("budgets %v", budgets)
 	}
 }

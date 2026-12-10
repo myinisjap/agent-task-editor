@@ -1,0 +1,7 @@
+2024-05-01T10:00:00.0000000Z ##[group]Run npm ci
+2024-05-01T10:00:00.0000000Z unrelated install noise
+2024-05-01T10:00:01.0000000Z ##[group]Run npx vitest run
+2024-05-01T10:00:02.0000000Z  RUN  v1.0.0
+2024-05-01T10:00:02.1000000Z  [31m×[39m Button > renders label 5ms
+2024-05-01T10:00:02.2000000Z   → AssertionError: expected 'a' to be 'b'
+2024-05-01T10:00:03.0000000Z ##[error]Process completed with exit code 1.

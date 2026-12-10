@@ -355,10 +355,34 @@ func shareGroupRW(home string, rels []string) {
 		if want == mode {
 			continue
 		}
-		if err := os.Chmod(p, want); err != nil {
-			slog.Debug("could not share claude config with the agent user", "path", p, "err", err)
+		if err := serverChmod(p, want); err != nil {
+			// Only the owner may chmod. A file the agent user wrote itself
+			// (the Health page sign-in runs `claude auth login` as the agent,
+			// which rewrites .credentials.json owner-only) is not the
+			// server's, so ask its owner to share it. Without this the server
+			// cannot read the new token, task runs (claude --bare, which
+			// takes auth only from the injected token) fail "Not logged in",
+			// and the host user is locked out of the shared file too.
+			if aerr := chmodAsAgent(p, want); aerr != nil {
+				slog.Warn("could not share claude config between the server and the agent user", "path", p, "err", err, "agent_err", aerr)
+			}
 		}
 	}
+}
+
+// serverChmod is os.Chmod as the server; a seam for tests (root can chmod
+// anything, so tests can't otherwise reach the not-owner path).
+var serverChmod = os.Chmod
+
+// chmodAsAgent runs chmod as the agent user (the owner of files the agent's
+// CLI wrote). A seam for tests.
+var chmodAsAgent = func(path string, mode os.FileMode) error {
+	cmd := exec.Command("chmod", strconv.FormatUint(uint64(mode.Perm()), 8), "--", path)
+	Apply(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // Init resolves the configuration, verifies it with a live probe and logs the

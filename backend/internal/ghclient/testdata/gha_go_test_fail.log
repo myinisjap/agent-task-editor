@@ -1,0 +1,12 @@
+2024-05-01T10:00:00.1234567Z ##[group]Run actions/checkout@v4
+2024-05-01T10:00:01.0000000Z noise from checkout
+2024-05-01T10:00:01.0000000Z ##[endgroup]
+2024-05-01T10:00:02.0000000Z ##[group]Run go test ./...
+2024-05-01T10:00:02.0000000Z go test ./...
+2024-05-01T10:00:03.0000000Z ##[endgroup]
+2024-05-01T10:00:03.1000000Z === RUN   TestFoo
+2024-05-01T10:00:03.2000000Z [31mfoo_test.go:42: expected 1, got 2[0m
+2024-05-01T10:00:03.3000000Z --- FAIL: TestFoo (0.00s)
+2024-05-01T10:00:03.4000000Z FAIL
+2024-05-01T10:00:03.5000000Z FAIL	example.com/pkg	0.012s
+2024-05-01T10:00:04.0000000Z ##[error]Process completed with exit code 1.

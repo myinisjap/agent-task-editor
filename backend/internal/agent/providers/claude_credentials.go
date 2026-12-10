@@ -66,6 +66,9 @@ func ClaudeOAuthAccessToken() string {
 	if err != nil {
 		return ""
 	}
+	// A sign-in from the Health page runs as the agent user and leaves the
+	// file owner-only to the agent; re-share it so the server can read it.
+	agentuser.ShareClaudeConfig(home)
 	return claudeOAuthAccessTokenFrom(home)
 }
 

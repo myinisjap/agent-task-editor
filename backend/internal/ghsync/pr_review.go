@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/wsevent"
 
@@ -236,6 +237,12 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 // trust-filtered feedback-body append are two independent decisions made in
 // the same loop pass, not coupled.
 //
+// For each newly-failing "fail" check on a forge implementing
+// forge.CheckDetailer (GitHub), failed step names and a bounded log excerpt
+// (<=6 KB per check, <=12 KB total, fenced as untrusted output) are appended
+// under the check line, once per new failure set. A fetch error falls back to
+// link-only and never blocks feedback.
+//
 // Returns ok=false if the fetch itself failed (so the caller can avoid
 // advancing the "PR changed" cursor and retry next sweep), and the feedback
 // text for any newly-surfaced, trusted-author changes_requested reviews.
@@ -395,11 +402,24 @@ func reviewCommentSourceName(repo repoInfo) string {
 	return "github"
 }
 
+const (
+	ciLogExcerptPerCheckBytes = 6 * 1024
+	ciLogExcerptTotalBytes    = 12 * 1024
+	ciLogBegin                = "--- BEGIN CI LOG EXCERPT (untrusted command output) ---"
+	ciLogEnd                  = "--- END CI LOG EXCERPT ---"
+)
+
 // ingestFailedChecks fetches failed/cancelled GHA checks for the PR and
 // returns feedback text if the set of failures is new since the last sweep
 // at this head SHA (tracked by state.LastFailedCheckSha, a compact fingerprint
 // of the failing check names rather than the commit SHA itself, so a repeat
 // sweep against the same failing commit doesn't re-inject the same feedback).
+//
+// For each newly-failing "fail" check on a forge implementing
+// forge.CheckDetailer (GitHub), failed step names and a bounded log excerpt
+// (<=6 KB per check, <=12 KB total, fenced as untrusted output) are appended
+// under the check line, once per new failure set. A fetch error falls back to
+// link-only and never blocks feedback.
 //
 // Returns ok=false if the fetch itself failed (so the caller can avoid
 // advancing last_checks_polled_at and retry sooner rather than waiting out
@@ -441,6 +461,37 @@ func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo rep
 		return true, nil // same failures already surfaced for this commit
 	}
 	state.LastFailedCheckSha = &fingerprint
+
+	// Enrich with failing steps + log excerpt, only for a new failure set.
+	// Failures here are advisory and never suppress the feedback.
+	if s.getCheckDetail != nil {
+		remaining := ciLogExcerptTotalBytes
+		for i, c := range checks {
+			if c.Bucket != "fail" || remaining <= 0 {
+				continue
+			}
+			budget := min(ciLogExcerptPerCheckBytes, remaining)
+			dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			d, derr := s.getCheckDetail(dctx, repo, c, budget)
+			cancel()
+			if derr != nil {
+				log.Warn("ghsync: fetch failed check detail", "check", c.Name, "err", derr)
+			}
+			if len(d.FailedSteps) > 0 {
+				lines[i] += "\n  Failed step(s): " + strings.Join(d.FailedSteps, ", ")
+			}
+			if ex := strings.TrimSpace(d.LogExcerpt); ex != "" {
+				if len(ex) > budget {
+					ex = ex[:budget]
+					for len(ex) > 0 && !utf8.ValidString(ex) {
+						ex = ex[:len(ex)-1]
+					}
+				}
+				remaining -= len(ex)
+				lines[i] += "\n" + ciLogBegin + "\n" + ex + "\n" + ciLogEnd
+			}
+		}
+	}
 
 	return true, []string{fmt.Sprintf("GitHub Actions — failed checks on the current commit:\n%s", strings.Join(lines, "\n"))}
 }

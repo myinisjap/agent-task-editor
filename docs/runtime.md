@@ -71,6 +71,37 @@ section:
   immediately, so the *next* task on that repo doesn't pay the cold-install
   cost — see [Cold vs. warm installs](#cold-vs-warm-installs) below.
 
+### CI version check
+
+A pin that differs from CI means agents verify on a different toolchain than
+your pipeline does. ATE checks this deterministically (no model calls, no
+network) and warns when they disagree.
+
+- **What is compared:** `node` pins by major version, `go` pins by
+  major.minor. Other languages are ignored.
+- **Where CI versions come from:** `.github/workflows/*.yml|yaml` on the
+  repo's default branch, read from the local checkout's git objects. Every
+  `actions/setup-node` / `actions/setup-go` step (any tag or SHA ref) is
+  read: `node-version` / `go-version`, or the version file named by
+  `node-version-file` / `go-version-file`. Supported version files:
+  `.nvmrc`, `.node-version`, other one-line files, `.tool-versions`, `.go-version`,
+  and `go.mod` / `go.work` (a `toolchain` directive wins over `go`, as in
+  setup-go). `package.json` is not supported.
+- **Couldn't determine:** expressions and matrices (`${{ ... }}`), aliases
+  and ranges (`lts/*`, `stable`, `>=22`), a missing version file, or an
+  unparseable workflow are reported as "couldn't determine" instead of
+  guessed. This shows as an info row, not a warning.
+- **Several CI versions** for one language (several jobs): the pin matches
+  if it equals any of them; otherwise it is a mismatch.
+- **Not followed:** composite actions and reusable workflows
+  (`jobs.<id>.uses`).
+- **Where it shows:** a warning row (`Runtime pins vs CI (<repo>)`) on the
+  Health page, and a warning under the pin rows in the repo's edit form
+  with the fix ("Change the node pin to 22 or update CI to 26."). The edit
+  form compares the *saved* pins. The result is computed on each read
+  (`GET /api/v1/repos/{id}/runtime/ci-check`). Repos with no node/go pins or
+  no workflows show nothing.
+
 ## What happens on a task run
 
 For a repo with pins configured, before the provider CLI is invoked:

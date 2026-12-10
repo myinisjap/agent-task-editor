@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"github.com/myinisjap/agent-task-editor/backend/internal/prreview"
+	"github.com/myinisjap/agent-task-editor/backend/internal/runtimeci"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1336,4 +1337,20 @@ func resolveAutoMerge(w http.ResponseWriter, mode, method *string, curMode, curM
 		}
 	}
 	return m, me, true
+}
+
+// RuntimeCICheck compares the repo's saved runtime pins against the versions
+// its GitHub Actions workflows use on the default branch (read-only, no
+// network, deterministic).
+//
+// GET /api/v1/repos/{id}/runtime/ci-check
+func (h *ReposHandler) RuntimeCICheck(w http.ResponseWriter, r *http.Request) {
+	repo, err := h.q.GetRepo(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	JSON(w, http.StatusOK, runtimeci.CheckRepo(ctx, repo.Path, repo.RuntimeLanguages))
 }
