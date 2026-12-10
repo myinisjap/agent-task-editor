@@ -25,6 +25,7 @@ triggers the "Release" workflow the same way.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
 
 ### Added
+- Runtime pins vs CI check: warns on the Health page and the Repos edit form when a repo's Node (major) or Go (major.minor) pin differs from the `actions/setup-node` / `actions/setup-go` versions in `.github/workflows` on the default branch. Deterministic, read-only, no model calls; expressions, matrices and ranges like `lts/*` are reported as "couldn't determine". New `GET /api/v1/repos/{id}/runtime/ci-check`.
 - PR-fixer feedback for failed GitHub Actions checks now includes the failing step name(s) and a bounded log excerpt (up to 6 KB per check, 12 KB total, fenced as untrusted output) instead of only the job URL. Needs a token with `actions:read`; without it, or on Gitea, the feedback stays link-only.
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 

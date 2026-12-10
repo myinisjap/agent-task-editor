@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, PageFrame, controlClasses } from '../components/ui'
-import { api, type Repo, type Skill, type RuntimeLanguagePin, type Workflow } from '../api/client'
+import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCICheck, type Workflow } from '../api/client'
 import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
@@ -128,6 +128,7 @@ export default function ReposPage() {
   const [repos, setRepos] = useState<Repo[]>([])
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const [loading, setLoading] = useState(true)
+  const [editCICheck, setEditCICheck] = useState<RuntimeCICheck | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState<EditForm>({ ...BLANK_FORM })
   const [saving, setSaving] = useState(false)
@@ -243,6 +244,11 @@ export default function ReposPage() {
 
   function startEdit(repo: Repo) {
     setEditingId(repo.id)
+    setEditCICheck(null)
+    api.repos
+      .runtimeCICheck(repo.id)
+      .then((c) => setEditCICheck(c ?? null))
+      .catch(() => {})
     setEditForm({
       name: repo.name,
       path: repo.path,
@@ -719,8 +725,9 @@ export default function ReposPage() {
     detecting?: boolean
     detectNote?: string
     onDetect?: () => void
+    ciCheck?: RuntimeCICheck | null
   }) {
-    const { rows, setter, detecting = false, detectNote = '', onDetect } = opts
+    const { rows, setter, detecting = false, detectNote = '', onDetect, ciCheck } = opts
     const rowError = validateRuntimeRows(rows)
     return (
       <div className="flex flex-col gap-2 sm:col-span-2 border-t border-border pt-4">
@@ -777,6 +784,23 @@ export default function ReposPage() {
         ))}
 
         {rowError && <p className="text-xs text-danger">{rowError}</p>}
+
+        {ciCheck?.status === 'mismatch' && (
+          <div role="alert" className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-warning flex flex-col gap-1">
+            {ciCheck.langs.filter((l) => l.status === 'mismatch').map((l) => (
+              <div key={l.lang}>
+                <p>{l.message}</p>
+                {l.fix && <p>{l.fix}</p>}
+              </div>
+            ))}
+            <p className="text-fg-subtle">Compared against saved pins and .github/workflows on the default branch.</p>
+          </div>
+        )}
+        {ciCheck?.status === 'unknown' && (
+          <p className="text-xs text-fg-subtle">
+            {ciCheck.langs.filter((l) => l.status === 'unknown').map((l) => l.message).join('; ') || ciCheck.reason}
+          </p>
+        )}
 
         <button
           type="button"
@@ -1371,6 +1395,7 @@ export default function ReposPage() {
                       detecting: editDetecting,
                       detectNote: editDetectNote,
                       onDetect: () => detectRuntime(repo.id, setEditForm, setEditDetecting, setEditDetectNote),
+                      ciCheck: editCICheck,
                     })}
 
                     {renderPRReviewSection()}
