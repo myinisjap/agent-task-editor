@@ -25,6 +25,7 @@ triggers the "Release" workflow the same way.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
 
 ### Added
+- Lesson distiller uses failed CI checks paired with the PR-fixer run's notes (`ci_failure`) and notes of runs that handled rework feedback (`rework_notes`, one per task) as evidence. Human decisions keep priority under the 40-item cap.
 - Design mockup thumbnails: each HTML artifact of a new design revision is rendered at 1280 and 390 px (network blocked, same CSP as the viewer) and shown in the Design tab file list and the Needs-you review popup.
 
 - **Multi-repo designs:** design runs get a read-only checkout of every repo on the design task, and the prompt says the designer can read all of them. The designer is told to write one task per repo ordered with `depends_on`, and to use `also_touches` (created as a multi-repo task with `related_repo_ids`) only when the change cannot be split. The critic flags tasks that could have been split. The approval panel shows each task's repo and "Also touches" chips and adds a per-task repo select; moving a task to one of its also-touches repos swaps the two.

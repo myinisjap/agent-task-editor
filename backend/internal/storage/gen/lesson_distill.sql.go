@@ -472,7 +472,10 @@ func (q *Queries) ListRepoRejectionNotes(ctx context.Context, arg ListRepoReject
 }
 
 const listRepoRunFeedback = `-- name: ListRepoRunFeedback :many
-SELECT r.task_id AS task_id, t.title AS title, CAST(r.feedback AS TEXT) AS feedback, r.created_at AS created_at
+SELECT r.task_id AS task_id, t.title AS title, CAST(r.feedback AS TEXT) AS feedback, r.created_at AS created_at,
+       CAST(COALESCE((SELECT n.notes FROM agent_runs n
+                      WHERE n.task_id = r.task_id AND n.rowid > r.rowid
+                      ORDER BY n.rowid ASC LIMIT 1), '') AS TEXT) AS next_notes
 FROM agent_runs r
 JOIN tasks t ON t.id = r.task_id
 WHERE t.repo_id = ?1
@@ -493,9 +496,12 @@ type ListRepoRunFeedbackRow struct {
 	Title     string    `json:"title"`
 	Feedback  string    `json:"feedback"`
 	CreatedAt time.Time `json:"created_at"`
+	NextNotes string    `json:"next_notes"`
 }
 
-// Failure feedback routed to a rework run (agent review, tester, verify).
+// Failure feedback routed to a rework run (agent review, tester, verify, CI).
+// next_notes is the notes of the next run of the same task (the run that
+// handled the feedback, e.g. the PR fixer), or ” when none.
 func (q *Queries) ListRepoRunFeedback(ctx context.Context, arg ListRepoRunFeedbackParams) ([]ListRepoRunFeedbackRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRepoRunFeedback, arg.RepoID, arg.Since, arg.MaxRows)
 	if err != nil {
@@ -510,6 +516,7 @@ func (q *Queries) ListRepoRunFeedback(ctx context.Context, arg ListRepoRunFeedba
 			&i.Title,
 			&i.Feedback,
 			&i.CreatedAt,
+			&i.NextNotes,
 		); err != nil {
 			return nil, err
 		}
