@@ -4,7 +4,7 @@ A change that spans several repos is modelled as a **change set**: one parent ta
 
 ## Creating one
 
-- **New Task dialog:** pick extra repos under "Also touches".
+- **New Task dialog:** search and pick extra repos in the "Also touches" field (chips, in pick order). Picking a repo as the primary removes it from the list.
 - **REST:** `POST /tasks` with `related_repo_ids` or `children` (see [api.md](api.md)).
 - **Planner:** `create_subtask` with `repo_id`, allowed when the agent config has `cross_repo_subtasks_enabled` or the repo was named on the task (see [agents.md](agents.md)).
 
