@@ -9,7 +9,7 @@
 ## Prerequisites
 
 - Docker and Docker Compose (recommended)
-- **Or** Go 1.27.4+ and Node 26+ for local development
+- **Or** Go 1.27.5+ and Node 26+ for local development
 - An AI provider credential — see [Providers](providers/) for options
 
 ## Quick Start with Docker Compose
@@ -420,7 +420,7 @@ cd backend
 go run ./cmd/server
 ```
 
-Requires Go 1.27.4. The database file is created automatically with migrations applied on startup.
+Requires Go 1.27.5. The database file is created automatically with migrations applied on startup.
 
 To regenerate SQL query code after editing `.sql` files:
 
@@ -454,6 +454,24 @@ against the built docker-compose stack rather than `npm run dev`, so start
 the stack first (`./dev.sh start` or `docker compose up -d --build --wait`),
 then run `npm run e2e` from `frontend/` (see `frontend/e2e/README.md` for
 the one-time demo-repo setup it needs).
+
+### Running CI checks locally
+
+`scripts/ci-check.sh` is the one way to run CI's Backend and Frontend checks locally (lint, build, tests, sqlc / API-types / capability-matrix drift, coverage floors, govulncheck). CI calls the same script, one check per step.
+
+```bash
+scripts/ci-check.sh                 # everything (same as `all`)
+scripts/ci-check.sh --fast          # skips only -race, coverage, coverage floors, govulncheck
+scripts/ci-check.sh backend         # or: frontend
+scripts/ci-check.sh frontend-api-drift   # a single named check (see --help)
+```
+
+- Drift checks, build, lint and tests always run, even with `--fast`. Regenerated files are left in the working tree on drift so you can review and commit them.
+- `sqlc`, `golangci-lint` and `govulncheck` don't need to be installed; if missing, the script runs the CI-pinned version via `go run`.
+- `jq` gives nicer Go test failure output (falls back to plain `go test` without it).
+- The `-race` tests need a C toolchain (CGO).
+- The E2E and Docker build CI jobs are not covered.
+- The ate repo's `verify_command` should be `scripts/ci-check.sh --fast` (configured in repo settings, not in this repo).
 
 ### Building the MCP Sidecar
 

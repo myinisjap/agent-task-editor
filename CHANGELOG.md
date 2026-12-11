@@ -19,9 +19,13 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+- `scripts/ci-check.sh` runs the same Backend/Frontend checks as CI (including sqlc, API-types and capability-matrix drift checks), with `--fast` for agent verify; CI now calls it, so local runs and CI can't drift apart.
+
 ### Fixed
+- **Go 1.27.5.** The CI toolchain, `go.mod` and the backend Docker builder move from Go 1.27.4 to 1.27.5, which fixes GO-2026-7052 (excessive CPU in `net/http/httputil` ReverseProxy with many trailers). govulncheck was failing on it.
 - **Claude task runs failing "Not logged in" after signing in from the Health page.** The sign-in runs `claude auth login` as the agent user, which rewrites `~/.claude/.credentials.json` readable only by the agent. The server could then no longer read the token it hands to `claude --bare` task runs, so every run failed even though chat worked. The server now re-shares the file (group read/write, via a chmod run as the agent user when the server doesn't own it) before reading it. This also keeps the host user, who shares that file through the bind mount, able to read it.
-- Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers).
+- Fixed flaky backend tests under `-race`: ladder rung selection (task snapshot taken before its failure count was set) and the foreign-subtask lock assertion (the process-global repo lock was held by unrelated workers), and the user-cancel pool test (asserted pause/lock/event before the pool finished its post-cancel cleanup).
 - Rerun (API, MCP `rerun_task`, UI) no longer clears the dispatch lock while the task's run is still pending/running. It now returns 409 "task has a run in progress; cancel it first". Otherwise it releases the lock only if it still belongs to the run it read, which prevents two concurrent agent runs on one task.
 - Design workflow: the critic can move a passed design into the `design_gate` label (Design review). Before, the engine rejected agent moves into any `agent_ignore` label, so the run escalated with `rejected_transition` and a human had to drag the task. Agents are still never dispatched on the gate.
 - Design retries keep the rejected run's DESIGN_OUT and prefill it into the next run, so the agent fixes the rejected output in place instead of rebuilding it. Retained under `design-rejected/<task_id>/` next to the database; removed on a successful ingest, task delete, or by the retention sweep (approved/archived/terminal/deleted tasks, or older than 30 days).
@@ -70,6 +74,7 @@ triggers the "Release" workflow the same way.
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
 
 ### Changed
+- **Dependency updates:** Go golang.org/x/image 0.48.0→0.49.0, golang.org/x/sys 0.50.0→0.51.0; frontend @tanstack/react-virtual 3.14.32→3.14.34, @xyflow/react 13.0.3→13.1.0, @testing-library/user-event 14.6.14→14.6.15, @types/node 26.6.11→26.6.12. Skipped: jsdom 31.1.0 (breaks HomePage "scene collapse" wide-screen test; stays on 31.0.1), TypeScript 7 (major; openapi-typescript peer is ^5.x), nhooyr.io/websocket (deprecated), indirect Go modules from golang-migrate graph.
 - CI now runs the frontend and E2E jobs on Node 26, matching the Docker images and agent toolchain.
 - `backend/go.mod` now declares `go 1.27.4` (was 1.26.0), matching CI and the Docker builder.
 
