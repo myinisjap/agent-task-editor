@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- Release builds are much faster. arm64 images now build on native arm64 runners instead of under QEMU, the never-hit GHA build-cache export is gone, and the `-all-cli` backend image is now built on top of the regular backend image (new `all-cli` Dockerfile target).
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

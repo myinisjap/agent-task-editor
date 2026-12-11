@@ -1,3 +1,33 @@
+# Optional provider CLIs (Codex, Qwen, Opencode, Antigravity/agy) are NOT in
+# the default image. Their pinned versions live here as global ARGs (re-declared
+# bare in the `backend` and `all-cli` stages, which BuildKit requires to bring
+# a global ARG into a stage's scope).
+# Pinned for the same reproducibility reason as CLAUDE_CLI_VERSION below.
+ARG CODEX_CLI_VERSION=0.163.0
+ARG QWEN_CLI_VERSION=0.25.2
+# opencode-ai's npm package has no platform-specific install step of its own:
+# its optionalDependencies (opencode-linux-x64/arm64, darwin/windows variants,
+# ...) are resolved by npm itself against the builder's os/cpu at install time,
+# so `npm install -g` lands the right binary for TARGETARCH with no extra
+# plumbing needed.
+ARG OPENCODE_CLI_VERSION=1.19.1
+# agy: the official install.sh ignores version env vars and always installs the
+# latest build from its manifest, so it is NOT used: install-optional-clis.sh
+# pins the tarball URL and sha512 per arch (checked with sha512sum) and
+# verifies `agy --version`.
+# To bump: fetch
+#   https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+#   .../manifests/linux_arm64.json
+# and copy version, url and sha512 from each into the ARGs below. Builds need
+# storage.googleapis.com (plus the run.app manifest host only when bumping).
+# agy auto-updater is disabled at runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true
+# (see docs/providers/antigravity.md).
+ARG AGY_CLI_VERSION=1.5.22
+ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_CLI_SHA512_AMD64=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
+ARG AGY_CLI_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-arm/cli_linux_arm64.tar.gz
+ARG AGY_CLI_SHA512_ARM64=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
+
 # bookworm (glibc), not alpine (musl): the runtime stage below is now
 # node:26-bookworm-slim (glibc, needed for mise's prebuilt python/ruby/java
 # toolchains). A CGO binary built here links against musl-libc's dynamic
@@ -34,7 +64,7 @@ RUN go build -ldflags "-X main.Version=${VERSION}" -o bin/server ./cmd/server &&
 # runtimes (see docs/runtime.md). Debian's default repos already ship
 # usermod/groupmod (the `passwd` package, present by default) and bash, so
 # neither needs a separate install like alpine's `shadow` package did.
-FROM node:26-bookworm-slim
+FROM node:26-bookworm-slim AS runtime
 # Set by buildx to the target platform's arch (amd64/arm64) — used below to
 # pick the right gh/mise release asset for the image being built (e.g. `docker
 # buildx build --platform linux/arm64`, or the native arch on an arm64 host
@@ -129,62 +159,6 @@ ENV MISE_YES=1
 ARG CLAUDE_CLI_VERSION=2.1.325
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}
 
-# Codex CLI (codex_cli provider), Qwen CLI (qwen_code provider) and Opencode
-# CLI (opencode provider) are NOT installed by default — unlike claude above,
-# all three are gated behind build args (default false) so the default image
-# doesn't grow for users who don't need them. Pass via:
-#   INSTALL_CODEX_CLI=true docker compose build
-#   INSTALL_QWEN_CLI=true docker compose build
-#   INSTALL_OPENCODE_CLI=true docker compose build
-ARG INSTALL_CODEX_CLI=false
-ARG INSTALL_QWEN_CLI=false
-ARG INSTALL_OPENCODE_CLI=false
-# Pinned for the same reproducibility reason as CLAUDE_CLI_VERSION above.
-ARG CODEX_CLI_VERSION=0.163.0
-ARG QWEN_CLI_VERSION=0.25.2
-# opencode-ai's npm package has no platform-specific install step of its own:
-# like codex/qwen above, its optionalDependencies (opencode-linux-x64/arm64,
-# darwin/windows variants, ...) are resolved by npm itself against the
-# builder's os/cpu at install time, so `npm install -g` here already lands
-# the right linux-x64 or linux-arm64 binary for TARGETARCH with no extra
-# plumbing needed.
-ARG OPENCODE_CLI_VERSION=1.19.1
-RUN if [ "$INSTALL_CODEX_CLI" = "true" ]; then npm install -g @openai/codex@${CODEX_CLI_VERSION}; fi
-RUN if [ "$INSTALL_QWEN_CLI" = "true" ]; then npm install -g @qwen-code/qwen-code@${QWEN_CLI_VERSION}; fi
-RUN if [ "$INSTALL_OPENCODE_CLI" = "true" ]; then npm install -g opencode-ai@${OPENCODE_CLI_VERSION}; fi
-# Antigravity CLI (antigravity provider; `agy`) is also gated behind a build
-# arg (default false):
-#   INSTALL_AGY_CLI=true docker compose build
-# The official install.sh ignores version env vars and always installs the
-# latest build from its manifest, so it is NOT used: this pins the tarball URL
-# and sha512 per arch (checked with sha512sum) and verifies `agy --version`.
-# To bump: fetch
-#   https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
-#   .../manifests/linux_arm64.json
-# and copy version, url and sha512 from each into the ARGs below. Builds need
-# storage.googleapis.com (plus the run.app manifest host only when bumping).
-# agy auto-updater is disabled at runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true
-# (see docs/providers/antigravity.md).
-ARG INSTALL_AGY_CLI=false
-ARG AGY_CLI_VERSION=1.5.22
-ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
-ARG AGY_CLI_SHA512_AMD64=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
-ARG AGY_CLI_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-arm/cli_linux_arm64.tar.gz
-ARG AGY_CLI_SHA512_ARM64=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
-RUN if [ "$INSTALL_AGY_CLI" = "true" ]; then \
-      case "$TARGETARCH" in \
-        amd64) AGY_URL="$AGY_CLI_URL_AMD64"; AGY_SHA="$AGY_CLI_SHA512_AMD64" ;; \
-        arm64) AGY_URL="$AGY_CLI_URL_ARM64"; AGY_SHA="$AGY_CLI_SHA512_ARM64" ;; \
-        *) echo "unsupported TARGETARCH for agy: $TARGETARCH" >&2; exit 1 ;; \
-      esac && \
-      curl -fsSL -o /tmp/agy.tar.gz "$AGY_URL" && \
-      echo "$AGY_SHA  /tmp/agy.tar.gz" | sha512sum -c - && \
-      mkdir -p /tmp/agy-x && tar -xzf /tmp/agy.tar.gz -C /tmp/agy-x antigravity && \
-      install -m 0755 /tmp/agy-x/antigravity /usr/local/bin/agy && \
-      v="$(HOME=/tmp/agy-home timeout 30 agy --version | tr -d '[:space:]')" && \
-      { [ "$v" = "$AGY_CLI_VERSION" ] || { echo "agy version mismatch: got $v want $AGY_CLI_VERSION" >&2; exit 1; }; } && \
-      rm -rf /tmp/agy.tar.gz /tmp/agy-x /tmp/agy-home; \
-    fi
 ENV SHELL=/bin/sh
 
 # Preview screenshots (docs/runtime.md#preview-screenshots): headless Chromium
@@ -260,3 +234,53 @@ RUN chown -R node: /app
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["./server"]
+
+# Release "-all-cli" image: the runtime image plus every optional provider CLI.
+# Build with: docker build --target all-cli ./backend
+FROM runtime AS all-cli
+ARG TARGETARCH
+ARG INSTALL_CODEX_CLI=true
+ARG INSTALL_QWEN_CLI=true
+ARG INSTALL_OPENCODE_CLI=true
+ARG INSTALL_AGY_CLI=true
+ARG CODEX_CLI_VERSION
+ARG QWEN_CLI_VERSION
+ARG OPENCODE_CLI_VERSION
+ARG AGY_CLI_VERSION
+ARG AGY_CLI_URL_AMD64
+ARG AGY_CLI_SHA512_AMD64
+ARG AGY_CLI_URL_ARM64
+ARG AGY_CLI_SHA512_ARM64
+# Bind-mounted (needs BuildKit: default for docker compose build, docker build
+# on Docker 23+, and buildx) so the script never lands in an image layer.
+RUN --mount=type=bind,source=install-optional-clis.sh,target=/tmp/install-optional-clis.sh \
+    sh /tmp/install-optional-clis.sh
+
+# Default image (MUST stay the LAST stage so a plain `docker build` /
+# `docker compose build` produces it). The optional CLIs are opt-in via build
+# args, e.g.:
+#   INSTALL_CODEX_CLI=true docker compose build
+#   INSTALL_QWEN_CLI=true docker compose build
+#   INSTALL_OPENCODE_CLI=true docker compose build
+#   INSTALL_AGY_CLI=true docker compose build
+# or all at once with `docker build --target all-cli ./backend`. Trade-off:
+# these installs run after the binary COPY, so opt-in local builds re-run them
+# on every code change; the default (all false) costs nothing.
+FROM runtime AS backend
+ARG TARGETARCH
+ARG INSTALL_CODEX_CLI=false
+ARG INSTALL_QWEN_CLI=false
+ARG INSTALL_OPENCODE_CLI=false
+ARG INSTALL_AGY_CLI=false
+ARG CODEX_CLI_VERSION
+ARG QWEN_CLI_VERSION
+ARG OPENCODE_CLI_VERSION
+ARG AGY_CLI_VERSION
+ARG AGY_CLI_URL_AMD64
+ARG AGY_CLI_SHA512_AMD64
+ARG AGY_CLI_URL_ARM64
+ARG AGY_CLI_SHA512_ARM64
+# Bind-mounted (needs BuildKit: default for docker compose build, docker build
+# on Docker 23+, and buildx) so the script never lands in an image layer.
+RUN --mount=type=bind,source=install-optional-clis.sh,target=/tmp/install-optional-clis.sh \
+    sh /tmp/install-optional-clis.sh

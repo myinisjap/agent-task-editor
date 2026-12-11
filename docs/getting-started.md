@@ -359,7 +359,7 @@ credentials are not protected from them.
 
 ## Supported Languages & Extending the Toolchain
 
-Agent `Bash`/`run_bash` tool calls execute *inside the backend container*, against your bind-mounted repos (see [Mounting Repositories](#mounting-repositories) above). That means any compiler, runtime, or build tool an agent needs to build, lint, or test a repo must be installed in `backend/Dockerfile`'s final runtime image — not just available on your host machine.
+Agent `Bash`/`run_bash` tool calls execute *inside the backend container*, against your bind-mounted repos (see [Mounting Repositories](#mounting-repositories) above). That means any compiler, runtime, or build tool an agent needs to build, lint, or test a repo must be installed in `backend/Dockerfile`'s `runtime` stage — not just available on your host machine.
 
 > **Note:** `frontend/Dockerfile` only builds and serves Agent Task Editor's own UI in production. It is not involved in running agent commands against your repos, so it doesn't need any of this.
 
@@ -381,7 +381,7 @@ Editing the Dockerfile is for adding a *new* language/tool to the image baseline
 
 ### Adding more languages/compilers to the image
 
-To give agents the ability to build/test repos in another language, edit the **final stage** of `backend/Dockerfile` (the `FROM node:26-bookworm-slim` stage — don't touch the builder stage, which only compiles this project's own Go binaries) and add one of:
+To give agents the ability to build/test repos in another language, edit the **`runtime` stage** of `backend/Dockerfile` (the `FROM node:26-bookworm-slim AS runtime` stage; the later `all-cli`/`backend` stages only add the optional provider CLIs — don't touch the builder stage, which only compiles this project's own Go binaries) and add one of:
 
 - **Debian packages**, e.g.:
   ```dockerfile
@@ -393,7 +393,7 @@ To give agents the ability to build/test repos in another language, edit the **f
   ```dockerfile
   FROM rust:1-bookworm AS rust-builder
   ...
-  FROM node:26-bookworm-slim
+  FROM node:26-bookworm-slim AS runtime
   COPY --from=rust-builder /usr/local/cargo /usr/local/cargo
   COPY --from=rust-builder /usr/local/rustup /usr/local/rustup
   ENV PATH="/usr/local/cargo/bin:${PATH}"
