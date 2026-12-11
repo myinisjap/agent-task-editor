@@ -27,6 +27,7 @@ Do not use any tools. Answer in one message.`
 
 const (
 	maxNoteLen  = 500
+	maxLongNote = 1800 // ci_failure and rework_notes carry run notes at the end
 	maxTitleLen = 200
 )
 
@@ -51,7 +52,7 @@ func clip(s string, n int) string {
 // the fenced evidence and the answer format.
 func BuildPrompt(repoName string, existing []string, ev []Evidence) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Repository %q. Below is evidence from the last %d days: notes a person wrote when sending work back, their replies to agent questions, failure feedback that caused rework, repeated verify-command failures, and \"should have asked\" notes.\n\n", oneLine(stripMarkers(repoName)), WindowDays)
+	fmt.Fprintf(&b, "Repository %q. Below is evidence from the last %d days: notes a person wrote when sending work back, their replies to agent questions, failure feedback that caused rework, repeated verify-command failures, failed GitHub Actions checks (ci_failure) with the notes of the run that fixed them, notes of runs that handled rework feedback (rework_notes), and \"should have asked\" notes.\n\n", oneLine(stripMarkers(repoName)), WindowDays)
 	if len(existing) > 0 {
 		b.WriteString("Lessons that already exist (do not repeat or rephrase them):\n")
 		for _, e := range existing {
@@ -64,7 +65,7 @@ func BuildPrompt(repoName string, existing []string, ev []Evidence) string {
 		fmt.Fprintf(&b, "- task: %s\n", e.TaskID)
 		fmt.Fprintf(&b, "  kind: %s\n", e.Kind)
 		fmt.Fprintf(&b, "  title: %s\n", clip(oneLine(stripMarkers(e.Title)), maxTitleLen))
-		fmt.Fprintf(&b, "  text: %s\n", clip(oneLine(stripMarkers(e.Text)), maxNoteLen))
+		fmt.Fprintf(&b, "  text: %s\n", clip(oneLine(stripMarkers(e.Text)), noteLimit(e.Kind)))
 	}
 	b.WriteString(dataEnd + "\n\n")
 	fmt.Fprintf(&b, "Draft at most %d lessons. Each must be a general, durable rule that would have prevented a problem above, not a description of one task, and must cite the ids of the tasks it is drawn from (only ids listed above). Prefer nothing over a weak or one-off lesson.\n", MaxProposals)
@@ -152,4 +153,11 @@ func NearDuplicate(a, b string) bool {
 	}
 	union := len(setA) + len(setB) - inter
 	return union > 0 && float64(inter)/float64(union) >= similarityThreshold
+}
+
+func noteLimit(kind string) int {
+	if kind == KindCIFailure || kind == KindReworkNotes {
+		return maxLongNote
+	}
+	return maxNoteLen
 }

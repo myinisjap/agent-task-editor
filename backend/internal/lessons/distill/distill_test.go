@@ -236,3 +236,155 @@ func TestDueNeedsNewEvidence(t *testing.T) {
 		t.Fatal("no new evidence since last run")
 	}
 }
+
+const ciFeedback = "GitHub Actions — failed checks on the current commit:\n- Frontend (Node) (fail): http://x"
+
+func (e *env) run(t *testing.T, taskID, feedback, notes string) {
+	t.Helper()
+	var fb, nt any
+	if feedback != "" {
+		fb = feedback
+	}
+	if notes != "" {
+		nt = notes
+	}
+	if _, err := e.db.Exec(`INSERT INTO agent_runs (id, task_id, status, feedback, notes) VALUES (?, ?, 'completed', ?, ?)`, uuid.NewString(), taskID, fb, nt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) gather(t *testing.T) []Evidence {
+	t.Helper()
+	ev, err := GatherEvidence(context.Background(), e.q, e.repoID, time.Now().AddDate(0, 0, -1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+func ofKind(ev []Evidence, k string) []Evidence {
+	var o []Evidence
+	for _, x := range ev {
+		if x.Kind == k {
+			o = append(o, x)
+		}
+	}
+	return o
+}
+
+func TestEvidenceCIFailurePairsFixerNotes(t *testing.T) {
+	e := setup(t)
+	task := e.task(t)
+	e.run(t, task.ID, "reviewer note\n\n"+ciFeedback, "")
+	e.run(t, task.ID, "", "Local Node 26 vs CI 22")
+	ev := e.gather(t)
+	ci := ofKind(ev, KindCIFailure)
+	if len(ci) != 1 || !strings.Contains(ci[0].Text, "Frontend (Node)") || !strings.Contains(ci[0].Text, "Local Node 26 vs CI 22") {
+		t.Fatalf("ci = %+v", ci)
+	}
+	rf := ofKind(ev, KindReviewFeedback)
+	if len(rf) != 1 || rf[0].Text != "reviewer note" {
+		t.Fatalf("review = %+v", rf)
+	}
+	if len(ofKind(ev, KindReworkNotes)) != 0 {
+		t.Fatal("no rework_notes for CI rows")
+	}
+}
+
+func TestEvidenceCICopiesUseHandlerNotes(t *testing.T) {
+	e := setup(t)
+	task := e.task(t)
+	e.run(t, task.ID, ciFeedback, "")
+	e.run(t, task.ID, ciFeedback, "")
+	e.run(t, task.ID, "", "fix X")
+	ci := ofKind(e.gather(t), KindCIFailure)
+	if len(ci) != 1 || !strings.Contains(ci[0].Text, "fix X") {
+		t.Fatalf("ci = %+v", ci)
+	}
+}
+
+func TestEvidenceCITruncation(t *testing.T) {
+	e := setup(t)
+	task := e.task(t)
+	fb := ciFeedback + "\nlog excerpt: " + strings.Repeat("a", 5000) + "ENDOFLOG"
+	e.run(t, task.ID, fb, "")
+	e.run(t, task.ID, "", strings.Repeat("n", 5000)+"NOTESEND")
+	ci := ofKind(e.gather(t), KindCIFailure)
+	if len(ci) != 1 {
+		t.Fatalf("ci = %+v", ci)
+	}
+	x := ci[0].Text
+	if !strings.Contains(x, "GitHub Actions — failed checks") || !strings.Contains(x, "ENDOFLOG") || !strings.Contains(x, "NOTESEND") || !strings.Contains(x, "fixer run notes: …") {
+		t.Fatalf("text = %q", x)
+	}
+	if n := len([]rune(x)); n > maxCIText+maxRunNotes+60 {
+		t.Fatalf("too long: %d", n)
+	}
+}
+
+func TestEvidenceCIAndReworkCaps(t *testing.T) {
+	e := setup(t)
+	for i := 0; i < maxCIEvidence+5; i++ {
+		task := e.task(t)
+		e.run(t, task.ID, ciFeedback+" "+uuid.NewString(), "")
+		e.run(t, task.ID, "", "fix")
+	}
+	for i := 0; i < maxReworkNotes+5; i++ {
+		task := e.task(t)
+		e.run(t, task.ID, "fix a "+uuid.NewString(), "")
+		e.run(t, task.ID, "fix b "+uuid.NewString(), "done once")
+		e.run(t, task.ID, "", "done twice")
+	}
+	ev := e.gather(t)
+	if n := len(ofKind(ev, KindCIFailure)); n != maxCIEvidence {
+		t.Fatalf("ci = %d", n)
+	}
+	rw := ofKind(ev, KindReworkNotes)
+	if len(rw) > maxReworkNotes {
+		t.Fatalf("rework = %d", len(rw))
+	}
+	per := map[string]int{}
+	for _, x := range rw {
+		per[x.TaskID]++
+	}
+	for id, n := range per {
+		if n > 1 {
+			t.Fatalf("task %s has %d rework_notes", id, n)
+		}
+	}
+}
+
+func TestEvidenceHumanFirstSurvivesCap(t *testing.T) {
+	e := setup(t)
+	old := e.task(t)
+	e.history(t, old, "", "human rejection")
+	if _, err := e.db.Exec(`UPDATE task_label_history SET created_at = datetime('now', '-3 hours')`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxEvidence+10; i++ {
+		task := e.task(t)
+		e.run(t, task.ID, "fix "+uuid.NewString(), "")
+		e.run(t, task.ID, "", "notes")
+	}
+	ev := e.gather(t)
+	if len(ev) != MaxEvidence {
+		t.Fatalf("len = %d", len(ev))
+	}
+	if ev[0].Kind != KindRejection {
+		t.Fatalf("first = %s", ev[0].Kind)
+	}
+	for i, x := range ev {
+		if i > 0 && kindPriority(x.Kind) < kindPriority(ev[i-1].Kind) {
+			t.Fatalf("order broken at %d: %v", i, x.Kind)
+		}
+	}
+}
+
+func TestPromptKeepsCINotesTail(t *testing.T) {
+	text := ciFeedback + " | fixer run notes: …" + strings.Repeat("z", 900) + "TAILMARK"
+	p := BuildPrompt("repo", nil, []Evidence{{TaskID: "t1", Kind: KindCIFailure, Text: text}})
+	i := strings.Index(p, "TAILMARK")
+	if i < 0 || i > strings.Index(p, dataEnd) {
+		t.Fatal("notes tail missing from fenced evidence")
+	}
+}
