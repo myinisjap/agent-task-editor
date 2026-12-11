@@ -261,7 +261,7 @@ The fastest path is the dev helper script:
 Or run services individually:
 
 ```bash
-# Backend (Go 1.27.4+)
+# Backend (Go 1.27.5+)
 cd backend && go run ./cmd/server
 
 # Frontend (Node 26+)

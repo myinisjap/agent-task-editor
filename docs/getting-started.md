@@ -9,7 +9,7 @@
 ## Prerequisites
 
 - Docker and Docker Compose (recommended)
-- **Or** Go 1.27.4+ and Node 26+ for local development
+- **Or** Go 1.27.5+ and Node 26+ for local development
 - An AI provider credential — see [Providers](providers/) for options
 
 ## Quick Start with Docker Compose
@@ -420,7 +420,7 @@ cd backend
 go run ./cmd/server
 ```
 
-Requires Go 1.27.4. The database file is created automatically with migrations applied on startup.
+Requires Go 1.27.5. The database file is created automatically with migrations applied on startup.
 
 To regenerate SQL query code after editing `.sql` files:
 

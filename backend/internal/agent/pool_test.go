@@ -795,8 +795,19 @@ func TestPool_Cancel_MarksCancelledAndPauses(t *testing.T) {
 	}
 
 	waitForStatus(t, q, runID, "cancelled")
+	// The run row flips to cancelled before the pool pauses the task and
+	// releases the lock; wait for the lock, then for the agent_done event
+	// (published after releaseLock).
+	waitForActiveRunCleared(t, q, taskID)
+	evDeadline := time.Now().Add(pollDeadline)
+	for !pub.hasEvent("task.agent_done") && time.Now().Before(evDeadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 
-	task, _ := q.GetTask(context.Background(), taskID)
+	task, err := q.GetTask(context.Background(), taskID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
 	if task.Paused == 0 {
 		t.Errorf("expected task to be paused after cancel")
 	}
