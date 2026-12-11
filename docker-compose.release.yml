@@ -7,8 +7,8 @@
 #
 # The backend image also ships an "-all-cli" variant with the Codex, Qwen,
 # Opencode and Antigravity CLIs preinstalled (see backend/Dockerfile's
-# INSTALL_*_CLI build
-# args). Select it by setting ATE_CLI_SUFFIX=-all-cli (run.sh does this for
+# INSTALL_*_CLI build args, or the `all-cli` target).
+# Select it by setting ATE_CLI_SUFFIX=-all-cli (run.sh does this for
 # you via --all-cli).
 #
 # The container remaps its runtime user to PUID/PGID at startup, so files agents

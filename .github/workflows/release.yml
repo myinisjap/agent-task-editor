@@ -1,8 +1,16 @@
 name: Release
 
 # Build and publish multi-arch (amd64 + arm64) images to GHCR on every semver
-# tag push, then cut a GitHub Release. arm64 is built explicitly because the
-# backend links cgo/sqlite (mattn/go-sqlite3) and is worth verifying natively.
+# tag push, then cut a GitHub Release. Each architecture is built on a native
+# runner (ubuntu-latest for amd64, ubuntu-24.04-arm for arm64 — no QEMU, which
+# was slow and crashed intermittently), pushed by digest, and then merged into
+# one multi-arch manifest per image tag set (Docker's "distribute build across
+# multiple runners" pattern). The backend links cgo/sqlite
+# (mattn/go-sqlite3), so building arm64 natively also verifies it for real.
+#
+# There is deliberately no GHA build cache: caches written on a tag ref are
+# only readable by that same ref, so the next release tag could never hit them
+# and exporting them just cost minutes.
 #
 # Two ways to cut a release:
 #
@@ -22,9 +30,11 @@ name: Release
 #   ghcr.io/myinisjap/agent-task-editor-frontend:{1.2.3,1.2,1,latest}
 #
 # Also publishes an "-all-cli" variant of the backend image with the Codex,
-# Qwen and Opencode CLIs baked in (normally gated behind opt-in build args —
-# see backend/Dockerfile), for users who want every provider available
-# without building locally:
+# Qwen, Opencode and Antigravity CLIs baked in (normally gated behind opt-in
+# build args — see backend/Dockerfile), for users who want every provider
+# available without building locally. It is built from the Dockerfile's
+# `all-cli` target, layered on the regular backend image in the same per-arch
+# job, so the Go build, apt, Playwright etc. are shared:
 #   ghcr.io/myinisjap/agent-task-editor-backend:{1.2.3,1.2,1,latest}-all-cli
 #
 # Prerelease tags (e.g. v1.3.0-rc.1) publish only the exact-version tag(s)
@@ -41,9 +51,9 @@ permissions:
   contents: read
 
 jobs:
-  images:
-    name: Build & push ${{ matrix.component }} image
-    runs-on: ubuntu-latest
+  build:
+    name: Build ${{ matrix.component }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write   # push images to GHCR
@@ -51,15 +61,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - component: backend
-            context: ./backend
-          - component: frontend
-            context: ./frontend
+          - {component: backend,  context: ./backend,  target: backend, platform: linux/amd64, runner: ubuntu-latest}
+          - {component: backend,  context: ./backend,  target: backend, platform: linux/arm64, runner: ubuntu-24.04-arm}
+          - {component: frontend, context: ./frontend, target: '',      platform: linux/amd64, runner: ubuntu-latest}
+          - {component: frontend, context: ./frontend, target: '',      platform: linux/arm64, runner: ubuntu-24.04-arm}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Prepare
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
@@ -71,31 +83,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Only for labels, which go on the per-platform image; tags are applied
+      # by the merge job.
       - name: Extract image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}-${{ matrix.component }}
-          tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.ref_name }}
-            type=semver,pattern={{major}},value=${{ github.ref_name }}
-            # Prerelease tags (v1.3.0-rc.1) must not move :latest — the semver
-            # patterns above already skip {{major}}/{{major}}.{{minor}} for
-            # prereleases, but raw has no such guard, and run.sh defaults
-            # ATE_VERSION=latest with pull_policy: always.
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
 
-      - name: Build and push
+      - name: Build and push by digest
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ${{ matrix.context }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          target: ${{ matrix.target }}
+          platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.component }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }}-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
           # Stamps cmd/server's `main.Version` (see backend/Dockerfile) so
           # GET /healthz and the Health page report this release tag instead
           # of "dev". Harmless no-op for the frontend image, which has no
@@ -103,17 +107,77 @@ jobs:
           build-args: |
             VERSION=${{ github.ref_name }}
 
-  backend-all-cli:
-    name: Build & push backend all-cli image
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          DIR: ${{ runner.temp }}/digests/${{ matrix.component }}
+        run: |
+          mkdir -p "$DIR"
+          touch "$DIR/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: digests--${{ matrix.component }}--${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/${{ matrix.component }}/*
+          if-no-files-found: error
+          retention-days: 1
+
+      # all-cli is layered on the backend stage on the same builder, so the
+      # shared layers come from the builder's local cache, not a rebuild.
+      - name: Build and push all-cli by digest
+        if: matrix.component == 'backend'
+        id: build_allcli
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          target: all-cli
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }}-backend,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+
+      - name: Export all-cli digest
+        if: matrix.component == 'backend'
+        env:
+          DIGEST: ${{ steps.build_allcli.outputs.digest }}
+          DIR: ${{ runner.temp }}/digests/backend-all-cli
+        run: |
+          mkdir -p "$DIR"
+          touch "$DIR/${DIGEST#sha256:}"
+
+      - name: Upload all-cli digest
+        if: matrix.component == 'backend'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: digests--backend-all-cli--${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/backend-all-cli/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Merge ${{ matrix.image }} manifest
     runs-on: ubuntu-latest
+    needs: build
     permissions:
       contents: read
-      packages: write   # push images to GHCR
+      packages: write   # push manifests to GHCR
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: backend,         repo: backend,  suffix: ''}
+          - {image: backend-all-cli, repo: backend,  suffix: '-all-cli'}
+          - {image: frontend,        repo: frontend, suffix: ''}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          # "--" delimiters keep `backend` from also matching `backend-all-cli`.
+          pattern: digests--${{ matrix.image }}--*
+          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
@@ -129,9 +193,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}-backend
+          images: ghcr.io/${{ github.repository }}-${{ matrix.repo }}
           flavor: |
-            suffix=-all-cli,onlatest=true
+            suffix=${{ matrix.suffix }},onlatest=true
           tags: |
             type=semver,pattern={{version}},value=${{ github.ref_name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ github.ref_name }}
@@ -142,27 +206,28 @@ jobs:
             # ATE_VERSION=latest with pull_policy: always.
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
 
-      - name: Build and push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: ./backend
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=backend-all-cli
-          cache-to: type=gha,mode=max,scope=backend-all-cli
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            INSTALL_CODEX_CLI=true
-            INSTALL_QWEN_CLI=true
-            INSTALL_OPENCODE_CLI=true
-            INSTALL_AGY_CLI=true
+      - name: Create manifest list and push
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.repo }}
+        run: |
+          # Fail loudly if an artifact pattern ever picks up the wrong digests.
+          [ "$(ls | wc -l)" -eq 2 ] || { echo "expected 2 digests (amd64+arm64), found:"; ls; exit 1; }
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "${IMAGE}@sha256:%s " *)
+
+      - name: Inspect image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.repo }}
+          VERSION_TAG: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect "${IMAGE}:${VERSION_TAG}"
 
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [images, backend-all-cli]
+    needs: [merge]
     permissions:
       contents: write   # create the GitHub Release
     steps:

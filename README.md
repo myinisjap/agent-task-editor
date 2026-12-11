@@ -95,7 +95,7 @@ which references the published images:
 
 Prefer plain Compose? `ATE_VERSION=v0.1.0 docker compose -f docker-compose.release.yml up -d`.
 
-Want the Codex/Qwen/Opencode CLIs preinstalled instead of building them yourself (see below)? Pass `--all-cli` to run the `-all-cli` backend image variant published alongside each release:
+Want the Codex/Qwen/Opencode/Antigravity CLIs preinstalled instead of building them yourself (see below)? Pass `--all-cli` to run the `-all-cli` backend image variant published alongside each release:
 
 ```bash
 ./run.sh --all-cli
@@ -113,7 +113,7 @@ list — it doesn't print env vars, so here's what `run.sh` itself reads
 |---|---|---|
 | `REPO_BASE_DIR` | `/tmp/repos` (warns) | Host directory containing the repos agents work in — set this to your real projects dir |
 | `ATE_VERSION` | `latest` | Image tag to pull, e.g. `v0.1.0` |
-| `ATE_CLI_SUFFIX` | _(empty)_ | Set to `-all-cli` to use the Codex/Qwen/Opencode-preinstalled backend image (or just pass `--all-cli`) |
+| `ATE_CLI_SUFFIX` | _(empty)_ | Set to `-all-cli` to use the Codex/Qwen/Opencode/Antigravity-preinstalled backend image (or just pass `--all-cli`) |
 | `GH_TOKEN` | _(from `gh auth token`)_ | GitHub token for all GitHub API calls (PR sync, issue import, PR creation); `GITHUB_TOKEN` is also accepted, and it is auto-detected if the `gh` CLI is logged in. `GITHUB_API_URL` overrides the API base (GitHub Enterprise) |
 | `TRAEFIK_HOST` | _(empty)_ | If set, also loads `docker-compose.traefik.yml` to expose the app behind Traefik |
 | `INSECURE_SKIP_SSL_VERIFY` | `false` | Set `true` to disable SSL verification (git/npm/Node) behind a corporate TLS proxy |
@@ -151,7 +151,7 @@ Unlike `claude` (installed unconditionally), the Codex CLI (`codex_cli` provider
 INSTALL_CODEX_CLI=true INSTALL_QWEN_CLI=true INSTALL_OPENCODE_CLI=true docker compose build
 ```
 
-Running from prebuilt images instead of building locally? Every release also publishes a backend image with all three CLIs preinstalled, tagged with an `-all-cli` suffix (e.g. `ghcr.io/myinisjap/agent-task-editor-backend:latest-all-cli`). Run it with `./run.sh --all-cli`, or set `ATE_CLI_SUFFIX=-all-cli` if you're driving `docker-compose.release.yml` directly.
+Running from prebuilt images instead of building locally? Every release also publishes a backend image with all four CLIs (Codex, Qwen, Opencode, Antigravity) preinstalled, tagged with an `-all-cli` suffix (e.g. `ghcr.io/myinisjap/agent-task-editor-backend:latest-all-cli`). Run it with `./run.sh --all-cli`, or set `ATE_CLI_SUFFIX=-all-cli` if you're driving `docker-compose.release.yml` directly. It is the regular backend image plus those CLIs, built from the Dockerfile's `all-cli` target (`docker build --target all-cli ./backend` builds it locally).
 
 `INSECURE_SKIP_SSL_VERIFY=true` is also available (see `backend/Dockerfile`) to disable SSL verification for git/npm/Node.js behind a corporate TLS proxy. For a safer alternative, set `SSL_CA_CERT_PATH=/path/to/ca.pem` to trust a specific CA instead — it's bind-mounted into the container and wired into git/npm/Node via `GIT_SSL_CAINFO`/`NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`. See [docs/providers/codex_cli.md](docs/providers/codex_cli.md), [docs/providers/qwen_code.md](docs/providers/qwen_code.md) and [docs/providers/opencode.md](docs/providers/opencode.md) for authentication setup once installed.
 
@@ -202,7 +202,7 @@ Five providers are available (`anthropic` and `llm` were removed in v0.17.0 — 
 
 ## Supported Languages
 
-Agent shell commands run inside the **backend** Docker container, against your bind-mounted repos — so the languages agents can build/test are whatever's installed in `backend/Dockerfile`'s runtime image. Out of the box that's **Go 1.27** and **Node.js 26 / npm** (covering Vite/React/TypeScript projects), plus `git`, `gh`, `bash`, and `build-base` for cgo/native-module compilation. To add another language/compiler (Python, Rust, Java, Ruby, etc.), edit the final stage of `backend/Dockerfile` and rebuild — see [docs/getting-started.md](docs/getting-started.md#supported-languages--extending-the-toolchain) for step-by-step instructions and caveats.
+Agent shell commands run inside the **backend** Docker container, against your bind-mounted repos — so the languages agents can build/test are whatever's installed in `backend/Dockerfile`'s runtime image. Out of the box that's **Go 1.27** and **Node.js 26 / npm** (covering Vite/React/TypeScript projects), plus `git`, `gh`, `bash`, and `build-base` for cgo/native-module compilation. To add another language/compiler (Python, Rust, Java, Ruby, etc.), edit the `runtime` stage of `backend/Dockerfile` and rebuild — see [docs/getting-started.md](docs/getting-started.md#supported-languages--extending-the-toolchain) for step-by-step instructions and caveats.
 
 ---
 
