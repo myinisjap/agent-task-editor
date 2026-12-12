@@ -192,9 +192,9 @@ See [docs/getting-started.md](docs/getting-started.md) for the full setup guide,
 
 1. **Register a repository** — Repos → Add Repo. Enter the local filesystem path agents should work in.
 2. **Create a provider config** — Settings → Providers → New Provider Config. Select a provider, enter a model, and add any required env vars/API keys. Provider configs are reusable — the same one can back multiple agent configs and/or chat sessions.
-3. **Create an agent config** — Pipeline → Agents → New Agent. Select the provider config you just created, set target labels (e.g. `["plan", "work"]`), and optionally write a system prompt.
-4. **Create a task** — Board → New Task. Select the repo and fill in the title and description.
-5. **Sign in to the provider CLI** — Settings → Health → **Sign in** on the CLI's row (or **Use API key**), if it isn't signed in already.
+3. **Sign in to the provider CLI** — Settings → Health → **Sign in** on the CLI's row (or **Use API key**), if it isn't signed in already.
+4. **Create an agent config** — Pipeline → Agents → New Agent. Select the provider config you just created, set target labels (e.g. `["plan", "work"]`), and optionally write a system prompt.
+5. **Create a task** — Board → New Task. Select the repo and fill in the title and description.
 6. **Move it to `plan`** — drag it or use the label selector. The dispatcher picks it up within 5 seconds.
 7. **Watch the logs** — click the task to open the detail view; logs stream live as the agent works.
 
@@ -210,7 +210,7 @@ Five providers are available (`anthropic` and `llm` were removed in v0.17.0 — 
 | **`opencode`** | Provider-specific (`opencode auth login`, the Health page **Sign in** button, or an API key) | ✅ `opencode` binary must be installed (see `INSTALL_OPENCODE_CLI` build arg) | opencode's built-in tools + MCP tools | ✅ via MCP sidecar, passed inline in `OPENCODE_CONFIG_CONTENT` | A text `OUTCOME:` marker is kept as a fallback. Authoritative cost from opencode's own step events. |
 | **`qwen_code`** | Qwen auth (configured in `qwen` CLI) or an API key (Health page **Use API key**) | ✅ `qwen` binary must be installed (see `INSTALL_QWEN_CLI` build arg) | `Edit`, `Write`, `Read`, `Bash`, `Glob`, `Grep` + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | Same MCP setup as the `claude` provider. |
 | **`codex_cli`** | ChatGPT account login (Health page **Sign in**, or `codex login`) or `OPENAI_API_KEY` | ✅ `codex` CLI must be installed (see `INSTALL_CODEX_CLI` build arg) | Codex's built-in tools + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | MCP wired via per-run `-c mcp_servers.*` config overrides. Runs fully unsandboxed/unattended (`--dangerously-bypass-approvals-and-sandbox`); command allowlist/denylist not enforced — Codex's own sandbox/approval system is bypassed instead. Cost is estimated from token counts via the pricing table. |
-| **`antigravity`** | Google sign-in (Health page **Sign in** button, or `docker compose exec -u agent backend agy`) or `GEMINI_API_KEY` | ✅ `agy` CLI must be installed (see `INSTALL_AGY_CLI` build arg) | agy's built-in tools | ⚠️ no MCP sidecar; outcome from a text `OUTCOME:` marker |  Experimental; unverified against a live CLI. See [docs/providers/antigravity.md](docs/providers/antigravity.md) |
+| **`antigravity`** | Google sign-in (Health page **Sign in** button, or `docker compose exec -u agent backend agy`) or `GEMINI_API_KEY` | ✅ `agy` CLI must be installed (see `INSTALL_AGY_CLI` build arg) | agy's built-in tools | ⚠️ no MCP sidecar; outcome from a text `OUTCOME:` marker | Experimental; unverified against a live CLI. See [docs/providers/antigravity.md](docs/providers/antigravity.md) |
 
 ### Key limitations to be aware of
 
