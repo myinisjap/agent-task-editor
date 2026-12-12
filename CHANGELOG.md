@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **README and docs refreshed** for recent features: the README feature list now covers the design workflow, multi-repo change sets, task dependencies, steering, suggested ask rules, PR automation, lessons, repo map, skills, runtime pins, Health page sign-in and log archiving, and the board MCP connector; the hero GIF shows the current app. Corrected stale provider tables: `opencode` gets the task-editor MCP tools, `antigravity` has no MCP sidecar (outcome via the `OUTCOME:` marker), and `claude` receives image attachments as worktree files, not `--image`.
+
 - Release builds are much faster. arm64 images now build on native arm64 runners instead of under QEMU, the never-hit GHA build-cache export is gone, and the `-all-cli` backend image is now built on top of the regular backend image (new `all-cli` Dockerfile target).
 
 ## [1.3.0] - 2026-12-11
