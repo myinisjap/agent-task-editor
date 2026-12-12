@@ -6,7 +6,7 @@ Agent Task Editor lets you define custom workflows, assign AI agents to specific
 
 Each task moves through a directed state machine (the *workflow*). When a task lands on a label that an AI agent is configured to handle, the dispatcher picks it up within 5 seconds, creates a run record, streams live logs to the UI, and transitions the task to the next label when the agent signals it's done. Human-gated transitions require an explicit Approve or Reject click before the task moves on.
 
-![Drag a task into an agent column, watch it dispatch, review the diff, and approve](docs/img/hero-demo.gif)
+![Tour: Board, a finished run's logs and diff, Home control room, Design tab with a mockup, Pipeline autonomy gate, and the Health page's provider CLIs](docs/img/hero-demo.gif)
 
 ---
 
