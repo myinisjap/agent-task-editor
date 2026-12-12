@@ -238,7 +238,7 @@ Two ways, depending on whether you have an interactive browser tool.
 
 ### Scripted (works headless, no extension)
 
-A page-tour GIF — Board → Home → task Diff → Logs → autonomy gate panel —
+A page-tour GIF — Board → task Logs → Diff → Home → Design tab with a mockup → Pipeline autonomy gate panel → Settings → Health (every provider CLI with Sign in) —
 needs no drag-and-drop, so plain CDP can drive it: capture one PNG per view
 (same no-`Page.enable` rules as above), then assemble with ImageMagick:
 

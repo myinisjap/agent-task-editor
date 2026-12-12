@@ -12,13 +12,13 @@ The MCP (Model Context Protocol) sidecar is a small process (`mcp-server`) that 
 | `qwen_code` | ✅ Yes (when `MCP_SERVER_PATH` is set) |
 | `codex_cli` | ✅ Yes (when `MCP_SERVER_PATH` is set) — via per-invocation `-c mcp_servers.*` config overrides |
 | `antigravity` | ❌ Sidecar not wired (agy rejects `mcpServers` in `--settings`); outcome via `OUTCOME:` text marker |
-| `opencode` | ❌ No — opencode has no `--mcp-config` flag |
+| `opencode` | ✅ Yes (when `MCP_SERVER_PATH` is set) — opencode has no `--mcp-config` flag, so the server entry is passed inline in `OPENCODE_CONFIG_CONTENT`; the tools appear as `task-editor_<tool>` and a text `OUTCOME:` marker is kept as a fallback |
 
 ## How It Works
 
-1. The runner (ClaudeRunner / QwenRunner / CodexRunner) calls `MCPManager.Prepare()` before starting the agent subprocess.
+1. The runner (ClaudeRunner / QwenRunner / CodexRunner / OpencodeRunner) calls `MCPManager.Prepare()` before starting the agent subprocess.
 2. `Prepare()` writes a JSON config file that registers the `mcp-server` binary as an MCP server under the name `task-editor`.
-3. For `claude`/`qwen_code`, the CLI receives `--mcp-config <tempfile>`, causing it to launch `mcp-server` as a child process. For `codex_cli`, which has no `--mcp-config` flag, the runner passes the same server entry as `-c mcp_servers.task-editor.*` config overrides on the command line, so no config file is written, concurrent runs can't clobber each other, and the user's own `CODEX_HOME` (login and session history) stays in use.
+3. For `claude`/`qwen_code`, the CLI receives `--mcp-config <tempfile>`, causing it to launch `mcp-server` as a child process. For `codex_cli`, which has no `--mcp-config` flag, the runner passes the same server entry as `-c mcp_servers.task-editor.*` config overrides on the command line, so no config file is written, concurrent runs can't clobber each other, and the user's own `CODEX_HOME` (login and session history) stays in use. For `opencode`, the entry goes into the inline `mcp` block of `OPENCODE_CONFIG_CONTENT`.
 4. The sidecar communicates over stdio using the MCP JSON-RPC protocol.
 5. The sidecar reads `RUN_ID`, `RESULT_FILE`, and `TRANSITIONS` from its environment (set by `MCPManager.Prepare()`).
 6. When `signal_complete` or `request_human` is called, the sidecar writes a result JSON file that the runner reads after the agent exits.
