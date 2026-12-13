@@ -108,6 +108,7 @@ func TestTasks_ListVerifications(t *testing.T) {
 	}
 	if err := q.UpsertRunVerification(ctx, gen.UpsertRunVerificationParams{
 		RunID: runID, TaskID: task.ID, Command: "make test", Status: "fail", ExitCode: &code, Output: "boom", Truncated: 1, DurationMs: 12,
+		HeadSha: "abc1234",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,5 +119,11 @@ func TestTasks_ListVerifications(t *testing.T) {
 	v := got[0]
 	if v["run_id"] != runID || v["status"] != "fail" || v["exit_code"] != float64(1) || v["truncated"] != true || v["output"] != "boom" || v["duration_ms"] != float64(12) {
 		t.Errorf("row = %v", v)
+	}
+	if sha, ok := v["head_sha"]; !ok || sha != "abc1234" {
+		t.Errorf("head_sha = %v (present %v)", sha, ok)
+	}
+	if reused, ok := v["reused_from_run_id"]; !ok || reused != nil {
+		t.Errorf("reused_from_run_id = %v (present %v)", reused, ok)
 	}
 }

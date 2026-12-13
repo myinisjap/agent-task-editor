@@ -2,7 +2,7 @@ import { CircleDollarSign } from 'lucide-react'
 import Icon from '../components/ui/Icon'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, type Task, type AgentRun, type TaskLabelHistoryEntry, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
+import { api, type Task, type AgentRun, type TaskLabelHistoryEntry, type RunVerification, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
 import { wsClient } from '../api/ws'
 import DesignTab from '../components/design/DesignTab'
 import BuildProgressPanel from '../components/design/BuildProgressPanel'
@@ -54,6 +54,7 @@ export default function TaskDetailPage() {
   const [task, setTask] = useState<Task | null>(null)
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [labelHistory, setLabelHistory] = useState<TaskLabelHistoryEntry[]>([])
+  const [verifications, setVerifications] = useState<RunVerification[]>([])
   const [sourceComments, setSourceComments] = useState<TaskSourceComment[]>([])
   const [humanDecisions, setHumanDecisions] = useState<TaskHumanDecision[]>([])
   const [rememberText, setRememberText] = useState<string | null>(null)
@@ -149,6 +150,15 @@ export default function TaskDetailPage() {
     }).catch(() => {})
   }, [id])
 
+
+  const refreshVerifications = useCallback(() => {
+    if (!id) return
+    const taskId = id
+    api.tasks.verifications(taskId).then((v) => {
+      if (currentIdRef.current !== taskId) return
+      setVerifications(v ?? [])
+    }).catch(() => {})
+  }, [id])
   const refreshSourceComments = useCallback(() => {
     if (!id) return
     const taskId = id
@@ -196,6 +206,7 @@ export default function TaskDetailPage() {
     setRuns([])
     setSelectedRun(null)
     setLabelHistory([])
+    setVerifications([])
     setSourceComments([])
     setHumanDecisions([])
     setRememberText(null)
@@ -205,6 +216,8 @@ export default function TaskDetailPage() {
     setTaskSaveError('')
     setWorkflow(null)
   }, [id])
+
+  useEffect(() => { refreshVerifications() }, [refreshVerifications])
 
   // Initial load
   useEffect(() => {
@@ -251,12 +264,14 @@ export default function TaskDetailPage() {
         refreshRuns()
         refreshComments()
         refreshLabelHistory()
+        refreshVerifications()
         refreshSourceComments()
         setVerificationKey((k) => k + 1)
         setDesignKey((k) => k + 1)
       } else if (event.type === 'task.design_revision' && event.payload.task_id === id) {
         setDesignKey((k) => k + 1)
       } else if (event.type === 'task.label_changed' && event.payload.task_id === id) {
+        refreshVerifications()
         setEditingTask(false)
         setCostWarning(null)
         refreshTask()
@@ -278,6 +293,7 @@ export default function TaskDetailPage() {
         refreshTask()
         refreshComments()
       } else if ((event.type === 'task.verification' || event.type === 'task.preview') && event.payload.task_id === id) {
+        if (event.type === 'task.verification' && event.payload.status !== 'running') refreshVerifications()
         setVerificationKey((k) => k + 1)
       } else if (event.type === 'task.review_comments_changed' && event.payload.task_id === id) {
         refreshComments()
@@ -302,7 +318,7 @@ export default function TaskDetailPage() {
       off()
       wsClient.unsubscribeTask(id)
     }
-  }, [id, refreshTask, refreshRuns, refreshComments, refreshLabelHistory, refreshSourceComments])
+  }, [id, refreshTask, refreshRuns, refreshComments, refreshLabelHistory, refreshVerifications, refreshSourceComments])
 
   const activeRun = runs.find((r) => r.id === selectedRun)
   const needsHuman = activeRun?.status === 'waiting_human' && activeRun.id !== retriedRunId
@@ -759,7 +775,7 @@ export default function TaskDetailPage() {
                 labels={workflow?.labels ?? []}
                 onMoved={(updated) => { setTask(updated); refreshRuns(); refreshLabelHistory() }}
               />
-              <LabelHistoryList history={labelHistory} labels={workflow?.labels} onRemember={canRemember ? setRememberText : undefined} onShouldHaveAsked={() => setShaOpen(true)} />
+              <LabelHistoryList history={labelHistory} verifications={verifications} labels={workflow?.labels} onRemember={canRemember ? setRememberText : undefined} onShouldHaveAsked={() => setShaOpen(true)} />
               <SourceCommentsList comments={sourceComments} />
             </DetailsDisclosure>
     </>

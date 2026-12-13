@@ -19,6 +19,14 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+
+- **Verification runs in task history**: Task Detail's label history now shows each verify-command run (pass/fail/timeout/error, exit code, duration, commit) in order with label transitions, updating live.
+
+### Fixed
+
+- `GET /tasks/{id}/verifications` now returns `head_sha` and `reused_from_run_id` as documented.
+
 ### Changed
 
 - **README and docs refreshed** for recent features: the README feature list now covers the design workflow, multi-repo change sets, task dependencies, steering, suggested ask rules, PR automation, lessons, repo map, skills, runtime pins, Health page sign-in and log archiving, and the board MCP connector; the hero GIF shows the current app. Corrected stale provider tables: `opencode` gets the task-editor MCP tools, `antigravity` has no MCP sidecar (outcome via the `OUTCOME:` marker), and `claude` receives image attachments as worktree files, not `--image`.

@@ -2,7 +2,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import Icon from '../ui/Icon'
 import { labelDisplayNameByName } from '../../lib/labelDisplay'
 import { useState } from 'react'
-import type { TaskLabelHistoryEntry, WorkflowLabel } from '../../api/client'
+import type { TaskLabelHistoryEntry, WorkflowLabel, RunVerification } from '../../api/client'
+import { STATUS_STYLE, formatDuration } from './VerificationPanel'
 
 // formatTimestamp renders a compact, locale-aware date/time for a history entry.
 function formatTimestamp(iso: string): string {
@@ -32,7 +33,7 @@ function triggerBadgeClass(trigger: string): string {
   }
 }
 
-function NotePanel({ note }: { note: string }) {
+function NotePanel({ note, title = 'note' }: { note: string; title?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="ml-2 border-l border-border pl-2">
@@ -41,7 +42,7 @@ function NotePanel({ note }: { note: string }) {
         className="flex items-center gap-1 text-xs text-fg-subtle hover:text-fg-muted w-full text-left py-0.5"
       >
         <Icon icon={open ? ChevronDown : ChevronRight} size="sm" />
-        <span>note</span>
+        <span>{title}</span>
       </button>
       {open && (
         <pre className="text-xs text-fg-muted bg-surface-sunken rounded p-2 mt-1 whitespace-pre-wrap max-h-48 overflow-y-auto font-sans">
@@ -56,50 +57,61 @@ function NotePanel({ note }: { note: string }) {
 // named tokens (API_TOKENS) are configured and the actor is empty.
 export default function LabelHistoryList({
   history,
+  verifications,
   labels,
   onRemember,
   onShouldHaveAsked,
 }: {
   history: TaskLabelHistoryEntry[]
+  verifications?: RunVerification[]
   labels?: WorkflowLabel[]
   onRemember?: (text: string) => void
   onShouldHaveAsked?: () => void
 }) {
-  if (history.length === 0) return null
+  const verifs = verifications ?? []
+  if (history.length === 0 && verifs.length === 0) return null
+  type Item = { kind: 'label'; entry: TaskLabelHistoryEntry; t: number } | { kind: 'verify'; v: RunVerification; t: number }
+  const ts = (s: string) => { const n = Date.parse(s); return Number.isNaN(n) ? 0 : n }
+  const items: Item[] = [
+    ...history.map((entry): Item => ({ kind: 'label', entry, t: ts(entry.created_at) })),
+    ...[...verifs].reverse().map((v): Item => ({ kind: 'verify', v, t: ts(v.created_at) })),
+  ].sort((a, b) => a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'verify' ? -1 : 1))
 
   return (
     <div>
       <p className="text-xs text-fg-subtle mb-2">Label history</p>
       <div className="flex flex-col gap-1">
-        {history.map((entry) => (
-          <div key={entry.id} className="text-xs px-2 py-1.5 rounded text-fg-muted">
+        {items.map((item) => item.kind === 'verify' ? (
+          <VerificationRow key={`verify-${item.v.run_id}`} v={item.v} />
+        ) : (
+          <div key={item.entry.id} className="text-xs px-2 py-1.5 rounded text-fg-muted">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate">
-                {entry.from_label ? (
+                {item.entry.from_label ? (
                   <>
-                    <span>{labelDisplayNameByName(entry.from_label, labels)}</span>
+                    <span>{labelDisplayNameByName(item.entry.from_label, labels)}</span>
                     <span className="mx-1 text-fg-subtle">→</span>
                   </>
                 ) : null}
-                <span className="text-fg">{labelDisplayNameByName(entry.to_label, labels)}</span>
+                <span className="text-fg">{labelDisplayNameByName(item.entry.to_label, labels)}</span>
               </span>
-              <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] ${isPolicy(entry) ? 'bg-teal-900/60 text-teal-200' : isSync(entry) ? 'bg-border text-fg-muted' : triggerBadgeClass(entry.trigger)}`}>
-                {isPolicy(entry) ? 'Approved by policy' : isSync(entry) ? (isAutoMerge(entry) ? 'Auto-merge' : 'PR feedback') : entry.trigger}
+              <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] ${isPolicy(item.entry) ? 'bg-teal-900/60 text-teal-200' : isSync(item.entry) ? 'bg-border text-fg-muted' : triggerBadgeClass(item.entry.trigger)}`}>
+                {isPolicy(item.entry) ? 'Approved by policy' : isSync(item.entry) ? (isAutoMerge(item.entry) ? 'Auto-merge' : 'PR feedback') : item.entry.trigger}
               </span>
             </div>
             <div className="text-fg-subtle text-[11px] mt-0.5 flex items-center gap-1">
-              <span>{formatTimestamp(entry.created_at)}</span>
-              {entry.trigger === 'human' && (
-                <span>· {isPolicy(entry) ? 'by policy' : isSync(entry) ? (isAutoMerge(entry) ? 'by auto-merge' : 'by PR feedback sync') : `by ${entry.actor_id ? entry.actor_id : 'you'}`}</span>
+              <span>{formatTimestamp(item.entry.created_at)}</span>
+              {item.entry.trigger === 'human' && (
+                <span>· {isPolicy(item.entry) ? 'by policy' : isSync(item.entry) ? (isAutoMerge(item.entry) ? 'by auto-merge' : 'by PR feedback sync') : `by ${item.entry.actor_id ? item.entry.actor_id : 'you'}`}</span>
               )}
-              {entry.trigger !== 'human' && entry.actor_id && (
-                <span className="font-mono">· {entry.actor_id.slice(0, 8)}</span>
+              {item.entry.trigger !== 'human' && item.entry.actor_id && (
+                <span className="font-mono">· {item.entry.actor_id.slice(0, 8)}</span>
               )}
             </div>
-            {entry.note && (isPolicy(entry)
-              ? <p data-testid="policy-note" className="ml-2 mt-0.5 text-[11px] text-fg-muted border-l border-border pl-2">{entry.note}</p>
-              : <NotePanel note={entry.note} />)}
-            {onShouldHaveAsked && isPolicy(entry) && (
+            {item.entry.note && (isPolicy(item.entry)
+              ? <p data-testid="policy-note" className="ml-2 mt-0.5 text-[11px] text-fg-muted border-l border-border pl-2">{item.entry.note}</p>
+              : <NotePanel note={item.entry.note} />)}
+            {onShouldHaveAsked && isPolicy(item.entry) && (
               <button
                 type="button"
                 onClick={onShouldHaveAsked}
@@ -108,9 +120,9 @@ export default function LabelHistoryList({
                 Should have asked
               </button>
             )}
-            {onRemember && entry.trigger === 'human' && entry.actor_id !== 'policy' && !isSync(entry) && entry.note && (
+            {onRemember && item.entry.trigger === 'human' && item.entry.actor_id !== 'policy' && !isSync(item.entry) && item.entry.note && (
               <button
-                onClick={() => onRemember(entry.note ?? '')}
+                onClick={() => onRemember(item.entry.note ?? '')}
                 aria-label="Remember for this repo"
                 className="ml-2 mt-0.5 text-[11px] text-blue-400 hover:text-blue-300 hover:underline"
               >
@@ -120,6 +132,28 @@ export default function LabelHistoryList({
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+function VerificationRow({ v }: { v: RunVerification }) {
+  const style = STATUS_STYLE[v.status] ?? { label: `Verification ${v.status}`, cls: 'bg-border text-fg-muted border-border' }
+  return (
+    <div data-testid="history-verification" className="text-xs px-2 py-1.5 rounded text-fg-muted">
+      <div className="flex items-center justify-between gap-2">
+        <span className={`px-1.5 py-0.5 rounded border text-[11px] ${style.cls}`}>{style.label}</span>
+        <span className="shrink-0 text-[11px] text-fg-subtle">
+          {v.exit_code != null ? `exit ${v.exit_code} · ` : ''}
+          {v.reused_from_run_id ? (
+            <>reused from earlier run <span className="font-mono">{v.reused_from_run_id.slice(0, 8)}</span></>
+          ) : formatDuration(v.duration_ms)}
+        </span>
+      </div>
+      <div className="text-fg-subtle text-[11px] mt-0.5 flex items-center gap-1">
+        <span>{formatTimestamp(v.created_at)}</span>
+        {v.head_sha && <span className="font-mono">· {v.head_sha.slice(0, 7)}</span>}
+      </div>
+      <NotePanel title="output" note={v.output || '(no output)'} />
     </div>
   )
 }

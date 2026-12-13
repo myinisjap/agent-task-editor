@@ -87,6 +87,9 @@ type runVerificationJSON struct {
 	Truncated  bool      `json:"truncated"`
 	DurationMs int64     `json:"duration_ms"`
 	CreatedAt  time.Time `json:"created_at"`
+
+	HeadSha         string  `json:"head_sha"`
+	ReusedFromRunID *string `json:"reused_from_run_id"`
 }
 
 const maxTaskVerifications = 20
@@ -107,6 +110,7 @@ func (h *TasksHandler) ListVerifications(w http.ResponseWriter, r *http.Request)
 			RunID: v.RunID, TaskID: v.TaskID, Command: v.Command, Status: v.Status,
 			ExitCode: v.ExitCode, Output: v.Output, Truncated: v.Truncated != 0,
 			DurationMs: v.DurationMs, CreatedAt: v.CreatedAt,
+			HeadSha: v.HeadSha, ReusedFromRunID: v.ReusedFromRunID,
 		})
 	}
 	JSON(w, http.StatusOK, out)
