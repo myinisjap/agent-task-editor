@@ -18,7 +18,7 @@ export const VERIFICATION_TONE: Record<RunVerification['status'], BadgeTone> = {
   error: 'warning',
 }
 
-function formatDuration(ms: number): string {
+export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`
   return `${(ms / 1000).toFixed(1)}s`
 }
