@@ -332,6 +332,14 @@ token from `~/.claude/.credentials.json` (i.e. it requires a Claude Max/Pro
 account authenticated via `claude login` — a bare `ANTHROPIC_API_KEY`
 does not produce this file).
 
+Accounts with a monthly credit limit (Team/Enterprise) also report an
+`extra_usage` object (`is_enabled`, `monthly_limit`, `used_credits`,
+`utilization`); it is shown as "Monthly credits $used / $limit (N%)" (values
+in USD). 5-hour/weekly bars are hidden when the account has no such window
+(`five_hour`/`seven_day` null). The `extra_usage` field names come from
+third-party clients and are undocumented, so parsing is best-effort and a
+missing or oddly-shaped object never fails the fetch.
+
 It is unrelated to the "Cost & usage" section further down the Dashboard,
 which aggregates token/cost totals from this app's own `agent_runs` table.
 
