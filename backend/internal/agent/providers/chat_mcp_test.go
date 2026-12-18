@@ -260,3 +260,29 @@ func TestChatMCPProvisioner_Antigravity_EmptyWorkDir(t *testing.T) {
 		t.Error("expected error")
 	}
 }
+
+func TestChatMCPProvisioner_Antigravity_TrackedButDeletedConfigNotWritten(t *testing.T) {
+	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
+	dir := agyGitRepo(t)
+	file := filepath.Join(dir, ".agents", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`{"sentinel":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitcmd.Run(context.Background(), dir, "add", ".agents/mcp_config.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	_, _, cleanup, err := p("antigravity", "sess-agy4", dir)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	cleanup()
+	if _, serr := os.Stat(file); !os.IsNotExist(serr) {
+		t.Error("file must not be written when path is tracked")
+	}
+}

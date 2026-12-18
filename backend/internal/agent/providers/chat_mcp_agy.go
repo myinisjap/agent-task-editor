@@ -29,11 +29,12 @@ func writeAgyWorkspaceMCP(workDir string, entry mcpServerEntry, revoke func()) (
 	file := filepath.Join(dir, "mcp_config.json")
 	ctx := context.Background()
 
-	if _, err := os.Stat(file); err == nil {
-		if gitcmd.Run(ctx, workDir, "ls-files", "--error-unmatch", "--", ".agents/mcp_config.json") == nil {
-			revoke()
-			return nil, fmt.Errorf("repo has its own .agents/mcp_config.json; board tools not wired for agy")
-		}
+	// Run the tracked check regardless of whether the file exists on disk: a
+	// tracked-but-deleted file would otherwise get a token written into a
+	// tracked path that `git add -A` stages.
+	if gitcmd.Run(ctx, workDir, "ls-files", "--error-unmatch", "--", ".agents/mcp_config.json") == nil {
+		revoke()
+		return nil, fmt.Errorf("repo has its own .agents/mcp_config.json; board tools not wired for agy")
 	}
 
 	data, err := json.Marshal(map[string]map[string]agyMCPServerEntry{
