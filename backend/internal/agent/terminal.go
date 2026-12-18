@@ -23,7 +23,7 @@ import (
 // ChatMCPProvisioner builds the per-provider CLI wiring that exposes extra MCP
 // tools to an interactive chat session — currently the board server
 // (list_repos / list_workflows / create_task), which lets a chat work through a
-// plan and create tickets. Given the session's provider and id, it returns
+// plan and create tickets. Given the session's provider, id and working directory (its worktree, which provisioners may use for workspace config files), it returns
 // additional CLI args, additional environment entries ("KEY=VALUE"), and a
 // cleanup func (always non-nil) to remove any temp files it created, called when
 // the CLI process exits.
@@ -31,7 +31,7 @@ import (
 // It is injected from cmd/server with an implementation in the providers package
 // so this package stays free of provider-specific MCP config shapes. A nil
 // provisioner (the default) leaves chat sessions exactly as before.
-type ChatMCPProvisioner func(provider, sessionID string) (args []string, env []string, cleanup func(), err error)
+type ChatMCPProvisioner func(provider, sessionID, workDir string) (args []string, env []string, cleanup func(), err error)
 
 // EnvAllowlistFunc returns the allowlisted subset of the backend's own
 // environment for the given provider — the base env for that provider's CLI
@@ -268,7 +268,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	var extraEnv []string
 	var cleanup func()
 	if m.ChatMCP != nil {
-		mcpArgs, mcpEnv, cl, perr := m.ChatMCP(provider, sessionID)
+		mcpArgs, mcpEnv, cl, perr := m.ChatMCP(provider, sessionID, repoPath)
 		if perr != nil {
 			slog.Warn("chat MCP provisioning failed; continuing without board tools", "session_id", sessionID, "err", perr)
 		} else {

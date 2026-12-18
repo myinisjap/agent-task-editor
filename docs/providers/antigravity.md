@@ -77,11 +77,16 @@ generated). **Unverified:** agy's matching semantics changed between builds, so 
 ## MCP task tools
 
 The task-editor sidecar is **not wired** for agy. agy 1.5.22 rejects an `mcpServers` key in `--settings`
-(`Error: --settings: unknown setting "mcpServers"`) and reads MCP servers only from the global
-`~/.gemini/config/mcp_config.json` or a plugin's `mcp_config.json`. ate does not write the global file because parallel
+(`Error: --settings: unknown setting "mcpServers"`) and reads MCP servers only from config files: the global
+`~/.gemini/config/mcp_config.json`, the workspace `<workspace>/.agents/mcp_config.json`, or a plugin's `mcp_config.json`. ate does not write the global file because parallel
 runs would race on it. The run outcome comes from the `OUTCOME: success|failure` text marker; the task tools
 (`update_task_notes`, `request_human`, subtasks, `resolve_comment`) are unavailable. The `mcp(task-editor/*)` allow
-rule is still emitted and harmless. The interactive chat terminal has no board MCP either.
+rule is still emitted and harmless (a workspace `.agents/mcp_config.json` is a possible future route for the sidecar).
+
+The interactive chat terminal **does** get the board tools (`task-editor-board`) via a per-session workspace
+`.agents/mcp_config.json` written into the session worktree. It holds a scoped token, is git-excluded, and is removed on
+session cleanup. If the repo tracks its own `.agents/mcp_config.json`, ate leaves it alone and the chat runs without
+board tools (a warning is logged). agy may prompt before an MCP tool call.
 
 ## Stream shape
 

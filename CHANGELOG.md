@@ -28,6 +28,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Antigravity chat board tools**: Antigravity chat sessions now get the board MCP tools via a per-session workspace `.agents/mcp_config.json` (skipped if the repo tracks its own).
 - Verification output no longer shows raw ANSI color codes (e.g. `[2m…[22m`). The backend strips escape sequences from captured verify output, and the Task Detail panel cleans up output already stored.
 
 - The agent config page's label picker now lists the agent-triggerable labels of every workflow, not just the default one, so agents can be assigned to labels of newly created workflows. Labels only a human moves tasks out of are no longer offered.

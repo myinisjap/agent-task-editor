@@ -33,6 +33,8 @@ const boardMCPServerName = "task-editor-board"
 // The wiring mirrors the task sidecar's per-provider mechanisms:
 //   - claude / qwen_code: a per-session --mcp-config JSON file
 //   - codex_cli: per-session `-c mcp_servers.<name>.*` config overrides
+//   - antigravity: a per-session workspace <worktree>/.agents/mcp_config.json
+//     (agy reads workspace MCP config; skipped if the repo tracks that file)
 //   - anything else (e.g. opencode): no injection (no per-invocation mechanism)
 //
 // toolProfile (MCP_BOARD_TOOL_PROFILE) is passed to mcp-board as TOOL_PROFILE;
@@ -56,12 +58,15 @@ func NewChatMCPProvisioner(binary, backendURL string, toolProfile ...string) age
 	if tokenProfile == "create" {
 		tokenProfile = ""
 	}
-	return func(provider, sessionID string) ([]string, []string, func(), error) {
+	return func(provider, sessionID, workDir string) ([]string, []string, func(), error) {
 		noop := func() {}
 		switch provider {
-		case "claude", "qwen_code", "codex_cli":
+		case "claude", "qwen_code", "codex_cli", "antigravity":
 		default:
 			return nil, nil, noop, nil
+		}
+		if provider == "antigravity" && workDir == "" {
+			return nil, nil, noop, fmt.Errorf("antigravity chat mcp needs a working directory")
 		}
 		token, err := scopedtoken.Default.Issue(scopedtoken.Grant{Kind: scopedtoken.KindChat, Chat: sessionID, Profile: tokenProfile})
 		if err != nil {
@@ -113,6 +118,13 @@ func NewChatMCPProvisioner(binary, backendURL string, toolProfile ...string) age
 			// -c overrides, not a per-session CODEX_HOME: that would hide the
 			// user's `codex login` and session history (see codexMCPConfigArgs).
 			return codexMCPConfigArgs(boardMCPServerName, entry), nil, revoke, nil
+
+		case "antigravity":
+			cleanup, err := writeAgyWorkspaceMCP(workDir, entry, revoke)
+			if err != nil {
+				return nil, nil, noop, err
+			}
+			return nil, nil, cleanup, nil
 		}
 		return nil, nil, noop, nil
 	}

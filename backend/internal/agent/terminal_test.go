@@ -164,7 +164,7 @@ func TestTerminalManager_ChatMCPInjectsEnv(t *testing.T) {
 
 	var gotProvider, gotSession string
 	cleanupCalled := make(chan struct{}, 1)
-	m.ChatMCP = func(provider, sid string) ([]string, []string, func(), error) {
+	m.ChatMCP = func(provider, sid, workDir string) ([]string, []string, func(), error) {
 		gotProvider, gotSession = provider, sid
 		return nil, []string{"ATE_BOARD_TEST=zzz42"}, func() { cleanupCalled <- struct{}{} }, nil
 	}
