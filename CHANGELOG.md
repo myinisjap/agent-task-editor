@@ -26,6 +26,7 @@ triggers the "Release" workflow the same way.
 ### Fixed
 
 - The agent config page's label picker now lists the agent-triggerable labels of every workflow, not just the default one, so agents can be assigned to labels of newly created workflows. Labels only a human moves tasks out of are no longer offered.
+- The workflow editor no longer refuses to save the seeded "PR review" workflow. Its `done` -> `pr-review` re-review transition was flagged as a terminal label with outgoing transitions; the editor now allows human-triggered (reopen) transitions out of a terminal label and still rejects `agent` and `both` ones.
 - `GET /tasks/{id}/verifications` now returns `head_sha` and `reused_from_run_id` as documented.
 
 ### Changed

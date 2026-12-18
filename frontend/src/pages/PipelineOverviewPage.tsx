@@ -103,7 +103,7 @@ export default function PipelineOverviewPage() {
     return validateWorkflow({
       name: draft.name,
       labels: draft.labels.map((l, i) => ({ name: l.name, sortOrder: i, isTerminal: l.is_terminal, agentIgnore: l.agent_ignore })),
-      transitions: draft.transitions.map((t) => ({ from: t.from_label, to: t.to_label })),
+      transitions: draft.transitions.map((t) => ({ from: t.from_label, to: t.to_label, trigger: t.trigger_type })),
     }).filter((w) => w.message.includes('not reachable'))
   }, [draft])
   const taskCounts = useMemo(() => {
