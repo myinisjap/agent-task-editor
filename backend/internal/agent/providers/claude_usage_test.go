@@ -170,3 +170,62 @@ func containsToken(s, tok string) bool {
 		return false
 	})()
 }
+
+func fetchUsageBody(t *testing.T, body string) *ClaudeUsage {
+	t.Helper()
+	withFakeClaudeHome(t, "tok")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	old := claudeUsageBaseURL
+	claudeUsageBaseURL = srv.URL
+	defer func() { claudeUsageBaseURL = old }()
+	u, err := FetchClaudeUsage(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	return u
+}
+
+func TestFetchClaudeUsage_WindowsOnly(t *testing.T) {
+	u := fetchUsageBody(t, `{"five_hour":{"utilization":10},"seven_day":{"utilization":20}}`)
+	if !u.FiveHourAvailable || !u.WeeklyAvailable || u.MonthlyCreditsEnabled || u.MonthlyCreditsLimit != 0 {
+		t.Errorf("unexpected %+v", u)
+	}
+}
+
+func TestFetchClaudeUsage_ExtraUsageOnlyInts(t *testing.T) {
+	u := fetchUsageBody(t, `{"five_hour":null,"seven_day":null,"extra_usage":{"is_enabled":true,"monthly_limit":500,"used_credits":125,"utilization":25}}`)
+	if u.FiveHourAvailable || u.WeeklyAvailable || !u.MonthlyCreditsEnabled ||
+		u.MonthlyCreditsUsed != 125 || u.MonthlyCreditsLimit != 500 || u.MonthlyCreditsPercent != 25 {
+		t.Errorf("unexpected %+v", u)
+	}
+}
+
+func TestFetchClaudeUsage_ExtraUsageComputedPercent(t *testing.T) {
+	u := fetchUsageBody(t, `{"extra_usage":{"is_enabled":true,"monthly_limit":150,"used_credits":37.5}}`)
+	if u.MonthlyCreditsPercent != 25 {
+		t.Errorf("percent = %v", u.MonthlyCreditsPercent)
+	}
+	u = fetchUsageBody(t, `{"extra_usage":{"monthly_limit":100,"used_credits":250}}`)
+	if !u.MonthlyCreditsEnabled || u.MonthlyCreditsPercent != 100 {
+		t.Errorf("unexpected %+v", u)
+	}
+}
+
+func TestFetchClaudeUsage_ExtraUsageDisabled(t *testing.T) {
+	u := fetchUsageBody(t, `{"extra_usage":{"is_enabled":false,"monthly_limit":100,"used_credits":5}}`)
+	if u.MonthlyCreditsEnabled {
+		t.Errorf("expected disabled: %+v", u)
+	}
+}
+
+func TestFetchClaudeUsage_MalformedExtraUsage(t *testing.T) {
+	for _, extra := range []string{`"oops"`, `[1,2]`, `{"monthly_limit":"abc","is_enabled":"yes"}`} {
+		u := fetchUsageBody(t, `{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"extra_usage":`+extra+`}`)
+		if !u.FiveHourAvailable || u.FiveHourPercent != 10 || u.WeeklyPercent != 20 || u.MonthlyCreditsEnabled || u.MonthlyCreditsLimit != 0 {
+			t.Errorf("extra=%s unexpected %+v", extra, u)
+		}
+	}
+}
