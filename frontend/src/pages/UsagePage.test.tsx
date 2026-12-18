@@ -3,12 +3,13 @@
 // cost-by-repo table render from the dashboard payload's global_cost_budget
 // / cost_by_repo fields, and stay hidden when those fields are absent
 // (no cap configured / no repo spend recorded).
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import UsagePage from './UsagePage'
 
 const dashboardGetMock = vi.fn()
+const providerUsageMock = vi.fn()
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
@@ -16,6 +17,7 @@ vi.mock('../api/client', async () => {
     ...actual,
     api: {
       dashboard: { get: (...args: unknown[]) => dashboardGetMock(...args) },
+      providerUsage: { get: (...args: unknown[]) => providerUsageMock(...args) },
     },
   }
 })
@@ -35,6 +37,11 @@ function renderPage() {
 }
 
 describe('UsagePage global spend ceiling', () => {
+  beforeEach(() => {
+    providerUsageMock.mockReset()
+    providerUsageMock.mockResolvedValue({ pools: [] })
+  })
+
   it('renders daily and monthly progress bars with the forecast when a cap is configured', async () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
@@ -169,5 +176,69 @@ describe('UsagePage global spend ceiling', () => {
     await waitFor(() => expect(screen.getByText('Claude usage')).toBeInTheDocument())
     expect(screen.getByText(/Usage temporarily unavailable/)).toBeInTheDocument()
     expect(screen.queryByText('No usage data yet.')).not.toBeInTheDocument()
+  })
+})
+
+describe('UsagePage monthly credits', () => {
+  beforeEach(() => {
+    providerUsageMock.mockReset()
+    providerUsageMock.mockResolvedValue({ pools: [] })
+  })
+
+  const emptyDash = {
+    label_counts: {},
+    workflow_label_counts: {},
+    active_agents: [],
+    intervention_queue: [],
+    cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
+    cost_by_provider: [],
+    agent_config_stats: [],
+    cost_by_day: [],
+    cost_by_task: [],
+    cost_by_repo: [],
+    claude_usage: { available: false, five_hour_percent: 0, weekly_percent: 0 },
+    repo_concurrency: [],
+  }
+  const pool = (over: Record<string, unknown>) => ({
+    pool: 'claude:login',
+    provider_config_ids: ['a'],
+    provider_config_names: ['Main Claude'],
+    limit_usd: 100,
+    spent_usd: 85,
+    percent: 85,
+    reset_day: 1,
+    period_start: '2025-03-01T00:00:00Z',
+    resets_at: '2025-04-01T00:00:00Z',
+    unpriced_run_count: 0,
+    exhausted: false,
+    ...over,
+  })
+
+  it('renders a row per limited pool, amber at 85% with the reset date', async () => {
+    dashboardGetMock.mockResolvedValue(emptyDash)
+    providerUsageMock.mockResolvedValue({ pools: [pool({})] })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Monthly credits', { selector: 'h2' })).toBeInTheDocument())
+    expect(screen.getByText('Main Claude')).toBeInTheDocument()
+    const amount = screen.getByText(/\$85\.00 \/ \$100\.00 \(85%\)/)
+    expect(amount.textContent).toContain('resets Apr 1')
+    expect(amount.className).toContain('text-warning')
+    expect(screen.queryByText(/unpriced/i)).not.toBeInTheDocument()
+  })
+
+  it('is red at 100% and flags unpriced runs', async () => {
+    dashboardGetMock.mockResolvedValue(emptyDash)
+    providerUsageMock.mockResolvedValue({ pools: [pool({ spent_usd: 100, percent: 100, exhausted: true, unpriced_run_count: 3 })] })
+    renderPage()
+    const amount = await screen.findByText(/\$100\.00 \/ \$100\.00 \(100%\)/)
+    expect(amount.className).toContain('text-danger')
+    expect(screen.getByText(/Some runs unpriced \(3\)/)).toBeInTheDocument()
+  })
+
+  it('shows no section when no pool has a limit', async () => {
+    dashboardGetMock.mockResolvedValue(emptyDash)
+    renderPage()
+    await waitFor(() => expect(providerUsageMock).toHaveBeenCalled())
+    expect(screen.queryByText('Monthly credits', { selector: 'h2' })).not.toBeInTheDocument()
   })
 })

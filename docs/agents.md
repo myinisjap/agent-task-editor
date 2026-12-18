@@ -100,6 +100,8 @@ and chat sessions rather than each owning its own copy.
 | `name` | Human-readable name |
 | `provider` | Provider string — see [Providers](#providers) below |
 | `model` | Model identifier (e.g. `claude-sonnet-4-6`, `gpt-4o`) |
+| `monthly_credit_limit_usd` | Optional monthly spend allowance in USD for this provider's account; `null`/`0` = no limit. See [Monthly credit limits](#monthly-credit-limits). |
+| `credit_reset_day` | Day of month (1-28, UTC midnight) the allowance resets; default `1`. |
 | `env` | JSON object of additional environment variables merged into the provider CLI/API process's environment. **Write-only over the API** — see [Environment Variable Security](#environment-variable-security) below: reads always mask every value as `"***"` (key names stay visible), and writes treat `"***"` as "keep the existing value", any other value as an overwrite, and an omitted key as a delete. |
 
 Both an agent config (`agent_configs.provider_config_id`) and a chat session
@@ -213,6 +215,52 @@ Settings that only some providers support (plugins, `effort`,
 `permission_mode`, MCP servers, command filters, ...) apply where the provider
 supports them and are ignored elsewhere. The agent config editor warns, per
 provider in the list, about the settings that provider will ignore.
+
+### Monthly credit limits
+
+Many corporate setups give a provider a **monthly credit allowance** (an API
+key or gateway with a $X/month budget, an Enterprise seat, an org budget)
+instead of hourly/weekly windows, and the CLIs don't report it. ATE tracks it
+itself from what its own runs spend and stops sending work to an account that
+has used it up, so the [provider list](#provider-list) fallbacks take over.
+
+- **Config**: `monthly_credit_limit_usd` (empty/`0` = no limit) and
+  `credit_reset_day` (1-28) on the provider config, set on the Providers page
+  ("Monthly credit limit ($)", "Resets on day"). The period runs from
+  00:00 UTC on the reset day to 00:00 UTC on the same day of the next month
+  (days above 28 are not allowed so every month has the day). Day 1 is the
+  calendar month.
+- **Tracking**: per [usage pool](#provider-list) (one account), the sum of
+  `agent_runs.cost_usd` for runs created in the current period whose
+  `provider_config_id` maps to that pool. Provider configs that share a pool
+  (e.g. several `claude` configs on the same `claude login`) share one total,
+  including configs that have no limit of their own. Spend is keyed on the
+  run's `created_at` (like the global ceiling), so a long run that started
+  before a reset counts in the earlier period. Only runs recorded on
+  `agent_runs` count; chat sessions and other non-dispatch uses are not gated.
+- **Several limits in one pool**: the pool's limit is the **smallest non-zero**
+  limit among its configs, and its reset day is that of the config whose limit
+  won (the smallest day on a tie). `null`/`0` means "no limit", not "zero budget".
+- **Unpriced runs**: runs with unknown cost (an unpriced model) count as $0.
+  The Usage page and `GET /providers/usage` flag them (`unpriced_run_count`),
+  so treat the figure as a lower bound.
+- **Enforcement**: at dispatch, a pool whose spend has reached its limit is
+  skipped exactly like a rate-limited one: the next provider in the agent
+  config's list (or its ladder rung) is tried, then lower-priority agent
+  configs. Nothing is written to the task, so **no retry is spent**. Runs that
+  are already in flight are never cancelled when the limit is crossed. A human
+  reply (`DispatchReply`) is deliberately not gated, like the cost-budget guard.
+  The check uses one aggregate query per sweep; if it fails the dispatcher logs
+  and **fails open** (no credit blocks that sweep).
+- **Waiting tasks**: when no provider is available only because pools are out of
+  credits, the task shows the `credit_limit` block reason
+  ("Monthly credits used up ($500.00 / $500.00) until Jan 1") with `clears_at`
+  set to the reset. If any provider is rate-limited too, `rate_limited` wins.
+  The block reason reads the dispatcher's last sweep snapshot, so it can lag a
+  provider-config edit by up to one sweep.
+- **API / events**: `GET /api/v1/providers/usage` returns the state of every
+  pool with a limit; a `provider.credits_changed` WebSocket event is published
+  when a pool becomes exhausted or available again (not every sweep).
 
 ## Per-Repo Concurrency Limits
 

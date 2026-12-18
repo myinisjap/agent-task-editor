@@ -5,11 +5,14 @@ import { useDashboard } from '../lib/useDashboard'
 import HelpModal from '../components/shared/HelpModal'
 import { UsageHelp } from '../components/shared/pageHelp'
 import { UsageBar, CostBudgetBar } from '../components/insights/UsageBars'
+import MonthlyCreditRow from '../components/shared/MonthlyCreditRow'
+import { useProviderCredits } from '../lib/useProviderCredits'
 
 export default function UsagePage() {
   const navigate = useNavigate()
   const { dash } = useDashboard()
   const [showHelp, setShowHelp] = useState(false)
+  const { pools: creditPools } = useProviderCredits()
 
   return (
     <PageFrame title="Cost & Usage" help={{ onClick: () => setShowHelp(true), title: 'About cost & usage' }}>
@@ -77,6 +80,18 @@ export default function UsagePage() {
                 forecast={dash.global_cost_budget.monthly_forecast_usd}
               />
             )}
+          </div>
+        </section>
+      )}
+
+      {/* Per-pool monthly credit allowance (provider config monthly_credit_limit_usd) */}
+      {creditPools.length > 0 && (
+        <section className="mb-8">
+          <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide mb-3">Monthly credits</h2>
+          <div className="bg-surface-raised rounded-lg border border-border p-4 flex flex-col gap-4">
+            {creditPools.map((p) => (
+              <MonthlyCreditRow key={p.pool} credit={p} label={p.provider_config_names.join(', ')} />
+            ))}
           </div>
         </section>
       )}

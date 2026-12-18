@@ -25,6 +25,7 @@ func setupProvidersRouter(t *testing.T) (http.Handler, *gen.Queries) {
 	agentsH := handlers.NewAgentsHandler(q, db.SQL())
 
 	r := chi.NewRouter()
+	r.Get("/providers/usage", h.Usage)
 	r.Get("/provider-configs", h.List)
 	r.Post("/provider-configs", h.Create)
 	r.Get("/provider-configs/{id}", h.Get)
@@ -662,5 +663,99 @@ func TestProviderConfigsDelete_BlockedWhenReferencedByLadder(t *testing.T) {
 	router.ServeHTTP(w2, req)
 	if w2.Code != http.StatusConflict {
 		t.Fatalf("expected 409, got %d: %s", w2.Code, w2.Body.String())
+	}
+}
+
+func TestProviderConfigs_CreditFields_RoundTripAndDefaults(t *testing.T) {
+	router, _ := setupProvidersRouter(t)
+
+	// Defaults: no limit, reset day 1.
+	w := postJSON(t, router, "/provider-configs", map[string]any{"name": "d", "provider": "claude"})
+	var def gen.ProviderConfig
+	_ = json.NewDecoder(w.Body).Decode(&def)
+	if w.Code != http.StatusCreated || def.MonthlyCreditLimitUsd != nil || def.CreditResetDay != 1 {
+		t.Fatalf("defaults: %d %+v", w.Code, def)
+	}
+
+	w = postJSON(t, router, "/provider-configs", map[string]any{
+		"name": "c", "provider": "claude", "monthly_credit_limit_usd": 500.5, "credit_reset_day": 15,
+	})
+	var cfg gen.ProviderConfig
+	_ = json.NewDecoder(w.Body).Decode(&cfg)
+	if w.Code != http.StatusCreated || cfg.MonthlyCreditLimitUsd == nil || *cfg.MonthlyCreditLimitUsd != 500.5 || cfg.CreditResetDay != 15 {
+		t.Fatalf("create: %d %+v", w.Code, cfg)
+	}
+
+	// Update without the fields keeps them.
+	w = putJSON(t, router, "/provider-configs/"+cfg.ID, map[string]any{"name": "renamed"})
+	var kept gen.ProviderConfig
+	_ = json.NewDecoder(w.Body).Decode(&kept)
+	if w.Code != http.StatusOK || kept.MonthlyCreditLimitUsd == nil || *kept.MonthlyCreditLimitUsd != 500.5 || kept.CreditResetDay != 15 {
+		t.Fatalf("keep: %d %+v", w.Code, kept)
+	}
+
+	// Update changes them; 0 clears the limit.
+	w = putJSON(t, router, "/provider-configs/"+cfg.ID, map[string]any{"monthly_credit_limit_usd": 0, "credit_reset_day": 28})
+	var upd gen.ProviderConfig
+	_ = json.NewDecoder(w.Body).Decode(&upd)
+	if w.Code != http.StatusOK || upd.MonthlyCreditLimitUsd != nil || upd.CreditResetDay != 28 {
+		t.Fatalf("update: %d %+v", w.Code, upd)
+	}
+}
+
+func TestProviderConfigs_CreditFields_Validation(t *testing.T) {
+	router, _ := setupProvidersRouter(t)
+	for name, body := range map[string]map[string]any{
+		"day 0":          {"name": "x", "provider": "claude", "credit_reset_day": 0},
+		"day 29":         {"name": "x", "provider": "claude", "credit_reset_day": 29},
+		"negative limit": {"name": "x", "provider": "claude", "monthly_credit_limit_usd": -1},
+	} {
+		if w := postJSON(t, router, "/provider-configs", body); w.Code != http.StatusBadRequest {
+			t.Errorf("create %s: got %d, want 400", name, w.Code)
+		}
+	}
+	w := postJSON(t, router, "/provider-configs", map[string]any{"name": "ok", "provider": "claude"})
+	var cfg gen.ProviderConfig
+	_ = json.NewDecoder(w.Body).Decode(&cfg)
+	if w := putJSON(t, router, "/provider-configs/"+cfg.ID, map[string]any{"credit_reset_day": 29}); w.Code != http.StatusBadRequest {
+		t.Errorf("update day 29: got %d", w.Code)
+	}
+	if w := putJSON(t, router, "/provider-configs/"+cfg.ID, map[string]any{"monthly_credit_limit_usd": -5}); w.Code != http.StatusBadRequest {
+		t.Errorf("update negative: got %d", w.Code)
+	}
+}
+
+func TestProviderUsage_ListsLimitedPools(t *testing.T) {
+	router, q := setupProvidersRouter(t)
+	empty := httptest.NewRecorder()
+	router.ServeHTTP(empty, httptest.NewRequest(http.MethodGet, "/providers/usage", nil))
+	if empty.Code != http.StatusOK || !strings.Contains(empty.Body.String(), `"pools":[]`) {
+		t.Fatalf("empty: %d %s", empty.Code, empty.Body.String())
+	}
+
+	lim := 100.0
+	pc, err := q.CreateProviderConfig(context.Background(), gen.CreateProviderConfigParams{
+		ID: uuid.NewString(), Name: "limited", Provider: "opencode", Model: "m", Env: "{}",
+		MonthlyCreditLimitUsd: &lim, CreditResetDay: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/providers/usage", nil))
+	var out struct {
+		Pools []struct {
+			Pool                string   `json:"pool"`
+			ProviderConfigNames []string `json:"provider_config_names"`
+			LimitUSD            float64  `json:"limit_usd"`
+			SpentUSD            float64  `json:"spent_usd"`
+			Exhausted           bool     `json:"exhausted"`
+		} `json:"pools"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || len(out.Pools) != 1 || out.Pools[0].Pool != pc.ID || out.Pools[0].LimitUSD != 100 || out.Pools[0].Exhausted {
+		t.Fatalf("got %d %+v", w.Code, out)
 	}
 }

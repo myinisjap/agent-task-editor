@@ -724,6 +724,27 @@ components:
             object) means "leave env unchanged". This is response redaction only,
             not encryption — values remain in cleartext in the underlying SQLite
             database and in `GET /backup` snapshots.
+        monthly_credit_limit_usd:
+          type: number
+          format: double
+          nullable: true
+          minimum: 0
+          description: >
+            Monthly credit allowance in USD for this provider's account (usage
+            pool), tracked by ATE from its own runs' recorded cost. `null` or `0`
+            means no limit (a posted `0` is stored as `null`). When several
+            provider configs share a usage pool, the pool's limit is the
+            smallest non-zero limit among them, with the reset day of the config
+            whose limit won. Omitted on PUT keeps the stored value. Negative
+            values return 400.
+        credit_reset_day:
+          type: integer
+          minimum: 1
+          maximum: 28
+          default: 1
+          description: >
+            Day of month (UTC midnight) the monthly credit allowance resets.
+            Values outside 1-28 return 400. Omitted on PUT keeps the stored value.
         created_at:
           type: string
         updated_at:
@@ -1259,6 +1280,7 @@ components:
             - no_config
             - repo_concurrency
             - rate_limited
+            - credit_limit
             - cost_budget
             - wip_limit
           description: >
@@ -3288,6 +3310,7 @@ components:
         - $ref: "#/components/schemas/WsTaskPreviewEvent"
         - $ref: "#/components/schemas/WsTaskRateLimitedEvent"
         - $ref: "#/components/schemas/WsProviderPauseChangedEvent"
+        - $ref: "#/components/schemas/WsProviderCreditsChangedEvent"
         - $ref: "#/components/schemas/WsTaskGitStateChangedEvent"
         - $ref: "#/components/schemas/WsTaskPrMergeableChangedEvent"
         - $ref: "#/components/schemas/WsTaskReviewCommentAddedEvent"
@@ -3324,6 +3347,7 @@ components:
           task.preview: "#/components/schemas/WsTaskPreviewEvent"
           task.rate_limited: "#/components/schemas/WsTaskRateLimitedEvent"
           provider.pause_changed: "#/components/schemas/WsProviderPauseChangedEvent"
+          provider.credits_changed: "#/components/schemas/WsProviderCreditsChangedEvent"
           task.git_state_changed: "#/components/schemas/WsTaskGitStateChangedEvent"
           task.pr_mergeable_changed: "#/components/schemas/WsTaskPrMergeableChangedEvent"
           task.review_comment_added: "#/components/schemas/WsTaskReviewCommentAddedEvent"
@@ -3746,6 +3770,42 @@ components:
         agent_config_id: { type: string }
         unblocked_at:    { type: string, description: "RFC3339 time retries resume; empty string when unknown." }
       required: [task_id, run_id, agent_config_id, unblocked_at]
+
+    ProviderCreditUsage:
+      type: object
+      properties:
+        pool: { type: string, description: Usage pool key (see docs/agents.md). }
+        provider_config_ids: { type: array, items: { type: string } }
+        provider_config_names: { type: array, items: { type: string } }
+        limit_usd: { type: number, format: double }
+        spent_usd: { type: number, format: double }
+        percent: { type: number, format: double }
+        reset_day: { type: integer, minimum: 1, maximum: 28 }
+        period_start: { type: string, format: date-time }
+        resets_at: { type: string, format: date-time }
+        unpriced_run_count:
+          type: integer
+          description: Runs in the period with unknown cost, counted as $0 in spent_usd.
+        exhausted: { type: boolean }
+      required: [pool, provider_config_ids, provider_config_names, limit_usd, spent_usd, percent, reset_day, period_start, resets_at, unpriced_run_count, exhausted]
+
+    WsProviderCreditsChangedEvent:
+      type: object
+      properties:
+        type: { type: string, enum: [provider.credits_changed] }
+        payload: { $ref: "#/components/schemas/WsProviderCreditsChangedPayload" }
+      required: [type, payload]
+    WsProviderCreditsChangedPayload:
+      type: object
+      description: A usage pool's monthly credit allowance ran out (exhausted true) or became available again.
+      properties:
+        pool: { type: string }
+        provider_config_ids: { type: array, items: { type: string } }
+        exhausted: { type: boolean }
+        spent_usd: { type: number, format: double }
+        limit_usd: { type: number, format: double }
+        resets_at: { type: string, format: date-time }
+      required: [pool, provider_config_ids, exhausted, spent_usd, limit_usd, resets_at]
 
     WsProviderPauseChangedEvent:
       type: object
@@ -6935,6 +6995,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ClaudeOptions" }
+
+  /providers/usage:
+    get:
+      summary: Monthly credit usage per usage pool
+      description: >
+        Monthly credit state of every usage pool that has a limit (see
+        ProviderConfig.monthly_credit_limit_usd). Computed fresh from
+        `agent_runs.cost_usd` (by `created_at`) for the current credit period.
+        Runs with unknown cost count as $0 and are reflected in
+        `unpriced_run_count`. Pools with no limit are omitted. When `exhausted`,
+        the dispatcher skips the pool (like a rate-limited one) so fallback
+        providers are used; tasks left waiting get the `credit_limit` block reason.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pools:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProviderCreditUsage" }
+                required: [pools]
 
   /provider-configs:
     get:

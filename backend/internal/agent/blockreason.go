@@ -37,6 +37,7 @@ const (
 	BlockNoConfig         = "no_config"
 	BlockRepoConcurrency  = "repo_concurrency"
 	BlockRateLimited      = "rate_limited"
+	BlockCreditLimit      = "credit_limit"
 	BlockCostBudget       = "cost_budget"
 	BlockCostBudgetGlobal = "cost_budget_global"
 	BlockWIPLimit         = "wip_limit"
@@ -81,9 +82,10 @@ func NewBlockReasonResolver(q *gen.Queries, pool *Pool, rateLimits *RateLimitReg
 // resolve block reasons for a whole page of tasks without N+1 queries.
 type blockSharedState struct {
 	configs       []gen.AgentConfig
-	pools         usagePools          // provider_config_id -> usage pool (rate-limit key)
-	inUse         map[string]int64    // repo_id -> pending/running run count (worker slots in use)
-	repos         map[string]gen.Repo // repo_id -> repo
+	pools         usagePools             // provider_config_id -> usage pool (rate-limit key)
+	credits       map[string]*PoolCredit // usage pool -> monthly credit state (pools with a limit), from the dispatcher's last sweep
+	inUse         map[string]int64       // repo_id -> pending/running run count (worker slots in use)
+	repos         map[string]gen.Repo    // repo_id -> repo
 	labelsByWF    map[string][]gen.WorkflowLabel
 	transByWF     map[string][]gen.WorkflowTransition
 	unsatBlockers map[string][]gen.ListUnsatisfiedBlockersForTasksRow // task_id -> blockers
@@ -144,6 +146,9 @@ func (r *BlockReasonResolver) gatherState(ctx context.Context, tasks []gen.Task)
 	// A load failure degrades to each config being its own usage pool, the
 	// same fallback the dispatcher uses.
 	state.pools, _ = loadUsagePools(ctx, r.q)
+	if r.dispatcher != nil {
+		state.credits = r.dispatcher.PoolCreditStatus()
+	}
 
 	inUse, err := r.q.CountActiveRunsByRepo(ctx)
 	if err != nil {
@@ -241,7 +246,7 @@ func (r *BlockReasonResolver) isDispatchCandidate(t gen.Task, state *blockShared
 // point of view. This resolver receives tasks that may already be filtered
 // out of that query, so it re-derives those gates directly. The chosen order
 // — paused, cost_budget_global, agent_ignore, dependency, retry_backoff,
-// no_config, repo_concurrency, rate_limited, cost_budget, wip_limit —
+// no_config, repo_concurrency, rate_limited (or credit_limit), cost_budget, wip_limit —
 // surfaces the harder-to-miss / more-permanent-looking reasons first and is
 // pinned by TestBlockReasonResolver_Ordering (blockreason_test.go) and the
 // individual per-code tests alongside it, one per row in the table above.
@@ -434,22 +439,54 @@ func (r *BlockReasonResolver) repoLimit(repo gen.Repo) int {
 }
 
 func (r *BlockReasonResolver) checkRateLimited(matches []*gen.AgentConfig, label string, state *blockSharedState) (*gen.AgentConfig, *BlockReason) {
-	if r.rateLimits == nil {
+	if r.rateLimits == nil && len(state.credits) == 0 {
 		return matches[0], nil
 	}
 	var blockedIDs []string
 	var earliest time.Time
+	// Earliest-resetting exhausted pool, reported when every unavailable
+	// provider is out of monthly credits rather than rate-limited.
+	var creditPool *PoolCredit
+	rateLimitedSeen := false
+	note := func(until time.Time) {
+		if earliest.IsZero() || until.Before(earliest) {
+			earliest = until
+		}
+	}
 	for _, cand := range matches {
 		for _, pcID := range agentProviderIDs(cand) {
-			blocked, until := r.rateLimits.IsBlocked(state.pools.ofProvider(pcID))
-			if !blocked {
-				return cand, nil
+			pool := state.pools.ofProvider(pcID)
+			if r.rateLimits != nil {
+				if blocked, until := r.rateLimits.IsBlocked(pool); blocked {
+					rateLimitedSeen = true
+					note(until)
+					continue
+				}
 			}
-			if earliest.IsZero() || until.Before(earliest) {
-				earliest = until
+			if c := state.credits[pool]; c != nil && c.Exhausted {
+				note(c.ResetsAt)
+				if creditPool == nil || c.ResetsAt.Before(creditPool.ResetsAt) {
+					creditPool = c
+				}
+				continue
 			}
+			return cand, nil
 		}
 		blockedIDs = append(blockedIDs, cand.ID)
+	}
+	if !rateLimitedSeen && creditPool != nil {
+		resetsAt := creditPool.ResetsAt
+		return nil, &BlockReason{
+			Code:     BlockCreditLimit,
+			Message:  creditPool.BlockMessage(),
+			ClearsAt: &resetsAt,
+			Detail: map[string]any{
+				"pool":             creditPool.Pool,
+				"spent_usd":        creditPool.SpentUSD,
+				"limit_usd":        creditPool.LimitUSD,
+				"agent_config_ids": blockedIDs,
+			},
+		}
 	}
 	reason := &BlockReason{
 		Code:    BlockRateLimited,

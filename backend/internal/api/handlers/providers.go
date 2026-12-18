@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -63,10 +64,12 @@ func (h *ProviderConfigsHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h *ProviderConfigsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name     string `json:"name"`
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		Env      string `json:"env"`
+		Name                  string   `json:"name"`
+		Provider              string   `json:"provider"`
+		Model                 string   `json:"model"`
+		Env                   string   `json:"env"`
+		MonthlyCreditLimitUSD *float64 `json:"monthly_credit_limit_usd"`
+		CreditResetDay        *int     `json:"credit_reset_day"`
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -98,12 +101,19 @@ func (h *ProviderConfigsHandler) Create(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	body.Env = mergedEnv
+	limit, resetDay, verr := validateCreditFields(body.MonthlyCreditLimitUSD, body.CreditResetDay, nil, 1)
+	if verr != "" {
+		Err(w, http.StatusBadRequest, verr)
+		return
+	}
 	cfg, err := h.q.CreateProviderConfig(r.Context(), gen.CreateProviderConfigParams{
-		ID:       uuid.NewString(),
-		Name:     body.Name,
-		Provider: body.Provider,
-		Model:    body.Model,
-		Env:      body.Env,
+		ID:                    uuid.NewString(),
+		Name:                  body.Name,
+		Provider:              body.Provider,
+		Model:                 body.Model,
+		Env:                   body.Env,
+		MonthlyCreditLimitUsd: limit,
+		CreditResetDay:        int64(resetDay),
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -114,10 +124,12 @@ func (h *ProviderConfigsHandler) Create(w http.ResponseWriter, r *http.Request) 
 
 func (h *ProviderConfigsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name     string `json:"name"`
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		Env      string `json:"env"`
+		Name                  string   `json:"name"`
+		Provider              string   `json:"provider"`
+		Model                 string   `json:"model"`
+		Env                   string   `json:"env"`
+		MonthlyCreditLimitUSD *float64 `json:"monthly_credit_limit_usd"`
+		CreditResetDay        *int     `json:"credit_reset_day"`
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -168,13 +180,20 @@ func (h *ProviderConfigsHandler) Update(w http.ResponseWriter, r *http.Request) 
 	if body.Model == "" {
 		body.Model = existing.Model
 	}
+	limit, resetDay, verr := validateCreditFields(body.MonthlyCreditLimitUSD, body.CreditResetDay, existing.MonthlyCreditLimitUsd, int(existing.CreditResetDay))
+	if verr != "" {
+		Err(w, http.StatusBadRequest, verr)
+		return
+	}
 
 	cfg, err := h.q.UpdateProviderConfig(r.Context(), gen.UpdateProviderConfigParams{
-		Name:     body.Name,
-		Provider: body.Provider,
-		Model:    body.Model,
-		Env:      body.Env,
-		ID:       chi.URLParam(r, "id"),
+		Name:                  body.Name,
+		Provider:              body.Provider,
+		Model:                 body.Model,
+		Env:                   body.Env,
+		MonthlyCreditLimitUsd: limit,
+		CreditResetDay:        int64(resetDay),
+		ID:                    chi.URLParam(r, "id"),
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -207,4 +226,34 @@ func (h *ProviderConfigsHandler) Delete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// validateCreditFields resolves the monthly credit limit / reset day for a
+// create or update. A nil input keeps the fallback (existing value, or the
+// default on create). A limit of 0 is stored as NULL: both mean "no limit".
+// Returns a non-empty message on invalid input.
+func validateCreditFields(limitIn *float64, dayIn *int, curLimit *float64, curDay int) (*float64, int, string) {
+	limit := curLimit
+	if limitIn != nil {
+		if *limitIn < 0 || math.IsNaN(*limitIn) || math.IsInf(*limitIn, 0) {
+			return nil, 0, "monthly_credit_limit_usd must be >= 0"
+		}
+		if *limitIn == 0 {
+			limit = nil
+		} else {
+			v := *limitIn
+			limit = &v
+		}
+	}
+	day := curDay
+	if dayIn != nil {
+		if *dayIn < 1 || *dayIn > 28 {
+			return nil, 0, "credit_reset_day must be between 1 and 28"
+		}
+		day = *dayIn
+	}
+	if day < 1 || day > 28 {
+		day = 1
+	}
+	return limit, day, ""
 }

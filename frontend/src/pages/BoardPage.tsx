@@ -255,6 +255,11 @@ export default function BoardPage() {
         fetchTasks(showArchived ? { archived: 'all' } : undefined)
         refreshCostByTask()
       }
+      if (event.type === 'provider.credits_changed') {
+        // A pool ran out of (or regained) monthly credits: every waiting
+        // task's block_reason may have changed, so refresh the board.
+        fetchTasks(showArchived ? { archived: 'all' } : undefined)
+      }
       if (event.type === 'task.created_bulk') {
         // The importer batches an entire sweep's new tasks into one event
         // rather than one task.created per issue — do a single board
