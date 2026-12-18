@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Go-to shortcuts for Home and Chat**: `g` then `h` opens Home and `g` then `c` opens Chat. Both appear in the `?` shortcut sheet, the command palette and the sidebar tooltips. A bare `c` still creates a task.
 - **Verification runs in task history**: Task Detail's label history now shows each verify-command run (pass/fail/timeout/error, exit code, duration, commit) in order with label transitions, updating live.
 
 ### Fixed
