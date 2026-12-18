@@ -79,6 +79,17 @@ describe('CommandHost', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/board'))
   })
 
+  it('g h navigates home and g c to chat without opening new task', async () => {
+    setup()
+    key('g'); key('b')
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/board'))
+    key('g'); key('h')
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/'))
+    key('g'); key('c')
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/chat'))
+    expect(screen.queryByRole('dialog', { name: 'New task modal' })).toBeNull()
+  })
+
   it('? opens the shortcut sheet including review queue keys', async () => {
     setup()
     key('?', { shiftKey: true })

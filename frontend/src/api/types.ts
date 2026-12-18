@@ -11275,7 +11275,7 @@ export interface components {
                 cost_usd: number;
                 run_count: number;
             }[];
-            /** @description Live Claude account rate-limit usage from Anthropic's OAuth usage endpoint (5-hour rolling window + weekly window). `available` is false when the server has no Claude OAuth credentials or the fetch failed; other fields are zero/absent in that case. */
+            /** @description Live Claude account rate-limit usage from Anthropic's OAuth usage endpoint (5-hour rolling window, weekly window and monthly credit limit). `available` is false when the server has no Claude OAuth credentials or the fetch failed; other fields are zero/absent in that case. */
             claude_usage: {
                 available: boolean;
                 /** @description True when `available` is false because Anthropic's usage endpoint itself returned 429. The server caches this result longer than a normal failure to back off from the already-rate-limited endpoint. */
@@ -11288,6 +11288,27 @@ export interface components {
                 weekly_percent: number;
                 /** Format: date-time */
                 weekly_resets_at?: string | null;
+                /** @description False when the account has no 5-hour window (e.g. Team/Enterprise accounts with only a monthly credit limit). Absent on older servers. */
+                five_hour_available?: boolean;
+                /** @description False when the account has no weekly window. Absent on older servers. */
+                weekly_available?: boolean;
+                /** @description True when the account has a monthly credit limit (extra_usage). */
+                monthly_credits_enabled?: boolean;
+                /**
+                 * Format: double
+                 * @description Monthly credits used
+                 */
+                monthly_credits_used?: number;
+                /**
+                 * Format: double
+                 * @description Monthly credit limit
+                 */
+                monthly_credits_limit?: number;
+                /**
+                 * Format: double
+                 * @description Monthly credit utilization
+                 */
+                monthly_credits_percent?: number;
             };
             /** @description Per-repo worker-slot breakdown: how many of a repo's effective concurrency limit (its max_concurrent_runs if set, else the server's global MAX_WORKERS) are currently occupied by in-flight agent runs. Only repos with at least one in-flight run are included, sorted by in_use descending. */
             repo_concurrency: {

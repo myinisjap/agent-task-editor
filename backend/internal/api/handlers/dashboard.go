@@ -154,7 +154,7 @@ type repoConcurrencyRow struct {
 }
 
 // claudeUsageResponse is the live Claude account rate-limit utilization
-// (5-hour rolling window + weekly window) from Anthropic's OAuth usage
+// (5-hour rolling window + weekly window + monthly credit limit) from Anthropic's OAuth usage
 // endpoint. Available is false when the server has no Claude OAuth
 // credentials (~/.claude/.credentials.json) or the fetch failed for any
 // other reason — this must never fail the /dashboard request as a whole.
@@ -165,6 +165,13 @@ type claudeUsageResponse struct {
 	FiveHourResetsAt *time.Time `json:"five_hour_resets_at,omitempty"`
 	WeeklyPercent    float64    `json:"weekly_percent"`
 	WeeklyResetsAt   *time.Time `json:"weekly_resets_at,omitempty"`
+
+	FiveHourAvailable     bool    `json:"five_hour_available"`
+	WeeklyAvailable       bool    `json:"weekly_available"`
+	MonthlyCreditsEnabled bool    `json:"monthly_credits_enabled"`
+	MonthlyCreditsUsed    float64 `json:"monthly_credits_used"`
+	MonthlyCreditsLimit   float64 `json:"monthly_credits_limit"`
+	MonthlyCreditsPercent float64 `json:"monthly_credits_percent"`
 }
 
 // costTotals holds token/cost usage totals across all completed (or
@@ -846,11 +853,17 @@ func (h *DashboardHandler) claudeUsage(ctx context.Context) claudeUsageResponse 
 		}
 	} else {
 		result = claudeUsageResponse{
-			Available:        true,
-			FiveHourPercent:  usage.FiveHourPercent,
-			FiveHourResetsAt: usage.FiveHourResetsAt,
-			WeeklyPercent:    usage.WeeklyPercent,
-			WeeklyResetsAt:   usage.WeeklyResetsAt,
+			Available:             true,
+			FiveHourPercent:       usage.FiveHourPercent,
+			FiveHourResetsAt:      usage.FiveHourResetsAt,
+			WeeklyPercent:         usage.WeeklyPercent,
+			WeeklyResetsAt:        usage.WeeklyResetsAt,
+			FiveHourAvailable:     usage.FiveHourAvailable,
+			WeeklyAvailable:       usage.WeeklyAvailable,
+			MonthlyCreditsEnabled: usage.MonthlyCreditsEnabled,
+			MonthlyCreditsUsed:    usage.MonthlyCreditsUsed,
+			MonthlyCreditsLimit:   usage.MonthlyCreditsLimit,
+			MonthlyCreditsPercent: usage.MonthlyCreditsPercent,
 		}
 	}
 

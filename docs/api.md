@@ -1363,7 +1363,13 @@ Returns aggregated statistics:
     "five_hour_percent": 42.5,
     "five_hour_resets_at": "2026-07-03T18:00:00Z",
     "weekly_percent": 12.0,
-    "weekly_resets_at": "2026-07-10T00:00:00Z"
+    "weekly_resets_at": "2026-07-10T00:00:00Z",
+    "five_hour_available": true,
+    "weekly_available": true,
+    "monthly_credits_enabled": true,
+    "monthly_credits_used": 125.0,
+    "monthly_credits_limit": 500.0,
+    "monthly_credits_percent": 25.0
   },
   "global_cost_budget": {
     "daily_limit_usd": 25.0,

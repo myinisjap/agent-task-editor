@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -110,5 +111,10 @@ func (t *tailBuffer) result() (string, bool) {
 		dropped = true
 	}
 	s := strings.ToValidUTF8(string(b), "")
+	s = ansiRe.ReplaceAllString(s, "")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.ReplaceAll(s, "\x00", ""), dropped
 }
+
+// ansiRe matches ANSI CSI, OSC and 2-byte escape sequences (color codes etc.).
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)

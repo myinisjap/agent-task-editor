@@ -77,3 +77,49 @@ export function UsageBar({ label, percent, resetsAt }: { label: string; percent:
     </div>
   )
 }
+
+type ClaudeUsageLike = {
+  available?: boolean
+  five_hour_available?: boolean
+  weekly_available?: boolean
+  monthly_credits_enabled?: boolean
+} | null | undefined
+
+/** Which Claude usage bars to show. Missing flags (older servers) count as available for windows. */
+export function claudeUsageWindows(usage: ClaudeUsageLike) {
+  const showFiveHour = !!usage?.available && usage.five_hour_available !== false
+  const showWeekly = !!usage?.available && usage.weekly_available !== false
+  const showMonthly = !!usage?.available && !!usage.monthly_credits_enabled
+  return { showFiveHour, showWeekly, showMonthly, any: showFiveHour || showWeekly || showMonthly }
+}
+
+/** Claude monthly credit limit (Team/Enterprise): "$used / $limit (N%)". */
+export function MonthlyCreditsBar({
+  label,
+  used,
+  limit,
+  percent,
+}: {
+  label: string
+  used: number
+  limit: number
+  percent: number
+}) {
+  const clamped = Math.min(100, Math.max(0, percent))
+  const barColor = clamped >= 95 ? 'bg-red-500' : clamped >= 80 ? 'bg-amber-500' : 'bg-emerald-500'
+  const textColor = clamped >= 95 ? 'text-danger' : clamped >= 80 ? 'text-warning' : 'text-fg-muted'
+
+  return (
+    <div data-testid="claude-monthly-credits">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-sm text-fg-muted">{label}</span>
+        <span className={`text-sm font-semibold ${textColor}`}>
+          ${used.toFixed(2)} / ${limit.toFixed(2)} ({clamped.toFixed(0)}%)
+        </span>
+      </div>
+      <div className="w-full h-2 rounded-full bg-surface-sunken overflow-hidden">
+        <div className={`h-full rounded-full ${barColor}`} style={{ width: `${clamped}%` }} />
+      </div>
+    </div>
+  )
+}

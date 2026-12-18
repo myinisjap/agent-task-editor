@@ -179,6 +179,79 @@ describe('UsagePage global spend ceiling', () => {
   })
 })
 
+describe('UsagePage Claude usage windows', () => {
+  const base = {
+    label_counts: {},
+    workflow_label_counts: {},
+    active_agents: [],
+    intervention_queue: [],
+    cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
+    cost_by_provider: [],
+    agent_config_stats: [],
+    cost_by_day: [],
+    cost_by_task: [],
+    cost_by_repo: [],
+    repo_concurrency: [],
+  }
+
+  it('shows only the monthly credits bar when windows are unavailable', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...base,
+      claude_usage: {
+        available: true,
+        five_hour_available: false,
+        weekly_available: false,
+        five_hour_percent: 0,
+        weekly_percent: 0,
+        monthly_credits_enabled: true,
+        monthly_credits_used: 125,
+        monthly_credits_limit: 500,
+        monthly_credits_percent: 25,
+      },
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Monthly credits')).toBeInTheDocument())
+    expect(screen.getByText('$125.00 / $500.00 (25%)')).toBeInTheDocument()
+    expect(screen.queryByText('5-hour window')).not.toBeInTheDocument()
+    expect(screen.queryByText('Weekly window')).not.toBeInTheDocument()
+  })
+
+  it('shows windows and no monthly bar when monthly credits are disabled', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...base,
+      claude_usage: {
+        available: true,
+        five_hour_available: true,
+        weekly_available: true,
+        five_hour_percent: 10,
+        weekly_percent: 20,
+        monthly_credits_enabled: false,
+      },
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('5-hour window')).toBeInTheDocument())
+    expect(screen.getByText('Weekly window')).toBeInTheDocument()
+    expect(screen.queryByText('Monthly credits')).not.toBeInTheDocument()
+  })
+
+  it('hides the section when nothing is available', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...base,
+      claude_usage: {
+        available: true,
+        five_hour_available: false,
+        weekly_available: false,
+        five_hour_percent: 0,
+        weekly_percent: 0,
+        monthly_credits_enabled: false,
+      },
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('No usage data yet.')).toBeInTheDocument())
+    expect(screen.queryByText('Claude usage')).not.toBeInTheDocument()
+  })
+})
+
 describe('UsagePage monthly credits', () => {
   beforeEach(() => {
     providerUsageMock.mockReset()
