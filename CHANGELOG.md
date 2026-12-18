@@ -28,6 +28,7 @@ triggers the "Release" workflow the same way.
 - The agent config page's label picker now lists the agent-triggerable labels of every workflow, not just the default one, so agents can be assigned to labels of newly created workflows. Labels only a human moves tasks out of are no longer offered.
 - The workflow editor no longer refuses to save the seeded "PR review" workflow. Its `done` -> `pr-review` re-review transition was flagged as a terminal label with outgoing transitions; the editor now allows human-triggered (reopen) transitions out of a terminal label and still rejects `agent` and `both` ones.
 - `GET /tasks/{id}/verifications` now returns `head_sha` and `reused_from_run_id` as documented.
+- `docker compose build` (and `./dev.sh start`) now works behind a TLS-inspecting corporate proxy when `SSL_CA_CERT_PATH` is set. The CA is passed to the backend and frontend image builds as a BuildKit secret, so the gh/mise downloads, `go mod download` and `npm` installs verify against it instead of failing with `unable to get local issuer certificate`. Before this, the CA was trusted only at runtime.
 
 ### Changed
 
