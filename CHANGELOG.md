@@ -25,6 +25,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- The agent config page's label picker now lists labels from every workflow, not just the default one, so agents can be assigned to labels of newly created workflows.
 - `GET /tasks/{id}/verifications` now returns `head_sha` and `reused_from_run_id` as documented.
 
 ### Changed
