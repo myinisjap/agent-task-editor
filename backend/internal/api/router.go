@@ -547,6 +547,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Get("/agents/claude-options", agentsH.GetClaudeOptions)
 
 			// Provider configs
+			r.Get("/providers/usage", providersH.Usage)
 			r.Get("/provider-configs", providersH.List)
 			r.Post("/provider-configs", providersH.Create)
 			r.Get("/provider-configs/{id}", providersH.Get)

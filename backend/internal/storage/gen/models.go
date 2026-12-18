@@ -410,13 +410,15 @@ type ModelPricing struct {
 }
 
 type ProviderConfig struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Provider  string    `json:"provider"`
-	Model     string    `json:"model"`
-	Env       string    `json:"env"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID                    string    `json:"id"`
+	Name                  string    `json:"name"`
+	Provider              string    `json:"provider"`
+	Model                 string    `json:"model"`
+	Env                   string    `json:"env"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+	MonthlyCreditLimitUsd *float64  `json:"monthly_credit_limit_usd"`
+	CreditResetDay        int64     `json:"credit_reset_day"`
 }
 
 type Repo struct {

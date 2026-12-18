@@ -9,12 +9,13 @@ const CODE_LABELS: Record<string, string> = {
   no_config: 'No agent config',
   repo_concurrency: 'Repo at capacity',
   rate_limited: 'Rate limited',
+  credit_limit: 'Monthly credits used up',
   cost_budget: 'Budget exhausted',
   wip_limit: 'WIP limit reached',
 }
 
 /** Reason codes where clears_at (if present) represents a natural, wait-it-out expiry. */
-const TRANSIENT_CODES = new Set(['rate_limited', 'retry_backoff'])
+const TRANSIENT_CODES = new Set(['rate_limited', 'credit_limit', 'retry_backoff'])
 
 export function blockReasonLabel(reason: BlockReason): string {
   return CODE_LABELS[reason.code] ?? reason.code

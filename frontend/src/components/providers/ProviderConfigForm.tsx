@@ -35,6 +35,7 @@ export default function ProviderConfigForm({
   onDelete,
   error,
   helpButton,
+  creditRow,
 }: {
   selected: ProviderConfig | null
   form: FormState
@@ -48,6 +49,8 @@ export default function ProviderConfigForm({
   /** Inline error from the last save. */
   error?: string
   helpButton?: ReactNode
+  /** Monthly credit usage row for the selected config's usage pool, if it has a limit. */
+  creditRow?: ReactNode
 }) {
   const caps = PROVIDER_CAPABILITIES[form.provider]
   const gaps = caps
@@ -156,6 +159,31 @@ export default function ProviderConfigForm({
             fetchingModels={fetchingModels}
           />
         </Field>
+
+        <Field label="Monthly credit limit ($)" hint="Per-month spend allowance for this provider's account, tracked from ATE's own run costs. Empty = no limit. When used up, work falls back to the next provider.">
+          <input
+            type="number"
+            min={0}
+            step="any"
+            value={form.monthly_credit_limit_usd ?? ''}
+            onChange={(e) => setForm((f) => ({ ...f, monthly_credit_limit_usd: e.target.value === '' ? null : Number(e.target.value) }))}
+            className="input"
+            placeholder="No limit"
+          />
+        </Field>
+
+        <Field label="Resets on day" hint="Day of month (1-28, UTC midnight) the allowance resets.">
+          <input
+            type="number"
+            min={1}
+            max={28}
+            value={form.credit_reset_day ?? 1}
+            onChange={(e) => setForm((f) => ({ ...f, credit_reset_day: Number(e.target.value) }))}
+            className="input"
+          />
+        </Field>
+
+        {creditRow && <div className="sm:col-span-2">{creditRow}</div>}
 
         <Field label="Env vars (JSON object)" className="sm:col-span-2" hint="API keys and other environment variables merged into the provider CLI's environment.">
           {maskedEnvKeys.length > 0 && (

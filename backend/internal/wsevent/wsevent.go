@@ -30,6 +30,7 @@ const (
 	TypeTaskPreview              = "task.preview"
 	TypeTaskRateLimited          = "task.rate_limited"
 	TypeProviderPauseChanged     = "provider.pause_changed"
+	TypeProviderCreditsChanged   = "provider.credits_changed"
 	TypeTaskGitStateChanged      = "task.git_state_changed"
 	TypeTaskPRMergeableChanged   = "task.pr_mergeable_changed"
 	TypeTaskReviewCommentAdded   = "task.review_comment_added"
@@ -343,4 +344,16 @@ type AutonomySteppedDown struct {
 	Reason     string `json:"reason"`
 	Escapes    int    `json:"escapes"`
 	ChangeID   string `json:"change_id"`
+}
+
+// ProviderCreditsChanged is the payload of provider.credits_changed, published
+// when a usage pool's monthly credit allowance becomes exhausted or available
+// again.
+type ProviderCreditsChanged struct {
+	Pool              string    `json:"pool"`
+	ProviderConfigIDs []string  `json:"provider_config_ids"`
+	Exhausted         bool      `json:"exhausted"`
+	SpentUSD          float64   `json:"spent_usd"`
+	LimitUSD          float64   `json:"limit_usd"`
+	ResetsAt          time.Time `json:"resets_at"`
 }

@@ -155,6 +155,19 @@ export function UsageHelp() {
   return (
     <>
       <section className="flex flex-col gap-1.5">
+        <h3 className="text-fg font-semibold">Monthly credits</h3>
+        <p>
+          One row per provider account with a monthly credit limit (set on the Providers page).
+          Spend is tracked from this app's own run costs, per usage pool, so configs that share an
+          account share one total; when they have different limits the smallest non-zero limit
+          applies. The allowance resets on the configured day (UTC midnight). Amber from 80%, red
+          at 100%. Runs with unknown cost (unpriced models) count as $0 and are flagged, so treat
+          the figure as a lower bound. Once used up, new work skips that account and falls back to
+          the next provider; with no fallback, tasks wait with a "credit limit" reason until the reset.
+          Runs already in progress finish.
+        </p>
+      </section>
+      <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Claude usage</h3>
         <p>
           Live utilization of your Claude account's 5-hour and weekly rate-limit windows and,

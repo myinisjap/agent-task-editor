@@ -116,6 +116,7 @@ func TestPayloadsMatchOpenAPI(t *testing.T) {
 		{TypeTaskPreview, TaskPreview{TaskID: "t", CaptureID: "c", Status: "ok"}, TaskPreview{}},
 		{TypeTaskRateLimited, TaskRateLimited{TaskID: "t", RunID: "r", AgentConfigID: "a", UnblockedAt: "u"}, TaskRateLimited{}},
 		{TypeProviderPauseChanged, ProviderPauseChanged{Provider: "p", Paused: true}, ProviderPauseChanged{}},
+		{TypeProviderCreditsChanged, ProviderCreditsChanged{Pool: "p", ProviderConfigIDs: []string{"a"}, Exhausted: true, SpentUSD: 1, LimitUSD: 2, ResetsAt: time.Unix(0, 0).UTC()}, ProviderCreditsChanged{}},
 		{TypeTaskGitStateChanged, TaskGitStateChanged{TaskID: "t", GitState: "pr_open", PRURL: "u"}, TaskGitStateChanged{}},
 		{TypeTaskPRMergeableChanged, TaskPRMergeableChanged{TaskID: "t", PRMergeable: "mergeable"}, TaskPRMergeableChanged{}},
 		{TypeTaskReviewCommentAdded, TaskReviewCommentAdded{TaskID: "t", CommentID: "c", Source: "s"}, TaskReviewCommentAdded{}},

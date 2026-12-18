@@ -19,6 +19,7 @@ function Harness({ initialProvider }: { initialProvider: string }) {
     provider: initialProvider as FormState['provider'],
     model: 'claude-3-opus',
     env: '{}',
+    credit_reset_day: 1,
   })
   const selected: ProviderConfig = {
     id: 'pc1',
@@ -26,6 +27,7 @@ function Harness({ initialProvider }: { initialProvider: string }) {
     provider: form.provider,
     model: form.model,
     env: form.env,
+    credit_reset_day: 1,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
@@ -92,6 +94,7 @@ function EnvHarness({ initialEnv }: { initialEnv: string }) {
     provider: 'claude',
     model: 'sonnet',
     env: initialEnv,
+    credit_reset_day: 1,
   })
   const selected: ProviderConfig = {
     id: 'pc1',
@@ -99,6 +102,7 @@ function EnvHarness({ initialEnv }: { initialEnv: string }) {
     provider: form.provider,
     model: form.model,
     env: form.env,
+    credit_reset_day: 1,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
@@ -143,5 +147,44 @@ describe('ProviderConfigForm — masked env values', () => {
 
     const parsed = JSON.parse(screen.getByTestId('current-env').textContent ?? '{}')
     expect(parsed).toEqual({ OTHER_KEY: '***' })
+  })
+})
+
+describe('ProviderConfigForm — monthly credit fields', () => {
+  function CreditHarness() {
+    const [form, setForm] = useState<FormState>({
+      name: 'p', provider: 'claude', model: 'sonnet', env: '{}', monthly_credit_limit_usd: null, credit_reset_day: 1,
+    })
+    return (
+      <div>
+        <div data-testid="state">{JSON.stringify([form.monthly_credit_limit_usd, form.credit_reset_day])}</div>
+        <ProviderConfigForm
+          selected={null}
+          form={form}
+          setForm={setForm}
+          modelList={null}
+          fetchingModels={false}
+          saving={false}
+          deleting={false}
+          onSave={() => {}}
+          onDelete={() => {}}
+        />
+      </div>
+    )
+  }
+
+  it('edits the limit and the reset day', async () => {
+    const user = userEvent.setup()
+    render(<CreditHarness />)
+    const limit = screen.getByPlaceholderText('No limit') as HTMLInputElement
+    const day = screen.getAllByRole('spinbutton')[1] as HTMLInputElement
+    expect(limit.value).toBe('')
+    expect(day.value).toBe('1')
+    await user.type(limit, '250')
+    await user.clear(day)
+    await user.type(day, '15')
+    expect(screen.getByTestId('state').textContent).toBe('[250,15]')
+    await user.clear(limit)
+    expect(screen.getByTestId('state').textContent).toBe('[null,15]')
   })
 })

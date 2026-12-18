@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Added
 
+- **Per-provider monthly credit limit**: provider configs take a `monthly_credit_limit_usd` and `credit_reset_day` (1-28, UTC). Spend is tracked from ATE's own run costs per usage pool (smallest non-zero limit wins when configs share a pool); an exhausted pool is skipped like a rate-limited one so fallback providers take over, without spending retries or killing running work. Shown on the Usage and Providers pages; new `GET /providers/usage`, `provider.credits_changed` WebSocket event and `credit_limit` block reason.
 - **Go-to shortcuts for Home and Chat**: `g` then `h` opens Home and `g` then `c` opens Chat. Both appear in the `?` shortcut sheet, the command palette and the sidebar tooltips. A bare `c` still creates a task.
 - **Claude monthly credits**: Claude usage now shows the monthly credit limit (`extra_usage`) for Team/Enterprise accounts on the Usage page and Home Today panel, and hides 5-hour/weekly bars the account doesn't have.
 - **Verification runs in task history**: Task Detail's label history now shows each verify-command run (pass/fail/timeout/error, exit code, duration, commit) in order with label transitions, updating live.

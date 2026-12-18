@@ -20,13 +20,13 @@ LIMIT ?2;
 SELECT * FROM provider_configs WHERE id = ?;
 
 -- name: CreateProviderConfig :one
-INSERT INTO provider_configs (id, name, provider, model, env)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO provider_configs (id, name, provider, model, env, monthly_credit_limit_usd, credit_reset_day)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateProviderConfig :one
 UPDATE provider_configs
-SET name = ?, provider = ?, model = ?, env = ?, updated_at = CURRENT_TIMESTAMP
+SET name = ?, provider = ?, model = ?, env = ?, monthly_credit_limit_usd = ?, credit_reset_day = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 

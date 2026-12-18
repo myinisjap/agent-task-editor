@@ -85,7 +85,13 @@ type Dispatcher struct {
 	globalCostState  GlobalCostStatus
 	globalCostAlerts bool // whether the one-shot trip alert has already fired for the current trip
 	// wake requests an immediate sweep (buffered 1, see Wake).
-	wake chan struct{}
+	// creditState is the latest per-sweep monthly-credit snapshot (see
+	// refreshPoolCredits); creditExhausted is the previous exhausted pool set,
+	// used to publish provider.credits_changed only on transitions.
+	creditMu        sync.Mutex
+	creditState     map[string]*PoolCredit
+	creditExhausted map[string]bool
+	wake            chan struct{}
 }
 
 // NewDispatcher creates a Dispatcher with a 5-second sweep interval.
@@ -240,9 +246,14 @@ func (d *Dispatcher) sweep(ctx context.Context) {
 
 	// Usage pools (provider accounts) per provider config, for rate-limit
 	// checks. A load failure degrades to each config being its own pool.
-	pools, err := loadUsagePools(ctx, d.q)
-	if err != nil {
+	pools := usagePools{}
+	credits := map[string]*PoolCredit{}
+	if pcs, err := d.q.ListProviderConfigs(ctx); err != nil {
 		slog.Warn("dispatcher: list provider configs for usage pools", "component", "dispatcher", "err", err)
+	} else {
+		pools = usagePoolsFrom(pcs)
+		// Monthly credit limits per pool; a read error fails open (see refreshPoolCredits).
+		credits = d.refreshPoolCredits(ctx, pcs)
 	}
 
 	// Per-repo in-flight run counts, refreshed once per sweep and decremented
@@ -257,7 +268,7 @@ func (d *Dispatcher) sweep(ctx context.Context) {
 
 	exps := d.loadRunningExperiments(ctx)
 	for _, t := range tasks {
-		d.dispatch(ctx, t, configs, pools, inUse, exps)
+		d.dispatch(ctx, t, configs, pools, credits, inUse, exps)
 	}
 }
 
@@ -290,7 +301,7 @@ func (d *Dispatcher) repoAtLimit(repo gen.Repo, inUse map[string]int64) bool {
 	return inUse[repo.ID] >= int64(limit)
 }
 
-func (d *Dispatcher) dispatch(ctx context.Context, t gen.Task, configs []gen.AgentConfig, pools usagePools, inUse map[string]int64, exps map[string]*gen.AgentExperiment) {
+func (d *Dispatcher) dispatch(ctx context.Context, t gen.Task, configs []gen.AgentConfig, pools usagePools, credits map[string]*PoolCredit, inUse map[string]int64, exps map[string]*gen.AgentExperiment) {
 	log := slog.With("component", "dispatcher", "task_id", t.ID)
 
 	if t.Paused != 0 { // defense-in-depth; ListAgentPickupTasks already filters paused tasks
@@ -353,6 +364,14 @@ candidates:
 					continue
 				}
 			}
+			// A pool that used up its monthly credit allowance is skipped like a
+			// rate-limited one so the fallback list takes over. The task is not
+			// touched, so no retry is spent. (DispatchReply is deliberately not
+			// gated: a human actively replying is never budget-blocked.)
+			if c := credits[pools.ofProvider(pcID)]; c != nil && c.Exhausted {
+				log.Info("dispatcher: skipping provider whose monthly credits are used up, trying next", "agent_config_id", cand.ID, "provider_config_id", pcID, "usage_pool", c.Pool, "spent_usd", c.SpentUSD, "limit_usd", c.LimitUSD, "resets_at", c.ResetsAt)
+				continue
+			}
 			if d.providerPaused(ctx, pcID) {
 				log.Info("dispatcher: skipping provider that is paused, trying next", "agent_config_id", cand.ID, "provider_config_id", pcID)
 				continue
@@ -369,7 +388,7 @@ candidates:
 		}
 	}
 	if matched == nil {
-		log.Info("dispatcher: all matching configs rate-limited or provider-paused, skipping dispatch", "label", t.Label)
+		log.Info("dispatcher: all matching configs rate-limited, out of monthly credits or provider-paused, skipping dispatch", "label", t.Label)
 		return
 	}
 
