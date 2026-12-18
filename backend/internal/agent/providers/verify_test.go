@@ -91,3 +91,10 @@ func TestBuildPrompt_VerificationFeedbackHasOwnHeader(t *testing.T) {
 		t.Errorf("prompt = %q", out)
 	}
 }
+
+func TestCommandVerifier_StripsANSI(t *testing.T) {
+	res := verifyIn(t, `printf '\033[2mdim\033[22m \033[33mpool\033[39m\n'`, 10*time.Second, 1024)
+	if !strings.Contains(res.Output, "dim pool") || strings.Contains(res.Output, "\x1b") || strings.Contains(res.Output, "[2m") {
+		t.Fatalf("output not stripped: %q", res.Output)
+	}
+}

@@ -210,8 +210,8 @@ export default function WorkflowPage() {
     setValidationErrors([])
 
     // Validate the YAML client-side before sending it to the backend: every
-    // label must be reachable from the start label, and terminal labels must
-    // have no outgoing transitions.
+    // label must be reachable from the start label, and only human
+    // transitions (a manual reopen) may leave a terminal label.
     let parsed
     try {
       parsed = parseWorkflowYaml(yaml)

@@ -51,6 +51,8 @@ export function formatTickerEvent(ev: WSEvent, ctx: TickerCtx, now = Date.now())
     }
     case 'provider.pause_changed':
       return mk(`${ev.payload.provider} ${ev.payload.paused ? 'paused' : 'resumed'}`, ev.payload.paused ? 'danger' : 'success')
+    case 'provider.credits_changed':
+      return mk(ev.payload.exhausted ? ` out of monthly credits` : ` credits available again`, ev.payload.exhausted ? 'danger' : 'success')
     default:
       return null
   }

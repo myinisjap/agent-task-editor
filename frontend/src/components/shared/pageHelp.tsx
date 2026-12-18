@@ -132,7 +132,7 @@ export function HomeHelp() {
         <h3 className="text-fg font-semibold">Today</h3>
         <p>
           Spend against the global spend cap (with a marker for the projected total), or just
-          today&rsquo;s spend when no cap is set, the number of tasks done today and the verify pass rate (&ndash; when nothing was verified), plus your Claude 5-hour and weekly usage.
+          today&rsquo;s spend when no cap is set, the number of tasks done today and the verify pass rate (&ndash; when nothing was verified), plus your Claude 5-hour, weekly and monthly-credit usage (whichever your account has).
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
@@ -155,11 +155,26 @@ export function UsageHelp() {
   return (
     <>
       <section className="flex flex-col gap-1.5">
+        <h3 className="text-fg font-semibold">Monthly credits</h3>
+        <p>
+          One row per provider account with a monthly credit limit (set on the Providers page).
+          Spend is tracked from this app's own run costs, per usage pool, so configs that share an
+          account share one total; when they have different limits the smallest non-zero limit
+          applies. The allowance resets on the configured day (UTC midnight). Amber from 80%, red
+          at 100%. Runs with unknown cost (unpriced models) count as $0 and are flagged, so treat
+          the figure as a lower bound. Once used up, new work skips that account and falls back to
+          the next provider; with no fallback, tasks wait with a "credit limit" reason until the reset.
+          Runs already in progress finish.
+        </p>
+      </section>
+      <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Claude usage</h3>
         <p>
-          Live utilization of your Claude account's 5-hour and weekly rate-limit windows, as
-          reported by the <code className="bg-surface-sunken rounded px-1 font-mono">claude</code>{' '}
-          CLI provider. Only shown when at least one run has reported this data.
+          Live utilization of your Claude account's 5-hour and weekly rate-limit windows and,
+          for Team/Enterprise accounts, its monthly credit limit (shown as $used / $limit). Windows
+          your account doesn't have are hidden. Fetched from Anthropic using the login in{' '}
+          <code className="bg-surface-sunken rounded px-1 font-mono">~/.claude</code>; hidden when
+          unavailable.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">

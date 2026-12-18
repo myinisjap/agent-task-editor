@@ -57,3 +57,7 @@ launches the same `claude`/`codex`/`qwen`/`opencode` binaries with the same
 Bash access, so it's scoped via the same per-provider allowlist
 (`providers.EnvAllowlistFor`, wired in via `TerminalManager.EnvAllowlist`
 from `cmd/server`) rather than the backend's full environment.
+
+## Monthly credit limits
+
+A provider config can carry a monthly credit allowance (`monthly_credit_limit_usd`, `credit_reset_day`). ATE tracks it from its own run costs per account and falls back to the next provider when it is used up. See [agents.md#monthly-credit-limits](../agents.md#monthly-credit-limits).

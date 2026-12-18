@@ -370,8 +370,13 @@ export function validateDraft(draft: WorkflowDraft): DraftError[] {
     }
   }
   for (const l of draft.labels) {
-    if (l.is_terminal && draft.transitions.some((t) => t.from_label === l.name)) {
-      errors.push({ label: l.name, message: `Terminal label "${l.name}" has outgoing transitions.` })
+    // Human transitions out of a terminal label are allowed (a manual reopen,
+    // e.g. the seeded "PR review" workflow's done -> pr-review re-review).
+    if (l.is_terminal && draft.transitions.some((t) => t.from_label === l.name && t.trigger_type !== 'human')) {
+      errors.push({
+        label: l.name,
+        message: `Terminal label "${l.name}" has non-human outgoing transitions. Only human transitions (a manual reopen) may leave a terminal label.`,
+      })
     }
   }
   return errors

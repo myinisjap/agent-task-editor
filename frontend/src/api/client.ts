@@ -12,6 +12,7 @@ import type { components } from './types'
 type Schemas = components['schemas']
 
 export type ProviderConfig = Schemas['ProviderConfig']
+export type ProviderCreditUsage = Schemas['ProviderCreditUsage']
 export type ChatSession = Schemas['ChatSession']
 export type Task = Schemas['Task']
 export type ChangeSet = Schemas['ChangeSet']
@@ -523,6 +524,10 @@ export const api = {
     skills: (id: string) => request<Skill[]>(`/agents/${id}/skills`),
     setSkills: (id: string, skill_ids: string[]) =>
       request<Skill[]>(`/agents/${id}/skills`, { method: 'PUT', body: JSON.stringify({ skill_ids }) }),
+  },
+  providerUsage: {
+    // Monthly credit state of every usage pool that has a limit.
+    get: () => request<{ pools: ProviderCreditUsage[] }>('/providers/usage'),
   },
   providerLogin: {
     // Kills the provider CLI login session (admin only). 404 = none running.

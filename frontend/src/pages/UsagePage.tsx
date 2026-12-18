@@ -4,12 +4,16 @@ import { useNavigate } from 'react-router-dom'
 import { useDashboard } from '../lib/useDashboard'
 import HelpModal from '../components/shared/HelpModal'
 import { UsageHelp } from '../components/shared/pageHelp'
-import { UsageBar, CostBudgetBar } from '../components/insights/UsageBars'
+import MonthlyCreditRow from '../components/shared/MonthlyCreditRow'
+import { useProviderCredits } from '../lib/useProviderCredits'
+import { UsageBar, CostBudgetBar, MonthlyCreditsBar, claudeUsageWindows } from '../components/insights/UsageBars'
 
 export default function UsagePage() {
   const navigate = useNavigate()
   const { dash } = useDashboard()
   const [showHelp, setShowHelp] = useState(false)
+  const { pools: creditPools } = useProviderCredits()
+  const cw = claudeUsageWindows(dash?.claude_usage)
 
   return (
     <PageFrame title="Cost & Usage" help={{ onClick: () => setShowHelp(true), title: 'About cost & usage' }}>
@@ -21,21 +25,33 @@ export default function UsagePage() {
       )}
 
       {/* Claude usage (live 5-hour / weekly rate-limit utilization) */}
-      {dash && (dash.claude_usage?.available || dash.claude_usage?.rate_limited) && (
+      {dash && (cw.any || dash.claude_usage?.rate_limited) && (
         <section className="mb-8">
           <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide mb-3">Claude usage</h2>
-          {dash.claude_usage.available ? (
+          {cw.any ? (
             <div className="bg-surface-raised rounded-lg border border-border p-4 flex flex-col gap-4">
+              {cw.showFiveHour && (
               <UsageBar
                 label="5-hour window"
                 percent={dash.claude_usage.five_hour_percent ?? 0}
                 resetsAt={dash.claude_usage.five_hour_resets_at}
               />
+              )}
+              {cw.showWeekly && (
               <UsageBar
                 label="Weekly window"
                 percent={dash.claude_usage.weekly_percent ?? 0}
                 resetsAt={dash.claude_usage.weekly_resets_at}
               />
+              )}
+              {cw.showMonthly && (
+                <MonthlyCreditsBar
+                  label="Monthly credits"
+                  used={dash.claude_usage.monthly_credits_used ?? 0}
+                  limit={dash.claude_usage.monthly_credits_limit ?? 0}
+                  percent={dash.claude_usage.monthly_credits_percent ?? 0}
+                />
+              )}
             </div>
           ) : (
             <div className="bg-surface-raised rounded-lg border border-border p-4">
@@ -77,6 +93,18 @@ export default function UsagePage() {
                 forecast={dash.global_cost_budget.monthly_forecast_usd}
               />
             )}
+          </div>
+        </section>
+      )}
+
+      {/* Per-pool monthly credit allowance (provider config monthly_credit_limit_usd) */}
+      {creditPools.length > 0 && (
+        <section className="mb-8">
+          <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide mb-3">Monthly credits</h2>
+          <div className="bg-surface-raised rounded-lg border border-border p-4 flex flex-col gap-4">
+            {creditPools.map((p) => (
+              <MonthlyCreditRow key={p.pool} credit={p} label={p.provider_config_names.join(', ')} />
+            ))}
           </div>
         </section>
       )}
@@ -252,7 +280,7 @@ export default function UsagePage() {
       )}
 
       {dash &&
-        !dash.claude_usage?.available &&
+        !cw.any &&
         !dash.claude_usage?.rate_limited &&
         !(dash.cost_total && (dash.cost_total.input_tokens > 0 || dash.cost_total.output_tokens > 0 || (dash.cost_by_provider?.length ?? 0) > 0)) && (
           <p className="text-sm text-fg-subtle">No usage data yet.</p>

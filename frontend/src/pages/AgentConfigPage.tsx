@@ -9,7 +9,8 @@ import AgentSidebar from '../components/agents/AgentSidebar'
 import AgentConfigForm, { type FormState } from '../components/agents/AgentConfigForm'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import { errMessage } from '../lib/errMessage'
-import { defaultWorkflow } from '../lib/defaultWorkflow'
+import { agentLabelNames } from '../lib/defaultWorkflow'
+import { parseAgentLabels } from '../lib/setupStatus'
 import HelpModal from '../components/shared/HelpModal'
 import { Button, PageFrame } from '../components/ui'
 import { AgentsHelp } from '../components/shared/pageHelp'
@@ -52,7 +53,9 @@ export default function AgentConfigPage() {
   // store refreshes don't auto-select an agent over the empty form.
   const [creatingNew, setCreatingNew] = useState(false)
 
-  const availableLabels = defaultWorkflow(workflows)?.labels.map((l) => l.name) ?? []
+  // Keep the agent's current labels listed even if no workflow triggers an
+  // agent there any more, so they stay visible and can be removed.
+  const availableLabels = [...new Set([...agentLabelNames(workflows), ...parseAgentLabels(form.labels)])]
 
   useEffect(() => {
     fetchAgents()

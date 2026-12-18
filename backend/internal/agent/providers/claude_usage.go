@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -37,6 +38,18 @@ type ClaudeUsage struct {
 	FiveHourResetsAt *time.Time
 	WeeklyPercent    float64
 	WeeklyResetsAt   *time.Time
+
+	// FiveHourAvailable / WeeklyAvailable report whether the account has
+	// those windows at all (object present and non-null in the response).
+	FiveHourAvailable bool
+	WeeklyAvailable   bool
+
+	// Monthly credit limit (extra_usage), used by Team/Enterprise accounts.
+	// Used/Limit are in dollars; Percent is 0..100.
+	MonthlyCreditsEnabled bool
+	MonthlyCreditsUsed    float64
+	MonthlyCreditsLimit   float64
+	MonthlyCreditsPercent float64
 }
 
 // claudeUsageWindow mirrors one utilization window in the
@@ -49,6 +62,49 @@ type claudeUsageWindow struct {
 type claudeUsageResponseBody struct {
 	FiveHour *claudeUsageWindow `json:"five_hour"`
 	SevenDay *claudeUsageWindow `json:"seven_day"`
+	// ExtraUsage is kept raw so an unexpected shape can never fail the fetch.
+	ExtraUsage json.RawMessage `json:"extra_usage"`
+}
+
+func usageNum(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case string:
+		f, err := strconv.ParseFloat(n, 64)
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// parseClaudeExtraUsage best-effort parses the extra_usage object. Field
+// names come from third-party clients, not official docs. Values appear to
+// be dollars (clients render "$used / $limit"); if Anthropic reports cents,
+// divide by 100 here.
+func parseClaudeExtraUsage(raw json.RawMessage, u *ClaudeUsage) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return
+	}
+	used, _ := usageNum(m["used_credits"])
+	limit, hasLimit := usageNum(m["monthly_limit"])
+	util, hasUtil := usageNum(m["utilization"])
+	if b, ok := m["is_enabled"].(bool); ok {
+		u.MonthlyCreditsEnabled = b
+	} else {
+		u.MonthlyCreditsEnabled = hasLimit && limit > 0
+	}
+	u.MonthlyCreditsUsed = used
+	u.MonthlyCreditsLimit = limit
+	switch {
+	case hasUtil:
+		u.MonthlyCreditsPercent = clampPercent(util)
+	case limit > 0:
+		u.MonthlyCreditsPercent = clampPercent(used / limit * 100)
+	}
 }
 
 // FetchClaudeUsage fetches the current Claude account's rate-limit
@@ -91,7 +147,11 @@ func FetchClaudeUsage(ctx context.Context) (*ClaudeUsage, error) {
 		return nil, fmt.Errorf("decode claude usage response: %w", err)
 	}
 
-	usage := &ClaudeUsage{}
+	usage := &ClaudeUsage{
+		FiveHourAvailable: body.FiveHour != nil,
+		WeeklyAvailable:   body.SevenDay != nil,
+	}
+	parseClaudeExtraUsage(body.ExtraUsage, usage)
 	if body.FiveHour != nil {
 		usage.FiveHourPercent = clampPercent(body.FiveHour.Utilization)
 		usage.FiveHourResetsAt = parseUsageResetsAt(body.FiveHour.ResetsAt)
