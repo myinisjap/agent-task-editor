@@ -21,7 +21,7 @@ services:
         INSTALL_OPENCODE_CLI: ${INSTALL_OPENCODE_CLI:-false}
         INSTALL_AGY_CLI: ${INSTALL_AGY_CLI:-false}
       # Corporate CA (SSL_CA_CERT_PATH) for build-time downloads (gh/mise
-      # curl, go mod download, npm); /dev/null when unset makes it a no-op.
+      # curl, go mod download, npm); an empty placeholder when unset makes it a no-op.
       secrets:
         - custom_ca
     # Bound to loopback by default: API_TOKEN may be empty, so a
@@ -221,7 +221,10 @@ services:
 
 secrets:
   custom_ca:
-    file: ${SSL_CA_CERT_PATH:-/dev/null}
+    # Unset falls back to an empty file inside the project, not /dev/null:
+    # compose's bake builder refuses to read a secret outside the project
+    # directory without an extra fs.read grant, which would break plain builds.
+    file: ${SSL_CA_CERT_PATH:-./docker/no-custom-ca.pem}
 
 volumes:
   db_data:
