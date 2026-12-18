@@ -136,7 +136,7 @@ describe('workflowEdit', () => {
       ],
       transitions: [
         { from_label: 'a', to_label: 'ghost', trigger_type: 'human' as const, path: null, agent_config_id: null },
-        { from_label: 'z', to_label: 'a', trigger_type: 'human' as const, path: null, agent_config_id: null },
+        { from_label: 'z', to_label: 'a', trigger_type: 'agent' as const, path: null, agent_config_id: null },
       ],
     }
     const msgs = validateDraft(bad).map((e) => e.message).join('\n')
@@ -148,6 +148,21 @@ describe('workflowEdit', () => {
     expect(msgs).toMatch(/unknown label "ghost"/)
     expect(msgs).toMatch(/Terminal label "z"/)
     expect(validateDraft({ ...base(), labels: [] })[0].message).toMatch(/at least one/)
+  })
+
+  it('allows a human reopen out of a terminal label but not an agent or both one', () => {
+    const d = base() // labels: work, todo, done (terminal)
+    const withReopen = (trigger: 'human' | 'agent' | 'both') => ({
+      ...d,
+      transitions: [
+        ...d.transitions,
+        { from_label: 'done', to_label: 'work', trigger_type: trigger, path: null, agent_config_id: null },
+      ],
+    })
+    expect(validateDraft(withReopen('human'))).toEqual([])
+    for (const t of ['agent', 'both'] as const) {
+      expect(validateDraft(withReopen(t)).map((e) => e.message).join()).toMatch(/Terminal label "done"/)
+    }
   })
 
   it('round-trips display_name and validates its length', () => {

@@ -28,6 +28,8 @@ export type ParsedWorkflowLabel = {
 export type ParsedWorkflowTransition = {
   from: string
   to: string
+  /** `agent`, `human` or `both`; undefined when the YAML omits it. */
+  trigger?: string
 }
 
 export type ParsedWorkflow = {
@@ -222,7 +224,8 @@ export function parseWorkflowYaml(yaml: string): ParsedWorkflow {
           if (typeof from !== 'string' || !from || typeof to !== 'string' || !to) {
             throw new Error('Could not parse YAML: a transition entry is missing "from" or "to"')
           }
-          transitions.push({ from, to })
+          const trigger = typeof item.trigger === 'string' ? item.trigger : undefined
+          transitions.push(trigger === undefined ? { from, to } : { from, to, trigger })
         }
       }
 
