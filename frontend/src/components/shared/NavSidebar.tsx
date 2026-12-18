@@ -34,7 +34,7 @@ const primaryLinks = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
-const NAV_SHORTCUT: Record<string, string> = { '/board': 'go-board', '/pipeline': 'go-pipeline', '/settings': 'go-settings' }
+const NAV_SHORTCUT: Record<string, string> = { '/': 'go-home', '/chat': 'go-chat', '/board': 'go-board', '/pipeline': 'go-pipeline', '/settings': 'go-settings' }
 
 const groups: NavGroup[] = [
   {
@@ -193,6 +193,7 @@ export default function NavSidebar({ open = false, onOpenChange }: NavSidebarPro
           </button>
           <NavLink
             to={homeLink.to}
+            title={shortcutHint(NAV_SHORTCUT[homeLink.to], homeLink.label)}
             end
             onClick={() => setIsOpen(false)}
             className={linkClassName}

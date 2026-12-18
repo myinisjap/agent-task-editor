@@ -4,7 +4,7 @@ import { isTypingTarget } from './inboxKeys'
 export { isTypingTarget }
 
 export type GlobalAction =
-  | 'new-task' | 'review-queue' | 'go-board' | 'go-pipeline' | 'go-settings' | 'focus-search' | 'help'
+  | 'new-task' | 'review-queue' | 'go-home' | 'go-chat' | 'go-board' | 'go-pipeline' | 'go-settings' | 'focus-search' | 'help'
 
 export interface Shortcut {
   id: string
@@ -18,7 +18,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'palette', keys: ['Mod', 'K'], label: 'Open command palette' },
   { id: 'new-task', keys: ['c'], label: 'New task' },
   { id: 'review-queue', keys: ['g', 'i'], label: 'Review queue' },
+  { id: 'go-home', keys: ['g', 'h'], label: 'Go to Home' },
   { id: 'go-board', keys: ['g', 'b'], label: 'Go to Board' },
+  { id: 'go-chat', keys: ['g', 'c'], label: 'Go to Chat' },
   { id: 'go-pipeline', keys: ['g', 'p'], label: 'Go to Pipeline' },
   { id: 'go-settings', keys: ['g', 's'], label: 'Go to Settings' },
   { id: 'focus-search', keys: ['/'], label: 'Search the board' },
@@ -38,9 +40,9 @@ export interface PageEntry { label: string; to: string; group: string; shortcutI
 
 /** Every navigable page; mirrors the routes in App.tsx and NavSidebar. */
 export const PAGES: PageEntry[] = [
-  { label: 'Home', to: '/', group: 'Go to' },
+  { label: 'Home', to: '/', group: 'Go to', shortcutId: 'go-home' },
   { label: 'Board', to: '/board', group: 'Go to', shortcutId: 'go-board' },
-  { label: 'Chat', to: '/chat', group: 'Go to' },
+  { label: 'Chat', to: '/chat', group: 'Go to', shortcutId: 'go-chat' },
   { label: 'Pipeline: Overview', to: '/pipeline/overview', group: 'Go to', shortcutId: 'go-pipeline' },
   { label: 'Pipeline: Workflow', to: '/pipeline/workflow', group: 'Go to' },
   { label: 'Pipeline: Agents', to: '/pipeline/agents', group: 'Go to' },
@@ -87,7 +89,7 @@ export function isPaletteToggle(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrl
 }
 
 const GO: Record<string, GlobalAction> = {
-  i: 'review-queue', b: 'go-board', p: 'go-pipeline', s: 'go-settings',
+  i: 'review-queue', b: 'go-board', p: 'go-pipeline', s: 'go-settings', h: 'go-home', c: 'go-chat',
 }
 
 /** Pure matcher for the single-key / "g then x" shortcuts. */

@@ -11,6 +11,8 @@ import { REVIEW_QUEUE_HREF } from '../../lib/inbox'
 import { useGlobalShortcuts, type GlobalAction } from '../../lib/shortcuts'
 
 const GO_TARGETS: Partial<Record<GlobalAction, string>> = {
+  'go-home': '/',
+  'go-chat': '/chat',
   'go-board': '/board',
   'go-pipeline': '/pipeline',
   'go-settings': '/settings',
