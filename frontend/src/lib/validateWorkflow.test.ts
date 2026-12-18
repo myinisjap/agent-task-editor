@@ -6,7 +6,7 @@ function label(name: string, sortOrder: number, opts: Partial<ParsedWorkflowLabe
   return { name, sortOrder, isTerminal: false, agentIgnore: false, ...opts }
 }
 
-function wf(labels: ParsedWorkflowLabel[], transitions: { from: string; to: string }[]): ParsedWorkflow {
+function wf(labels: ParsedWorkflowLabel[], transitions: { from: string; to: string; trigger?: string }[]): ParsedWorkflow {
   return { name: 'wf', labels, transitions }
 }
 
@@ -68,7 +68,7 @@ describe('validateWorkflow', () => {
       ],
     )
     const err = validateWorkflow(workflow).find((e) => e.label === 'done')!
-    expect(err.message).toContain('Terminal label "done" has outgoing transition(s) to "start"')
+    expect(err.message).toContain('Terminal label "done" has non-human outgoing transition(s) to "start"')
   })
 
   it('reports reachability and terminal violations independently', () => {
@@ -87,7 +87,7 @@ describe('validateWorkflow', () => {
     const orphanErrors = errors.filter((e) => e.label === 'orphan')
     expect(orphanErrors).toHaveLength(2)
     expect(orphanErrors.some((e) => e.message.includes('not reachable'))).toBe(true)
-    expect(orphanErrors.some((e) => e.message.includes('has outgoing transition'))).toBe(true)
+    expect(orphanErrors.some((e) => e.message.includes('outgoing transition'))).toBe(true)
   })
 
   it('de-duplicates multiple outgoing targets of a terminal label in the message', () => {
@@ -102,5 +102,43 @@ describe('validateWorkflow', () => {
     const err = validateWorkflow(workflow).find((e) => e.label === 'done')!
     // "start" should appear only once even though there are two transitions.
     expect(err.message.match(/"start"/g)).toHaveLength(1)
+  })
+
+  it('allows human-triggered transitions out of a terminal label', () => {
+    const workflow = wf(
+      [label('start', 0), label('done', 1, { isTerminal: true })],
+      [
+        { from: 'start', to: 'done', trigger: 'agent' },
+        { from: 'done', to: 'start', trigger: 'human' },
+      ],
+    )
+    expect(validateWorkflow(workflow)).toEqual([])
+  })
+
+  it('still flags agent and both transitions out of a terminal label', () => {
+    for (const trigger of ['agent', 'both']) {
+      const workflow = wf(
+        [label('start', 0), label('done', 1, { isTerminal: true })],
+        [
+          { from: 'start', to: 'done', trigger: 'agent' },
+          { from: 'done', to: 'start', trigger },
+        ],
+      )
+      expect(validateWorkflow(workflow).map((e) => e.label)).toEqual(['done'])
+    }
+  })
+
+  it('accepts the seeded "PR review" workflow', () => {
+    // Mirrors SeedPRReviewWorkflow in backend/internal/storage/seed.go.
+    const workflow = wf(
+      [label('pr-review', 0), label('needs-attention', 1), label('done', 2, { isTerminal: true })],
+      [
+        { from: 'pr-review', to: 'done', trigger: 'agent' },
+        { from: 'pr-review', to: 'needs-attention', trigger: 'agent' },
+        { from: 'needs-attention', to: 'pr-review', trigger: 'human' },
+        { from: 'done', to: 'pr-review', trigger: 'human' },
+      ],
+    )
+    expect(validateWorkflow(workflow)).toEqual([])
   })
 })
