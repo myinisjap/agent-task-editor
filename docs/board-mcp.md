@@ -111,8 +111,9 @@ Notes:
   in-flow kanban agents that process columns — those agents never get a
   task-creation tool. Only the chat you're talking to does.
 - Provider support matches the task sidecar: `claude` and `qwen_code` (via a
-  per-session `--mcp-config`), and `codex_cli` (via a per-session
-  home directory). `opencode` has no per-invocation MCP mechanism, so board
+  per-session `--mcp-config`), `codex_cli` (via per-session `-c` config overrides),
+  and `antigravity` (via a per-session workspace `.agents/mcp_config.json`, skipped if
+  the repo tracks that file). `opencode` has no per-invocation MCP mechanism, so board
   tools aren't injected there.
 - Running locally with `./dev.sh dev` builds `mcp-board` and sets
   `MCP_BOARD_PATH` automatically. If you run the server by hand, set

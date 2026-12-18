@@ -1,12 +1,14 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"github.com/myinisjap/agent-task-editor/backend/internal/scopedtoken"
 )
 
@@ -18,7 +20,7 @@ func TestNewChatMCPProvisioner_EmptyBinaryDisabled(t *testing.T) {
 
 func TestChatMCPProvisioner_Claude_WritesMCPConfig(t *testing.T) {
 	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
-	args, env, cleanup, err := p("claude", "sess-1")
+	args, env, cleanup, err := p("claude", "sess-1", "")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
@@ -77,7 +79,7 @@ func TestChatMCPProvisioner_NeverEmbedsAdminToken(t *testing.T) {
 	t.Setenv("API_TOKEN", "admin-secret")
 	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
 	for _, prov := range []string{"claude", "codex_cli"} {
-		args, env, cleanup, err := p(prov, "sess-x-"+prov)
+		args, env, cleanup, err := p(prov, "sess-x-"+prov, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +100,7 @@ func TestChatMCPProvisioner_NeverEmbedsAdminToken(t *testing.T) {
 
 func TestChatMCPProvisioner_Codex_UsesConfigOverrides(t *testing.T) {
 	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
-	args, env, cleanup, err := p("codex_cli", "sess-4")
+	args, env, cleanup, err := p("codex_cli", "sess-4", "")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
@@ -117,7 +119,7 @@ func TestChatMCPProvisioner_Codex_UsesConfigOverrides(t *testing.T) {
 }
 func TestChatMCPProvisioner_UnsupportedProvider_NoInjection(t *testing.T) {
 	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
-	args, env, cleanup, err := p("opencode", "sess-5")
+	args, env, cleanup, err := p("opencode", "sess-5", "")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
@@ -130,7 +132,7 @@ func TestChatMCPProvisioner_UnsupportedProvider_NoInjection(t *testing.T) {
 func TestChatMCPProvisioner_ToolProfile(t *testing.T) {
 	for _, c := range []struct{ in, want string }{{"", "full"}, {"create", "create"}, {"admin", "admin"}} {
 		p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080", c.in)
-		args, _, cleanup, err := p("claude", "s")
+		args, _, cleanup, err := p("claude", "s", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,5 +145,118 @@ func TestChatMCPProvisioner_ToolProfile(t *testing.T) {
 		if got := cfg.MCPServers[boardMCPServerName].Env["TOOL_PROFILE"]; got != c.want {
 			t.Errorf("profile %q: TOOL_PROFILE = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func agyGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := gitcmd.Run(context.Background(), dir, "init", "-q"); err != nil {
+		t.Skipf("git unavailable: %v", err)
+	}
+	return dir
+}
+
+func TestChatMCPProvisioner_Antigravity_WritesWorkspaceConfig(t *testing.T) {
+	t.Setenv("API_TOKEN", "admin-secret")
+	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
+	dir := agyGitRepo(t)
+	args, env, cleanup, err := p("antigravity", "sess-agy", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(args) != 0 || len(env) != 0 {
+		t.Errorf("want no args/env, got %v %v", args, env)
+	}
+	file := filepath.Join(dir, ".agents", "mcp_config.json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "admin-secret") {
+		t.Error("admin token embedded")
+	}
+	var cfg map[string]map[string]map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	e := cfg["mcpServers"]["task-editor-board"]
+	if e == nil {
+		t.Fatalf("missing entry: %s", raw)
+	}
+	if e["command"] != "/app/mcp-board" {
+		t.Errorf("command = %v", e["command"])
+	}
+	if _, has := e["type"]; has {
+		t.Error("type key should be omitted")
+	}
+	envm := e["env"].(map[string]any)
+	tok, _ := envm["API_TOKEN"].(string)
+	if !strings.HasPrefix(tok, "ate_") || envm["TOOL_PROFILE"] != "full" || envm["BACKEND_URL"] == "" {
+		t.Errorf("bad env: %v", envm)
+	}
+	if g, ok := scopedtoken.Default.Lookup(tok); !ok || g.Kind != scopedtoken.KindChat || g.Chat != "sess-agy" {
+		t.Errorf("grant = %+v ok=%v", g, ok)
+	}
+	if out, _ := gitcmd.Output(context.Background(), dir, "status", "--porcelain"); strings.TrimSpace(string(out)) != "" {
+		t.Errorf("git status not clean: %q", out)
+	}
+	countExclude := func() int {
+		out, _ := gitcmd.Output(context.Background(), dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+		b, _ := os.ReadFile(strings.TrimSpace(string(out)))
+		return strings.Count(string(b), "/.agents/mcp_config.json")
+	}
+	if n := countExclude(); n != 1 {
+		t.Errorf("exclude count = %d", n)
+	}
+	cleanup()
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Error("file not removed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agents")); !os.IsNotExist(err) {
+		t.Error(".agents not removed")
+	}
+	if _, ok := scopedtoken.Default.Lookup(tok); ok {
+		t.Error("token still live")
+	}
+	_, _, cleanup2, err := p("antigravity", "sess-agy2", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup2()
+	if n := countExclude(); n != 1 {
+		t.Errorf("exclude count after 2nd = %d", n)
+	}
+}
+
+func TestChatMCPProvisioner_Antigravity_TrackedConfigUntouched(t *testing.T) {
+	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
+	dir := agyGitRepo(t)
+	file := filepath.Join(dir, ".agents", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := []byte(`{"sentinel":true}`)
+	if err := os.WriteFile(file, orig, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitcmd.Run(context.Background(), dir, "add", ".agents/mcp_config.json"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, cleanup, err := p("antigravity", "sess-agy3", dir)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	cleanup()
+	got, _ := os.ReadFile(file)
+	if string(got) != string(orig) {
+		t.Errorf("file modified: %s", got)
+	}
+}
+
+func TestChatMCPProvisioner_Antigravity_EmptyWorkDir(t *testing.T) {
+	p := NewChatMCPProvisioner("/app/mcp-board", "http://localhost:8080")
+	if _, _, _, err := p("antigravity", "s", ""); err == nil {
+		t.Error("expected error")
 	}
 }
