@@ -20,6 +20,10 @@ services:
         INSTALL_QWEN_CLI: ${INSTALL_QWEN_CLI:-false}
         INSTALL_OPENCODE_CLI: ${INSTALL_OPENCODE_CLI:-false}
         INSTALL_AGY_CLI: ${INSTALL_AGY_CLI:-false}
+      # Corporate CA (SSL_CA_CERT_PATH) for build-time downloads (gh/mise
+      # curl, go mod download, npm); /dev/null when unset makes it a no-op.
+      secrets:
+        - custom_ca
     # Bound to loopback by default: API_TOKEN may be empty, so a
     # 0.0.0.0 binding would expose the board and the agent-dispatch path to
     # the whole LAN. Set ATE_BIND_ADDR=0.0.0.0 (and set API_TOKEN!) to expose
@@ -200,6 +204,8 @@ services:
       dockerfile: Dockerfile
       args:
         INSECURE_SKIP_SSL_VERIFY: ${INSECURE_SKIP_SSL_VERIFY:-false}
+      secrets:
+        - custom_ca
     ports:
       - "${ATE_BIND_ADDR:-127.0.0.1}:5173:80"
     depends_on:
@@ -212,6 +218,10 @@ services:
       retries: 5
       start_period: 5s
     restart: on-failure
+
+secrets:
+  custom_ca:
+    file: ${SSL_CA_CERT_PATH:-/dev/null}
 
 volumes:
   db_data:
