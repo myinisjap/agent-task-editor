@@ -1,4 +1,5 @@
 import type { Workflow } from '../api/client'
+import { agentTriggerableLabels } from './setupStatus'
 
 // The server decides which workflow is the default (is_default on
 // GET /workflows); this only reads the flag. list[0] is a safety net.
@@ -11,20 +12,12 @@ export function resolveSelectedWorkflow(list: Workflow[], selectedId: string | n
 }
 
 // Agents match a task's label by name in any workflow (dispatcher
-// matchConfigs), so the agent label picker offers every workflow's labels:
-// the default workflow's first in its column order, then each other
-// workflow's labels not already listed.
-export function allWorkflowLabelNames(list: Workflow[]): string[] {
+// matchConfigs), so the agent label picker offers the agent-triggerable
+// labels of every workflow: the default workflow's first in column order,
+// then each other workflow's not already listed. Labels only a human moves
+// tasks out of are left out, since no agent would ever be dispatched there.
+export function agentLabelNames(list: Workflow[]): string[] {
   const def = defaultWorkflow(list)
   const ordered = def ? [def, ...list.filter((w) => w !== def)] : list
-  const names: string[] = []
-  const seen = new Set<string>()
-  for (const wf of ordered) {
-    for (const l of [...(wf.labels ?? [])].sort((a, b) => a.sort_order - b.sort_order)) {
-      if (seen.has(l.name)) continue
-      seen.add(l.name)
-      names.push(l.name)
-    }
-  }
-  return names
+  return [...new Set(ordered.flatMap(agentTriggerableLabels))]
 }
