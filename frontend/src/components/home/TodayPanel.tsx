@@ -1,6 +1,6 @@
 import type { Dashboard } from '../../api/client'
 import { Card } from '../ui'
-import { CostBudgetBar, UsageBar } from '../insights/UsageBars'
+import { CostBudgetBar, UsageBar, MonthlyCreditsBar, claudeUsageWindows } from '../insights/UsageBars'
 
 /** UTC calendar day, matching the server's date(completed_at) bucketing. */
 export function utcToday(now: Date = new Date()): string {
@@ -35,6 +35,7 @@ export default function TodayPanel({ dash }: { dash: Dashboard }) {
   const hasMonthly = !!budget && budget.monthly_limit_usd > 0
   const today = (dash.cost_by_day ?? []).find((d) => d.day === utcToday())
   const usage = dash.claude_usage
+  const cw = claudeUsageWindows(usage)
   return (
     <Card as="section" padding="md" aria-label="Today" data-testid="today-panel" className="flex flex-col gap-3">
       <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide">Today</h2>
@@ -54,10 +55,13 @@ export default function TodayPanel({ dash }: { dash: Dashboard }) {
         </p>
       )}
       <TodayOutcomes today={dash.today} />
-      {usage?.available && (
+      {cw.any && usage && (
         <div className="flex flex-col gap-3">
-          <UsageBar label="Claude 5-hour" percent={usage.five_hour_percent} resetsAt={usage.five_hour_resets_at} />
-          <UsageBar label="Claude weekly" percent={usage.weekly_percent} resetsAt={usage.weekly_resets_at} />
+          {cw.showFiveHour && <UsageBar label="Claude 5-hour" percent={usage.five_hour_percent} resetsAt={usage.five_hour_resets_at} />}
+          {cw.showWeekly && <UsageBar label="Claude weekly" percent={usage.weekly_percent} resetsAt={usage.weekly_resets_at} />}
+          {cw.showMonthly && (
+            <MonthlyCreditsBar label="Claude monthly credits" used={usage.monthly_credits_used ?? 0} limit={usage.monthly_credits_limit ?? 0} percent={usage.monthly_credits_percent ?? 0} />
+          )}
         </div>
       )}
     </Card>

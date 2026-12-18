@@ -2979,7 +2979,7 @@ components:
           type: object
           description: >-
             Live Claude account rate-limit usage from Anthropic's OAuth usage
-            endpoint (5-hour rolling window + weekly window). `available` is
+            endpoint (5-hour rolling window, weekly window and monthly credit limit). `available` is
             false when the server has no Claude OAuth credentials or the fetch
             failed; other fields are zero/absent in that case.
           properties:
@@ -2995,6 +2995,21 @@ components:
             five_hour_resets_at: { type: string, format: date-time, nullable: true }
             weekly_percent:      { type: number, format: double }
             weekly_resets_at:    { type: string, format: date-time, nullable: true }
+            five_hour_available:
+              type: boolean
+              description: >-
+                False when the account has no 5-hour window (e.g. Team/Enterprise
+                accounts with only a monthly credit limit). Absent on older servers.
+            weekly_available:
+              type: boolean
+              description: >-
+                False when the account has no weekly window. Absent on older servers.
+            monthly_credits_enabled:
+              type: boolean
+              description: True when the account has a monthly credit limit (extra_usage).
+            monthly_credits_used:    { type: number, format: double, description: Monthly credits used, in USD. }
+            monthly_credits_limit:   { type: number, format: double, description: Monthly credit limit, in USD. }
+            monthly_credits_percent: { type: number, format: double, description: Monthly credit utilization, 0-100. }
           required: [available, five_hour_percent, weekly_percent]
         repo_concurrency:
           type: array
