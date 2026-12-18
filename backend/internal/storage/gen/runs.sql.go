@@ -1550,6 +1550,52 @@ func (q *Queries) SumCostForMonth(ctx context.Context, arg SumCostForMonthParams
 	return cost_usd, err
 }
 
+const sumRunCostByProviderConfigByDay = `-- name: SumRunCostByProviderConfigByDay :many
+SELECT provider_config_id AS provider_config_id,
+       CAST(substr(created_at,1,10) AS TEXT) AS day,
+       CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
+       CAST(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END) AS INTEGER) AS unpriced_count
+FROM agent_runs
+WHERE provider_config_id IS NOT NULL AND created_at >= CAST(?1 AS TEXT)
+GROUP BY provider_config_id, day
+`
+
+type SumRunCostByProviderConfigByDayRow struct {
+	ProviderConfigID *string `json:"provider_config_id"`
+	Day              string  `json:"day"`
+	CostUsd          float64 `json:"cost_usd"`
+	UnpricedCount    int64   `json:"unpriced_count"`
+}
+
+// Per provider config and UTC day: recorded cost and count of unpriced runs, for runs created at or after range_start. Feeds per-pool monthly credit tracking (agent/creditbudget.go).
+func (q *Queries) SumRunCostByProviderConfigByDay(ctx context.Context, rangeStart string) ([]SumRunCostByProviderConfigByDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, sumRunCostByProviderConfigByDay, rangeStart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumRunCostByProviderConfigByDayRow
+	for rows.Next() {
+		var i SumRunCostByProviderConfigByDayRow
+		if err := rows.Scan(
+			&i.ProviderConfigID,
+			&i.Day,
+			&i.CostUsd,
+			&i.UnpricedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sumTaskCost = `-- name: SumTaskCost :one
 SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd
 FROM agent_runs WHERE task_id = ?

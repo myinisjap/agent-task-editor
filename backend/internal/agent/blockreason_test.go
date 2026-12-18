@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -604,5 +605,52 @@ func TestBlockReasonResolver_NoResolverIsNilSafe(t *testing.T) {
 	}
 	if m != nil {
 		t.Fatalf("expected nil map for empty input, got %+v", m)
+	}
+}
+
+// A pool out of monthly credits blocks with credit_limit; mixed with a
+// rate-limited provider the code stays rate_limited with the earliest clear.
+func TestBlockReasonResolver_CheckRateLimited_Credits(t *testing.T) {
+	soon := time.Now().Add(time.Hour).Truncate(time.Second)
+	later := soon.Add(48 * time.Hour)
+	cfgA := &gen.AgentConfig{ID: "a", ProviderConfigID: "pa"}
+	cfgB := &gen.AgentConfig{ID: "b", ProviderConfigID: "pb"}
+	state := &blockSharedState{
+		pools: usagePools{"pa": "poolA", "pb": "poolB"},
+		credits: map[string]*PoolCredit{
+			"poolA": {Pool: "poolA", LimitUSD: 10, SpentUSD: 10, ResetsAt: later, Exhausted: true},
+			"poolB": {Pool: "poolB", LimitUSD: 5, SpentUSD: 6, ResetsAt: soon, Exhausted: true},
+		},
+	}
+
+	r := &BlockReasonResolver{}
+	_, reason := r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state)
+	if reason == nil || reason.Code != BlockCreditLimit {
+		t.Fatalf("reason = %+v, want credit_limit", reason)
+	}
+	if reason.ClearsAt == nil || !reason.ClearsAt.Equal(soon) {
+		t.Errorf("clears_at = %v, want %v", reason.ClearsAt, soon)
+	}
+	if !strings.Contains(reason.Message, "Monthly credits used up ($6.00 / $5.00)") {
+		t.Errorf("message = %q", reason.Message)
+	}
+
+	// Mixed: poolA rate-limited (sooner than credit reset), poolB out of credits.
+	rl := NewRateLimitRegistry()
+	rlUntil := soon.Add(-30 * time.Minute)
+	rl.Block("poolA", rlUntil)
+	r = &BlockReasonResolver{rateLimits: rl}
+	_, reason = r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state)
+	if reason == nil || reason.Code != BlockRateLimited {
+		t.Fatalf("mixed reason = %+v, want rate_limited", reason)
+	}
+	if reason.ClearsAt == nil || reason.ClearsAt.After(rlUntil.Add(time.Second)) {
+		t.Errorf("mixed clears_at = %v, want ~%v (the earliest)", reason.ClearsAt, rlUntil)
+	}
+
+	// A provider with credits left is chosen.
+	state.credits["poolB"].Exhausted = false
+	if cand, reason := r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state); reason != nil || cand != cfgB {
+		t.Errorf("want cfgB chosen, got %v / %+v", cand, reason)
 	}
 }

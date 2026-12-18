@@ -9,8 +9,10 @@ import HelpModal from '../components/shared/HelpModal'
 import { X } from 'lucide-react'
 import { Button, Icon, PageFrame } from '../components/ui'
 import { ProvidersHelp } from '../components/shared/pageHelp'
+import MonthlyCreditRow from '../components/shared/MonthlyCreditRow'
+import { useProviderCredits } from '../lib/useProviderCredits'
 
-const EMPTY: FormState = { name: '', provider: 'claude', model: 'sonnet', env: '{}' }
+const EMPTY: FormState = { name: '', provider: 'claude', model: 'sonnet', env: '{}', monthly_credit_limit_usd: null, credit_reset_day: 1 }
 
 export default function ProviderConfigPage() {
   const { configs, fetch: fetchConfigs, create, update, delete: deleteConfig } = useProviderConfigsStore()
@@ -25,6 +27,8 @@ export default function ProviderConfigPage() {
   const [showHelp, setShowHelp] = useState(false)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const { pools: creditPools, refresh: refreshCredits } = useProviderCredits()
+  const creditOf = (id: string) => creditPools.find((p) => p.provider_config_ids.includes(id))
 
   useEffect(() => {
     fetchConfigs()
@@ -48,7 +52,14 @@ export default function ProviderConfigPage() {
   function selectConfig(pc: ProviderConfig) {
     setError('')
     setSelected(pc)
-    setForm({ name: pc.name, provider: pc.provider, model: pc.model, env: pc.env })
+    setForm({
+      name: pc.name,
+      provider: pc.provider,
+      model: pc.model,
+      env: pc.env,
+      monthly_credit_limit_usd: pc.monthly_credit_limit_usd ?? null,
+      credit_reset_day: pc.credit_reset_day ?? 1,
+    })
   }
 
   function newConfig() {
@@ -70,12 +81,14 @@ export default function ProviderConfigPage() {
       // didn't touch — do not reintroduce that. A malformed env string is
       // passed straight through too, so the server's 400 (rather than a
       // silently-swallowed client-side parse failure) is what the user sees.
-      const payload = { ...form }
+      // An empty limit is sent as 0 (= no limit); null would mean "unchanged" on update.
+      const payload = { ...form, monthly_credit_limit_usd: form.monthly_credit_limit_usd ?? 0, credit_reset_day: form.credit_reset_day ?? 1 }
       if (selected) {
         await update(selected.id, payload)
       } else {
         await create(payload)
       }
+      refreshCredits()
       newConfig()
     } catch (e: unknown) {
       setError(errMessage(e))
@@ -153,6 +166,11 @@ export default function ProviderConfigPage() {
               >
                 <div className="truncate">{pc.name}</div>
                 <div className="text-xs text-fg-subtle mt-0.5">{pc.provider}{pc.model ? `/${pc.model}` : ''}</div>
+                {creditOf(pc.id) && (
+                  <div className="text-xs text-fg-subtle mt-0.5">
+                    Credits ${creditOf(pc.id)!.spent_usd.toFixed(0)} / ${creditOf(pc.id)!.limit_usd.toFixed(0)}
+                  </div>
+                )}
               </button>
             ))}
             {configs.length === 0 && (
@@ -172,6 +190,7 @@ export default function ProviderConfigPage() {
           onSave={handleSave}
           onDelete={handleDelete}
           error={error}
+          creditRow={selected && creditOf(selected.id) ? <MonthlyCreditRow credit={creditOf(selected.id)!} /> : null}
         />
       </div>
 

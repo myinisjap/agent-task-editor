@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type RunVerification } from '../../api/client'
 import { wsClient } from '../../api/ws'
+import { stripAnsi } from '../../lib/providerLogin'
 import type { BadgeTone } from '../ui'
 
 export const STATUS_STYLE: Record<RunVerification['status'], { label: string; cls: string }> = {
@@ -85,7 +86,7 @@ export default function VerificationPanel({ taskId, refreshKey = 0 }: { taskId: 
         <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">Output</summary>
         {latest.truncated && <p className="mt-1 text-xs text-slate-500">Earlier output truncated; showing the tail.</p>}
         <pre className="mt-1 max-h-72 overflow-auto rounded bg-slate-950 p-2 text-xs text-slate-300 whitespace-pre-wrap break-words">
-          {latest.output || '(no output)'}
+          {stripAnsi(latest.output) || '(no output)'}
         </pre>
       </details>
     </div>

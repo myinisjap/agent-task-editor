@@ -57,7 +57,7 @@ Key fields returned by task endpoints:
 | `priority` | integer | Dispatch priority: `-1`=low, `0`=normal (default), `1`=high, `2`=urgent. `ListAgentPickupTasks` orders eligible tasks by priority desc, then oldest first — see [agents.md#task-priority](agents.md#task-priority) |
 | `queue_position` | integer? | Derived, read-time 0-based rank in the current agent-pickup queue (priority desc, then oldest first). Only set when the task is eligible for dispatch **and** the worker pool has no free slot (all `MAX_WORKERS` busy); `null` when the task isn't pickup-eligible or the pool has idle capacity |
 | `cumulative_cost_usd` | number | Task's lifetime recorded cost across every run regardless of status (matching the dispatcher's cost-budget guard). Only populated on `GET /tasks/{id}`, since `GET /tasks/{id}/runs` is paginated — omitted (`0`) on list responses |
-| `block_reason` | object? | Derived, read-time explanation of why a pickup-eligible task isn't currently being dispatched: `{code, message, clears_at, detail}`, where `code` is one of `paused`, `cost_budget_global`, `agent_ignore`, `dependency`, `retry_backoff`, `no_config`, `repo_concurrency`, `rate_limited`, `cost_budget`, `wip_limit`. Only the first reason the dispatcher would actually hit is reported, evaluated in that same order, so it never drifts from real dispatch behavior. `clears_at` is set only for the transient reasons (`rate_limited`, `retry_backoff`). `cost_budget_global` (the server's daily/monthly spend ceiling — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling)) is checked second, right after `paused`, since it blocks every dispatch-eligible task at once rather than being task-specific. `null`/absent when the task isn't currently a dispatch candidate, or is a candidate with nothing blocking it (see `queue_position`, a separate concern) — see [agents.md#dispatcher](agents.md#dispatcher) |
+| `block_reason` | object? | Derived, read-time explanation of why a pickup-eligible task isn't currently being dispatched: `{code, message, clears_at, detail}`, where `code` is one of `paused`, `cost_budget_global`, `agent_ignore`, `dependency`, `retry_backoff`, `no_config`, `repo_concurrency`, `rate_limited`, `credit_limit`, `cost_budget`, `wip_limit`. Only the first reason the dispatcher would actually hit is reported, evaluated in that same order, so it never drifts from real dispatch behavior. `clears_at` is set only for the transient reasons (`rate_limited`, `credit_limit`, `retry_backoff`). `cost_budget_global` (the server's daily/monthly spend ceiling — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling)) is checked second, right after `paused`, since it blocks every dispatch-eligible task at once rather than being task-specific. `null`/absent when the task isn't currently a dispatch candidate, or is a candidate with nothing blocking it (see `queue_position`, a separate concern) — see [agents.md#dispatcher](agents.md#dispatcher) |
 | `auto_merge` | object? | Latest auto-merge verdict `{state, reason, message}` when the repo is `when_green`; blocking `reason`s include `change_set_order` (a change-set predecessor PR has not merged) and `change_set_sibling_failed` (a sibling PR is closed or failing); see [task-sources.md](task-sources.md#auto-merge-when-green-opt-in) |
 | `merge_order_pending` | array | Foreign child with an open PR: change-set predecessors whose PR has not merged, `[{task_id, title, pr_url}]`. Advisory (manual merges are never blocked); always an array |
 
@@ -1199,12 +1199,17 @@ Create a provider config.
 
 `env` is a JSON object *encoded as a string*, not a nested JSON object.
 
+Optional: `monthly_credit_limit_usd` (number, `0`/`null` = no limit, negative = `400`) and `credit_reset_day` (integer 1-28, default `1`, otherwise `400`); see [agents.md#monthly-credit-limits](agents.md#monthly-credit-limits).
+
 ### `GET /provider-configs/{id}`
 Get a single provider config.
 
 ### `PUT /provider-configs/{id}`
 Partial update — omitted fields (including `model`) keep their existing
 values.
+
+### `GET /providers/usage`
+Monthly credit state of every usage pool that has a limit: `{"pools": [{pool, provider_config_ids, provider_config_names, limit_usd, spent_usd, percent, reset_day, period_start, resets_at, unpriced_run_count, exhausted}]}`. Pools without a limit are omitted.
 
 ### `DELETE /provider-configs/{id}`
 Delete a provider config. Blocked with `409` if any agent config or chat
@@ -1358,7 +1363,13 @@ Returns aggregated statistics:
     "five_hour_percent": 42.5,
     "five_hour_resets_at": "2026-07-03T18:00:00Z",
     "weekly_percent": 12.0,
-    "weekly_resets_at": "2026-07-10T00:00:00Z"
+    "weekly_resets_at": "2026-07-10T00:00:00Z",
+    "five_hour_available": true,
+    "weekly_available": true,
+    "monthly_credits_enabled": true,
+    "monthly_credits_used": 125.0,
+    "monthly_credits_limit": 500.0,
+    "monthly_credits_percent": 25.0
   },
   "global_cost_budget": {
     "daily_limit_usd": 25.0,

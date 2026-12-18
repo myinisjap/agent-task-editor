@@ -6721,6 +6721,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/providers/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly credit usage per usage pool
+         * @description Monthly credit state of every usage pool that has a limit (see ProviderConfig.monthly_credit_limit_usd). Computed fresh from `agent_runs.cost_usd` (by `created_at`) for the current credit period. Runs with unknown cost count as $0 and are reflected in `unpriced_run_count`. Pools with no limit are omitted. When `exhausted`, the dispatcher skips the pool (like a rate-limited one) so fallback providers are used; tasks left waiting get the `credit_limit` block reason.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            pools: components["schemas"]["ProviderCreditUsage"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/provider-configs": {
         parameters: {
             query?: never;
@@ -9738,6 +9778,16 @@ export interface components {
             model: string;
             /** @description JSON object of environment variables (e.g. API keys) merged into the provider CLI's environment. **Write-only.** Every read (GET/list, and everywhere this schema is embedded — AgentConfig.provider_config, ChatSession's provider_config) returns each key with its value replaced by the literal string `"***"`; key names are preserved, real values are never returned. On write (POST/PUT), a value of `"***"` means "keep the currently stored value for that key"; any other value (including `""`) overwrites it; a key present in the stored env but omitted from the request body's `env` object is deleted. Omitting `env` from the request body entirely (rather than sending an empty object) means "leave env unchanged". This is response redaction only, not encryption — values remain in cleartext in the underlying SQLite database and in `GET /backup` snapshots. */
             env: string;
+            /**
+             * Format: double
+             * @description Monthly credit allowance in USD for this provider's account (usage pool), tracked by ATE from its own runs' recorded cost. `null` or `0` means no limit (a posted `0` is stored as `null`). When several provider configs share a usage pool, the pool's limit is the smallest non-zero limit among them, with the reset day of the config whose limit won. Omitted on PUT keeps the stored value. Negative values return 400.
+             */
+            monthly_credit_limit_usd?: number | null;
+            /**
+             * @description Day of month (UTC midnight) the monthly credit allowance resets. Values outside 1-28 return 400. Omitted on PUT keeps the stored value.
+             * @default 1
+             */
+            credit_reset_day: number;
             created_at: string;
             updated_at: string;
         };
@@ -10049,7 +10099,7 @@ export interface components {
              * @description Stable machine-readable reason code. See the "code" list above; evaluated in this exact order, so an earlier code always takes precedence over a later one when several apply simultaneously. cost_budget_global is checked second (right after paused) because — unlike every other code here, which is specific to this task — it applies identically to every dispatch-eligible task at once: see GET /dashboard's global_cost_budget for the underlying daily/monthly spend-ceiling status this mirrors.
              * @enum {string}
              */
-            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "rate_limited" | "cost_budget" | "wip_limit";
+            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "rate_limited" | "credit_limit" | "cost_budget" | "wip_limit";
             /** @description Human-readable, already-formatted explanation. */
             message: string;
             /**
@@ -11225,7 +11275,7 @@ export interface components {
                 cost_usd: number;
                 run_count: number;
             }[];
-            /** @description Live Claude account rate-limit usage from Anthropic's OAuth usage endpoint (5-hour rolling window + weekly window). `available` is false when the server has no Claude OAuth credentials or the fetch failed; other fields are zero/absent in that case. */
+            /** @description Live Claude account rate-limit usage from Anthropic's OAuth usage endpoint (5-hour rolling window, weekly window and monthly credit limit). `available` is false when the server has no Claude OAuth credentials or the fetch failed; other fields are zero/absent in that case. */
             claude_usage: {
                 available: boolean;
                 /** @description True when `available` is false because Anthropic's usage endpoint itself returned 429. The server caches this result longer than a normal failure to back off from the already-rate-limited endpoint. */
@@ -11238,6 +11288,27 @@ export interface components {
                 weekly_percent: number;
                 /** Format: date-time */
                 weekly_resets_at?: string | null;
+                /** @description False when the account has no 5-hour window (e.g. Team/Enterprise accounts with only a monthly credit limit). Absent on older servers. */
+                five_hour_available?: boolean;
+                /** @description False when the account has no weekly window. Absent on older servers. */
+                weekly_available?: boolean;
+                /** @description True when the account has a monthly credit limit (extra_usage). */
+                monthly_credits_enabled?: boolean;
+                /**
+                 * Format: double
+                 * @description Monthly credits used
+                 */
+                monthly_credits_used?: number;
+                /**
+                 * Format: double
+                 * @description Monthly credit limit
+                 */
+                monthly_credits_limit?: number;
+                /**
+                 * Format: double
+                 * @description Monthly credit utilization
+                 */
+                monthly_credits_percent?: number;
             };
             /** @description Per-repo worker-slot breakdown: how many of a repo's effective concurrency limit (its max_concurrent_runs if set, else the server's global MAX_WORKERS) are currently occupied by in-flight agent runs. Only repos with at least one in-flight run are included, sorted by in_use descending. */
             repo_concurrency: {
@@ -11383,7 +11454,7 @@ export interface components {
             error: string;
         };
         /** @description Envelope of every message the server pushes on the /ws socket (and the locally synthesised `resync` after a reconnect). Discriminated by `type`. */
-        WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];
+        WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsProviderCreditsChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];
         WsTaskLabelChangedEvent: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -11769,6 +11840,46 @@ export interface components {
             agent_config_id: string;
             /** @description RFC3339 time retries resume; empty string when unknown. */
             unblocked_at: string;
+        };
+        ProviderCreditUsage: {
+            /** @description Usage pool key (see docs/agents.md). */
+            pool: string;
+            provider_config_ids: string[];
+            provider_config_names: string[];
+            /** Format: double */
+            limit_usd: number;
+            /** Format: double */
+            spent_usd: number;
+            /** Format: double */
+            percent: number;
+            reset_day: number;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            resets_at: string;
+            /** @description Runs in the period with unknown cost, counted as $0 in spent_usd. */
+            unpriced_run_count: number;
+            exhausted: boolean;
+        };
+        WsProviderCreditsChangedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "provider.credits_changed";
+            payload: components["schemas"]["WsProviderCreditsChangedPayload"];
+        };
+        /** @description A usage pool's monthly credit allowance ran out (exhausted true) or became available again. */
+        WsProviderCreditsChangedPayload: {
+            pool: string;
+            provider_config_ids: string[];
+            exhausted: boolean;
+            /** Format: double */
+            spent_usd: number;
+            /** Format: double */
+            limit_usd: number;
+            /** Format: date-time */
+            resets_at: string;
         };
         WsProviderPauseChangedEvent: {
             /**

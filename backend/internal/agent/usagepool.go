@@ -75,11 +75,16 @@ func loadUsagePools(ctx context.Context, q *gen.Queries) (usagePools, error) {
 	if err != nil {
 		return usagePools{}, err
 	}
+	return usagePoolsFrom(pcs), nil
+}
+
+// usagePoolsFrom maps already-loaded provider configs to their usage pools.
+func usagePoolsFrom(pcs []gen.ProviderConfig) usagePools {
 	pools := make(usagePools, len(pcs))
 	for _, pc := range pcs {
 		pools[pc.ID] = usagePoolOf(pc)
 	}
-	return pools, nil
+	return pools
 }
 
 // ofProvider returns a provider config's usage pool. One missing from the

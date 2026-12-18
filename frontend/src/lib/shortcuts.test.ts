@@ -17,6 +17,9 @@ describe('globalShortcutAction', () => {
     expect(globalShortcutAction(ev('b'), 'g').action).toBe('go-board')
     expect(globalShortcutAction(ev('p'), 'g').action).toBe('go-pipeline')
     expect(globalShortcutAction(ev('s'), 'g').action).toBe('go-settings')
+    expect(globalShortcutAction(ev('h'), 'g').action).toBe('go-home')
+    expect(globalShortcutAction(ev('c'), 'g')).toEqual({ action: 'go-chat', pending: null })
+    expect(globalShortcutAction(ev('c'), null).action).toBe('new-task')
     expect(globalShortcutAction(ev('x'), 'g')).toEqual({ action: null, pending: null })
   })
   it('ignores modifiers and repeats', () => {

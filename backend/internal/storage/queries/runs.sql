@@ -468,3 +468,13 @@ FROM agent_runs
 WHERE cost_unknown != 0 AND cost_model != ''
 GROUP BY cost_model
 ORDER BY last_seen DESC;
+
+-- name: SumRunCostByProviderConfigByDay :many
+-- Per provider config and UTC day: recorded cost and count of unpriced runs, for runs created at or after range_start. Feeds per-pool monthly credit tracking (agent/creditbudget.go).
+SELECT provider_config_id AS provider_config_id,
+       CAST(substr(created_at,1,10) AS TEXT) AS day,
+       CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
+       CAST(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END) AS INTEGER) AS unpriced_count
+FROM agent_runs
+WHERE provider_config_id IS NOT NULL AND created_at >= CAST(sqlc.arg(range_start) AS TEXT)
+GROUP BY provider_config_id, day;

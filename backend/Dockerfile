@@ -42,6 +42,12 @@ FROM golang:1.27.5-bookworm AS builder
 # needed here.
 
 WORKDIR /app
+# Corporate TLS-inspecting proxy: trust SSL_CA_CERT_PATH, passed by compose as
+# the optional custom_ca build secret (empty or absent = no-op).
+RUN --mount=type=secret,id=custom_ca,required=false \
+    if [ -s /run/secrets/custom_ca ]; then \
+      cp /run/secrets/custom_ca /usr/local/share/ca-certificates/custom-ca.crt && update-ca-certificates; \
+    fi
 COPY go.mod go.sum ./
 RUN go mod download
 
@@ -81,6 +87,15 @@ ARG INSECURE_SKIP_SSL_VERIFY=false
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git bash build-essential gosu ripgrep curl util-linux \
     && rm -rf /var/lib/apt/lists/*
+# Same optional corporate CA as the builder stage, so the curl/git/npm
+# downloads below verify through a TLS-inspecting proxy.
+RUN --mount=type=secret,id=custom_ca,required=false \
+    if [ -s /run/secrets/custom_ca ]; then \
+      cp /run/secrets/custom_ca /usr/local/share/ca-certificates/custom-ca.crt && update-ca-certificates; \
+    fi
+# An ARG (not ENV) so build-time npm/node downloads use the system store
+# above without changing Node's trust store in the shipped image.
+ARG NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 RUN if [ "$INSECURE_SKIP_SSL_VERIFY" = "true" ]; then npm config set strict-ssl false; fi
 
 # gh CLI: installed from a pinned GitHub release binary rather than Debian's
@@ -239,6 +254,7 @@ CMD ["./server"]
 # Build with: docker build --target all-cli ./backend
 FROM runtime AS all-cli
 ARG TARGETARCH
+ARG NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 ARG INSTALL_CODEX_CLI=true
 ARG INSTALL_QWEN_CLI=true
 ARG INSTALL_OPENCODE_CLI=true
@@ -268,6 +284,7 @@ RUN --mount=type=bind,source=install-optional-clis.sh,target=/tmp/install-option
 # on every code change; the default (all false) costs nothing.
 FROM runtime AS backend
 ARG TARGETARCH
+ARG NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 ARG INSTALL_CODEX_CLI=false
 ARG INSTALL_QWEN_CLI=false
 ARG INSTALL_OPENCODE_CLI=false

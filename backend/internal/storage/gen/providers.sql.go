@@ -38,17 +38,19 @@ func (q *Queries) CountChatSessionsByProviderConfig(ctx context.Context, provide
 }
 
 const createProviderConfig = `-- name: CreateProviderConfig :one
-INSERT INTO provider_configs (id, name, provider, model, env)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, name, provider, model, env, created_at, updated_at
+INSERT INTO provider_configs (id, name, provider, model, env, monthly_credit_limit_usd, credit_reset_day)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, provider, model, env, created_at, updated_at, monthly_credit_limit_usd, credit_reset_day
 `
 
 type CreateProviderConfigParams struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Env      string `json:"env"`
+	ID                    string   `json:"id"`
+	Name                  string   `json:"name"`
+	Provider              string   `json:"provider"`
+	Model                 string   `json:"model"`
+	Env                   string   `json:"env"`
+	MonthlyCreditLimitUsd *float64 `json:"monthly_credit_limit_usd"`
+	CreditResetDay        int64    `json:"credit_reset_day"`
 }
 
 func (q *Queries) CreateProviderConfig(ctx context.Context, arg CreateProviderConfigParams) (ProviderConfig, error) {
@@ -58,6 +60,8 @@ func (q *Queries) CreateProviderConfig(ctx context.Context, arg CreateProviderCo
 		arg.Provider,
 		arg.Model,
 		arg.Env,
+		arg.MonthlyCreditLimitUsd,
+		arg.CreditResetDay,
 	)
 	var i ProviderConfig
 	err := row.Scan(
@@ -68,6 +72,8 @@ func (q *Queries) CreateProviderConfig(ctx context.Context, arg CreateProviderCo
 		&i.Env,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MonthlyCreditLimitUsd,
+		&i.CreditResetDay,
 	)
 	return i, err
 }
@@ -82,7 +88,7 @@ func (q *Queries) DeleteProviderConfig(ctx context.Context, id string) error {
 }
 
 const getProviderConfig = `-- name: GetProviderConfig :one
-SELECT id, name, provider, model, env, created_at, updated_at FROM provider_configs WHERE id = ?
+SELECT id, name, provider, model, env, created_at, updated_at, monthly_credit_limit_usd, credit_reset_day FROM provider_configs WHERE id = ?
 `
 
 func (q *Queries) GetProviderConfig(ctx context.Context, id string) (ProviderConfig, error) {
@@ -96,6 +102,8 @@ func (q *Queries) GetProviderConfig(ctx context.Context, id string) (ProviderCon
 		&i.Env,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MonthlyCreditLimitUsd,
+		&i.CreditResetDay,
 	)
 	return i, err
 }
@@ -138,7 +146,7 @@ func (q *Queries) ListInUseProviders(ctx context.Context) ([]string, error) {
 }
 
 const listProviderConfigs = `-- name: ListProviderConfigs :many
-SELECT id, name, provider, model, env, created_at, updated_at FROM provider_configs ORDER BY created_at DESC
+SELECT id, name, provider, model, env, created_at, updated_at, monthly_credit_limit_usd, credit_reset_day FROM provider_configs ORDER BY created_at DESC
 `
 
 func (q *Queries) ListProviderConfigs(ctx context.Context) ([]ProviderConfig, error) {
@@ -158,6 +166,8 @@ func (q *Queries) ListProviderConfigs(ctx context.Context) ([]ProviderConfig, er
 			&i.Env,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MonthlyCreditLimitUsd,
+			&i.CreditResetDay,
 		); err != nil {
 			return nil, err
 		}
@@ -173,7 +183,7 @@ func (q *Queries) ListProviderConfigs(ctx context.Context) ([]ProviderConfig, er
 }
 
 const listProviderConfigsPage = `-- name: ListProviderConfigsPage :many
-SELECT p.id, p.name, p.provider, p.model, p.env, p.created_at, p.updated_at FROM provider_configs p
+SELECT p.id, p.name, p.provider, p.model, p.env, p.created_at, p.updated_at, p.monthly_credit_limit_usd, p.credit_reset_day FROM provider_configs p
 WHERE (
     ?1 = ''
     OR p.created_at < (SELECT created_at FROM provider_configs WHERE id = ?1)
@@ -210,6 +220,8 @@ func (q *Queries) ListProviderConfigsPage(ctx context.Context, arg ListProviderC
 			&i.Env,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MonthlyCreditLimitUsd,
+			&i.CreditResetDay,
 		); err != nil {
 			return nil, err
 		}
@@ -226,17 +238,19 @@ func (q *Queries) ListProviderConfigsPage(ctx context.Context, arg ListProviderC
 
 const updateProviderConfig = `-- name: UpdateProviderConfig :one
 UPDATE provider_configs
-SET name = ?, provider = ?, model = ?, env = ?, updated_at = CURRENT_TIMESTAMP
+SET name = ?, provider = ?, model = ?, env = ?, monthly_credit_limit_usd = ?, credit_reset_day = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, name, provider, model, env, created_at, updated_at
+RETURNING id, name, provider, model, env, created_at, updated_at, monthly_credit_limit_usd, credit_reset_day
 `
 
 type UpdateProviderConfigParams struct {
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Env      string `json:"env"`
-	ID       string `json:"id"`
+	Name                  string   `json:"name"`
+	Provider              string   `json:"provider"`
+	Model                 string   `json:"model"`
+	Env                   string   `json:"env"`
+	MonthlyCreditLimitUsd *float64 `json:"monthly_credit_limit_usd"`
+	CreditResetDay        int64    `json:"credit_reset_day"`
+	ID                    string   `json:"id"`
 }
 
 func (q *Queries) UpdateProviderConfig(ctx context.Context, arg UpdateProviderConfigParams) (ProviderConfig, error) {
@@ -245,6 +259,8 @@ func (q *Queries) UpdateProviderConfig(ctx context.Context, arg UpdateProviderCo
 		arg.Provider,
 		arg.Model,
 		arg.Env,
+		arg.MonthlyCreditLimitUsd,
+		arg.CreditResetDay,
 		arg.ID,
 	)
 	var i ProviderConfig
@@ -256,6 +272,8 @@ func (q *Queries) UpdateProviderConfig(ctx context.Context, arg UpdateProviderCo
 		&i.Env,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MonthlyCreditLimitUsd,
+		&i.CreditResetDay,
 	)
 	return i, err
 }
