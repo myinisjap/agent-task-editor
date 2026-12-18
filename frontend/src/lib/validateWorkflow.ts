@@ -14,8 +14,11 @@ export type WorkflowValidationError = {
  *      the lowest `sortOrder` — this matches the seeding convention in
  *      backend/internal/storage/seed.go, where `not_ready` has
  *      `sort_order: 0` and is treated as the implicit start).
- *   2. Every label with `isTerminal: true` must have zero outgoing
- *      transitions.
+ *   2. A label with `isTerminal: true` may only have human-triggered
+ *      outgoing transitions (a manual reopen, e.g. the seeded "PR review"
+ *      workflow's done -> pr-review re-review). Agents never run on a
+ *      terminal label, so an `agent` or `both` transition out of one could
+ *      never fire as intended.
  *
  * Returns an empty array when the workflow is valid.
  */
@@ -41,6 +44,8 @@ export function validateWorkflow(wf: ParsedWorkflow): WorkflowValidationError[] 
   // reference unknown label names as a separate error, rather than silently
   // dropping them.
   const adjacency = new Map<string, string[]>()
+  // Targets of non-human transitions, per source label (rule 2).
+  const nonHumanOut = new Map<string, string[]>()
   const unknownRefs = new Set<string>()
 
   for (const t of wf.transitions) {
@@ -52,6 +57,11 @@ export function validateWorkflow(wf: ParsedWorkflow): WorkflowValidationError[] 
       const list = adjacency.get(t.from) ?? []
       list.push(t.to)
       adjacency.set(t.from, list)
+      if (t.trigger !== 'human') {
+        const nh = nonHumanOut.get(t.from) ?? []
+        nh.push(t.to)
+        nonHumanOut.set(t.from, nh)
+      }
     }
   }
 
@@ -95,12 +105,12 @@ export function validateWorkflow(wf: ParsedWorkflow): WorkflowValidationError[] 
 
   for (const label of wf.labels) {
     if (!label.isTerminal) continue
-    const targets = adjacency.get(label.name) ?? []
+    const targets = nonHumanOut.get(label.name) ?? []
     if (targets.length > 0) {
       const uniqueTargets = Array.from(new Set(targets))
       errors.push({
         label: label.name,
-        message: `Terminal label "${label.name}" has outgoing transition(s) to ${uniqueTargets.map((t) => `"${t}"`).join(', ')}.`,
+        message: `Terminal label "${label.name}" has non-human outgoing transition(s) to ${uniqueTargets.map((t) => `"${t}"`).join(', ')}. Only human transitions (a manual reopen) may leave a terminal label.`,
       })
     }
   }
