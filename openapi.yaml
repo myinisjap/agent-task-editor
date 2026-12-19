@@ -1751,6 +1751,16 @@ components:
         updated_at:       { type: string, format: date-time }
       required: [days, interval_seconds, archive_enabled, archive_retention_days, design_revisions_keep, archive_dir_configured, updated_at]
 
+    AgentGitHubSettings:
+      type: object
+      description: >
+        DB-backed toggle (migration 111_agent_github_settings) for handing
+        agents the server's GitHub token so gh and git push work.
+      properties:
+        enabled: { type: boolean }
+        token_available: { type: boolean, description: "Whether the server has a GitHub token to hand out." }
+        token_source: { type: string, description: "Where the token came from, or a hint when none was found. Never the token." }
+        updated_at: { type: string, format: date-time }
     CostWarningSettings:
       type: object
       description: >
@@ -7989,6 +7999,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CostWarningSettings" }
         "400": { description: "warn_ratio not in (0, 1]" }
+
+  /settings/agent-github:
+    get:
+      summary: Get the agent GitHub access setting
+      description: >
+        Whether agents (chat sessions and headless runs) are handed the
+        server's GitHub token as GH_TOKEN/GITHUB_TOKEN, plus whether the
+        server has a token at all. The token itself is never returned.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentGitHubSettings" }
+    put:
+      summary: Update the agent GitHub access setting
+      description: Takes effect on the next agent spawn, no restart needed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentGitHubSettings" }
+        "400": { description: "enabled missing or body invalid" }
 
   /settings/pricing/unpriced:
     get:

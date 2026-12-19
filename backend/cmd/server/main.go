@@ -26,6 +26,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/backup"
 	"github.com/myinisjap/agent-task-editor/backend/internal/config"
 	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
+	"github.com/myinisjap/agent-task-editor/backend/internal/ghclient"
 	"github.com/myinisjap/agent-task-editor/backend/internal/ghsync"
 	"github.com/myinisjap/agent-task-editor/backend/internal/health"
 	"github.com/myinisjap/agent-task-editor/backend/internal/intakecheck"
@@ -185,6 +186,20 @@ func main() {
 	// notifications is purely a matter of leaving NOTIFY_WEBHOOK_URL unset.
 	termQ := gen.New(db.SQL())
 	notifier := notify.New(cfg.NotifyWebhookURL, cfg.NotifyBaseURL, cfg.NotifyDebounce, termQ)
+
+	// Hand agents (chat sessions and headless runs) the server's GitHub token
+	// as GH_TOKEN so gh / git push work, gated by the DB-backed Settings →
+	// Providers → "Agent GitHub access" toggle. Read on every spawn so a
+	// change needs no restart; fails closed on a DB error.
+	providers.GitHubEnv = ghclient.AgentEnvFunc(
+		func() (bool, error) {
+			row, err := termQ.GetAgentGitHubSettings(context.Background())
+			return row.Enabled != 0, err
+		},
+		func(err error) {
+			slog.Warn("agent github settings unreadable; not injecting GH_TOKEN", "err", err)
+		},
+	)
 
 	// pub fans every WS event out to both the hub and the outbound
 	// notifier. Every event producer below (workflow.Engine, agent.Pool,

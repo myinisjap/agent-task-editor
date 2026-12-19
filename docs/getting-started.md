@@ -336,6 +336,7 @@ How it works:
 - `/data` is `0700 node`; the server's `~/.config/gh` is not readable by `agent`;
   the agent has its own `HOME=/home/agent` (own `.gitconfig`).
   `/home/agent` is the `agent-home` named volume: in-container CLI logins (`codex login`, `opencode auth login`, `agy`) persist across recreates, with `~/.claude*` bind-mounted on top. Reset with `docker volume rm <project>_agent-home`.
+- GitHub access: agents can't read the server's `~/.config/gh`, so ATE hands them the server's GitHub token as `GH_TOKEN`/`GITHUB_TOKEN` (from those env vars, or from `gh auth token`) on every chat session and run. The agent's git uses `gh auth git-credential` for github.com, so `git push` and `gh` work. Turn it off with **Settings → Providers → Agent GitHub access**; it takes effect on the next spawn, no restart.
 - Shared by group (`PGID`, with `umask 002`): bind-mounted repos and
   `.ate-worktrees/`, the `mise`/`uv`/Go caches, the qwen home, per-run temp dirs
   (MCP config/result). At startup the entrypoint adds the group

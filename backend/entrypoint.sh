@@ -157,6 +157,14 @@ else
     find /home/agent -mindepth 1 -maxdepth 1 ! -name .claude ! -name .claude.json \
       -exec chown -R agent:node {} + 2>/dev/null || true
   fi
+  # git credential helper so `git push` over https uses the GH_TOKEN the server
+  # hands the agent. Also set in the image, but the agent-home named volume
+  # masks the image's /home/agent/.gitconfig on existing installs, so ensure it
+  # here (idempotent: --replace-all keeps one entry). Harmless when the token
+  # is withheld: the helper just finds none.
+  if HOME=/home/agent git config --global --replace-all credential.https://github.com.helper '!gh auth git-credential' 2>/dev/null; then
+    chown agent:node /home/agent/.gitconfig 2>/dev/null || true
+  fi
   # Auth dirs are mounted at /home/node/... (server reads them) and, in the
   # shipped compose files, a second time at /home/agent/... (agent HOME). If
   # the second mount is absent, link to the first so older compose files work.

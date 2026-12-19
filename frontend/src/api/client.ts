@@ -98,6 +98,7 @@ export type AutonomyEscape = Schemas['AutonomyEscape']
 export type AutonomySettings = Schemas['AutonomySettings']
 export type IntakeCheck = Schemas['IntakeCheck']
 export type IntakeAssistantSettings = Schemas['IntakeAssistantSettings']
+export type AgentGitHubSettings = Schemas['AgentGitHubSettings']
 export type PossibleDuplicate = Schemas['PossibleDuplicate']
 export type RuleProposal = Schemas['RuleProposal']
 export type RuleProposalRun = Schemas['RuleProposalRun']
@@ -649,6 +650,11 @@ export const api = {
       request<{ secret: string }>(`/intake-endpoints/${id}/rotate-secret`, { method: 'POST', body: '{}' }),
     test: (id: string, body: IntakeEndpointTestRequest) =>
       request<IntakeEndpointTestResponse>(`/intake-endpoints/${id}/test`, { method: 'POST', body: JSON.stringify(body) }),
+  },
+  agentGitHub: {
+    get: () => request<AgentGitHubSettings>('/settings/agent-github'),
+    update: (body: { enabled: boolean }) =>
+      request<AgentGitHubSettings>('/settings/agent-github', { method: 'PUT', body: JSON.stringify(body) }),
   },
   intakeAssistant: {
     get: () => request<IntakeAssistantSettings>('/settings/intake-assistant'),

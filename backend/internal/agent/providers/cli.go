@@ -293,12 +293,30 @@ func allowlistEnv(allow map[string]bool) []string {
 		if !ok {
 			continue
 		}
-		if allow[k] {
-			out = append(out, kv)
+		if !allow[k] {
+			continue
 		}
+		// When GitHubEnv is wired, the DB-backed "Agent GitHub access"
+		// setting owns these two vars: drop the inherited values and let
+		// the hook decide (so turning the setting off really withholds them).
+		if GitHubEnv != nil && (k == "GH_TOKEN" || k == "GITHUB_TOKEN") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	if GitHubEnv != nil && allow["GH_TOKEN"] {
+		out = append(out, GitHubEnv()...)
 	}
 	return out
 }
+
+// GitHubEnv is set by cmd/server. It returns the GH_TOKEN/GITHUB_TOKEN
+// entries to hand agent subprocesses, including a token that only exists in
+// the server user's gh config, which agents running as the isolated 'agent'
+// user cannot read. It is called on every spawn so the Settings toggle takes
+// effect without a restart. Nil keeps the legacy behaviour: pass through
+// whatever GH_TOKEN/GITHUB_TOKEN the server process has in its environment.
+var GitHubEnv func() []string
 
 // providerEnvAllowlists maps each CLI provider string to its allowlist, for
 // callers (e.g. the interactive terminal manager, which launches the same

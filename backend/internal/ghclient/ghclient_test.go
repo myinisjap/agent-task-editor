@@ -631,3 +631,35 @@ func TestEditPRBody(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentEnvFunc(t *testing.T) {
+	t.Setenv("GH_TOKEN", "tok")
+	t.Setenv("GITHUB_TOKEN", "")
+	on := func() (bool, error) { return true, nil }
+	off := func() (bool, error) { return false, nil }
+	bad := func() (bool, error) { return false, errors.New("db down") }
+
+	got := AgentEnvFunc(on, nil)()
+	if len(got) != 2 || got[0] != "GH_TOKEN=tok" || got[1] != "GITHUB_TOKEN=tok" {
+		t.Fatalf("enabled: got %v", got)
+	}
+	if got := AgentEnvFunc(off, nil)(); got != nil {
+		t.Fatalf("disabled: got %v", got)
+	}
+	var warned error
+	if got := AgentEnvFunc(bad, func(e error) { warned = e })(); got != nil || warned == nil {
+		t.Fatalf("error: got %v warned %v", got, warned)
+	}
+}
+
+func TestAgentEnv_NoToken(t *testing.T) {
+	orig := ghAuthToken
+	ghAuthToken = func() (string, error) { return "", errors.New("none") }
+	t.Cleanup(func() { ghAuthToken = orig; cliTokenCached = "" })
+	cliTokenCached = ""
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	if got := AgentEnv(); got != nil {
+		t.Fatalf("got %v", got)
+	}
+}

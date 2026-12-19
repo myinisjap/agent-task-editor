@@ -11,6 +11,7 @@ import { Button, Icon, PageFrame } from '../components/ui'
 import { ProvidersHelp } from '../components/shared/pageHelp'
 import MonthlyCreditRow from '../components/shared/MonthlyCreditRow'
 import { useProviderCredits } from '../lib/useProviderCredits'
+import AgentGitHubSection from '../components/settings/AgentGitHubSection'
 
 const EMPTY: FormState = { name: '', provider: 'claude', model: 'sonnet', env: '{}', monthly_credit_limit_usd: null, credit_reset_day: 1 }
 
@@ -193,6 +194,8 @@ export default function ProviderConfigPage() {
           creditRow={selected && creditOf(selected.id) ? <MonthlyCreditRow credit={creditOf(selected.id)!} /> : null}
         />
       </div>
+
+      <AgentGitHubSection />
 
       {confirmDelete && selected && (
         <ConfirmDialog
