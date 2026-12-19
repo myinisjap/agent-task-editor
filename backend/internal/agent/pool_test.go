@@ -207,6 +207,19 @@ func waitForStatus(t *testing.T, q *gen.Queries, runID, want string) {
 	t.Errorf("timed out waiting for run %s to reach status %q; current: %q", runID, want, run.Status)
 }
 
+// waitForEvent polls until pub has recorded an event of the given type.
+func waitForEvent(t *testing.T, pub *testPub, name string) {
+	t.Helper()
+	deadline := time.Now().Add(pollDeadline)
+	for time.Now().Before(deadline) {
+		if pub.hasEvent(name) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s event", name)
+}
+
 // waitForActiveRunCleared polls until the task's dispatch lock
 // (active_agent_run_id) is released or times out.
 func waitForActiveRunCleared(t *testing.T, q *gen.Queries, taskID string) {
@@ -1077,11 +1090,10 @@ func TestPool_WaitingHuman_PublishesEvent(t *testing.T) {
 	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider))
 
 	waitForStatus(t, q, runID, "waiting_human")
+	// task.needs_human is published after UpsertHumanQuestion in the finalize
+	// path; stopping earlier can cancel ctx and drop the question row.
+	waitForEvent(t, pub, "task.needs_human")
 	stop()
-
-	if !pub.hasEvent("task.needs_human") {
-		t.Errorf("expected task.needs_human event")
-	}
 
 	if err := q.RecordHumanReply(context.Background(), gen.RecordHumanReplyParams{RunID: runID, TaskID: taskID, Reply: &msg}); err != nil {
 		t.Fatal(err)
