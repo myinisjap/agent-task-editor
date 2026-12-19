@@ -61,12 +61,13 @@ afterEach(() => {
   cleanup()
 })
 
-// jsdom doesn't implement matchMedia; useIsMobile() (and anything else that
-// probes viewport width) needs a stub or it throws "matchMedia is not a
-// function". Default: never "mobile" (matches: false) unless a test
-// overrides it via vi.stubGlobal('matchMedia', ...) or a fresh
-// Object.defineProperty.
-if (!window.matchMedia) {
+// Stub matchMedia so viewport probes (useIsMobile(), the scene's compact
+// query) are deterministic. Install it unconditionally: jsdom >= 31.1 ships a
+// real matchMedia with a 1024x768 viewport, which would make
+// '(max-height: 819px)' match and every test see a "compact" screen.
+// Default: never matches unless a test overrides it via
+// vi.stubGlobal('matchMedia', ...) or a fresh Object.defineProperty.
+{
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
