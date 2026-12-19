@@ -880,3 +880,34 @@ func TestExitErrorOutcomeMsg(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowlistEnv_GitHubEnvHook(t *testing.T) {
+	t.Setenv("GH_TOKEN", "inherited")
+	t.Setenv("GITHUB_TOKEN", "inherited2")
+	t.Cleanup(func() { GitHubEnv = nil })
+
+	has := func(env []string, kv string) bool {
+		for _, e := range env {
+			if e == kv {
+				return true
+			}
+		}
+		return false
+	}
+	// Unwired: legacy pass-through.
+	GitHubEnv = nil
+	if env := EnvAllowlistFor("claude"); !has(env, "GH_TOKEN=inherited") {
+		t.Fatalf("legacy passthrough missing: %v", env)
+	}
+	// Wired and off: nothing.
+	GitHubEnv = func() []string { return nil }
+	env := EnvAllowlistFor("claude")
+	if has(env, "GH_TOKEN=inherited") || has(env, "GITHUB_TOKEN=inherited2") {
+		t.Fatalf("token leaked while disabled: %v", env)
+	}
+	// Wired and on: hook value.
+	GitHubEnv = func() []string { return []string{"GH_TOKEN=hooked"} }
+	if env := EnvAllowlistFor("claude"); !has(env, "GH_TOKEN=hooked") || has(env, "GH_TOKEN=inherited") {
+		t.Fatalf("hook not applied: %v", env)
+	}
+}

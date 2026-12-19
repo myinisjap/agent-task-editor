@@ -185,6 +185,36 @@ func resolveToken() (token, source string) {
 	return "", ""
 }
 
+// AgentEnv returns GH_TOKEN/GITHUB_TOKEN entries carrying the server's GitHub
+// token (from the environment or the gh CLI login), for handing to agent
+// subprocesses so `gh` and `git push` work for them. Nil when no token exists.
+func AgentEnv() []string {
+	tok, _ := resolveToken()
+	if tok == "" {
+		return nil
+	}
+	return []string{"GH_TOKEN=" + tok, "GITHUB_TOKEN=" + tok}
+}
+
+// AgentEnvFunc builds the per-spawn hook: it returns AgentEnv only when
+// enabled (the DB-backed setting) reports true. An error fails closed (no
+// token) and is passed to warn.
+func AgentEnvFunc(enabled func() (bool, error), warn func(err error)) func() []string {
+	return func() []string {
+		on, err := enabled()
+		if err != nil {
+			if warn != nil {
+				warn(err)
+			}
+			return nil
+		}
+		if !on {
+			return nil
+		}
+		return AgentEnv()
+	}
+}
+
 // GHAuthStatus reports whether a GitHub API token is available (GH_TOKEN,
 // GITHUB_TOKEN, or a gh CLI login). It does not make a network call.
 func GHAuthStatus() (authed bool, note string) {

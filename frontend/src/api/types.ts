@@ -8640,6 +8640,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/agent-github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the agent GitHub access setting
+         * @description Whether agents (chat sessions and headless runs) are handed the server's GitHub token as GH_TOKEN/GITHUB_TOKEN, plus whether the server has a token at all. The token itself is never returned.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentGitHubSettings"];
+                    };
+                };
+            };
+        };
+        /**
+         * Update the agent GitHub access setting
+         * @description Takes effect on the next agent spawn, no restart needed.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentGitHubSettings"];
+                    };
+                };
+                /** @description enabled missing or body invalid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/pricing/unpriced": {
         parameters: {
             query?: never;
@@ -10519,6 +10592,16 @@ export interface components {
             readonly archive_dir_configured: boolean;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description DB-backed toggle (migration 111_agent_github_settings) for handing agents the server's GitHub token so gh and git push work. */
+        AgentGitHubSettings: {
+            enabled?: boolean;
+            /** @description Whether the server has a GitHub token to hand out. */
+            token_available?: boolean;
+            /** @description Where the token came from, or a hint when none was found. Never the token. */
+            token_source?: string;
+            /** Format: date-time */
+            updated_at?: string;
         };
         /** @description DB-backed global threshold for the mid-run cost early-warning event (see docs/agents.md#cost-budgets, internal/agent/providers/ cost_watchdog.go, and migration 050_cost_warning). warn_ratio is the fraction of a task's effective cost budget (max_cost_usd) at which a task.cost_warning WebSocket event fires — both from the provider-side mid-run watchdog (claude, qwen_code) and from the dispatcher's pre-dispatch check (all providers) — ahead of the hard kill/exhaustion at 1.0. Read fresh on every relevant check, so a change here takes effect on the very next dispatch/run without a restart. */
         CostWarningSettings: {

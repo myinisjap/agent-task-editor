@@ -1869,6 +1869,17 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 { "warn_ratio": 0.8, "updated_at": "2026-07-28T12:00:00Z" }
 ```
 
+### `GET /settings/agent-github` / `PUT /settings/agent-github`
+Reads/sets whether agents (chat sessions and headless runs) are handed the
+server's GitHub token as `GH_TOKEN`/`GITHUB_TOKEN`. `PUT` takes
+`{"enabled": bool}` (required). Read fresh on every spawn, so no restart is
+needed. The response also reports whether the server has a token to hand out;
+the token itself is never returned.
+
+```json
+{ "enabled": true, "token_available": true, "token_source": "GH_TOKEN env var", "updated_at": "2026-07-28T12:00:00Z" }
+```
+
 ---
 
 ## WebSocket Auth

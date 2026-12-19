@@ -206,6 +206,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	backupSettingsH := handlers.NewBackupSettingsHandler(q)
 	logRetentionSettingsH := handlers.NewLogRetentionSettingsHandler(q, deps.LogArchiveDir)
 	costWarningSettingsH := handlers.NewCostWarningSettingsHandler(q)
+	agentGitHubSettingsH := handlers.NewAgentGitHubSettingsHandler(q)
 	modelPricingH := handlers.NewModelPricingHandler(q, db.SQL())
 	wsTicketH := handlers.NewWSTicketHandler(hub)
 	chatH := handlers.NewChatHandler(q, hub, deps.Terminal, bearerToken != "" || len(namedTokens) > 0, corsOrigins)
@@ -492,6 +493,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// check, so a change here takes effect without a restart.
 			r.Get("/settings/cost-warning", costWarningSettingsH.Get)
 			r.Put("/settings/cost-warning", costWarningSettingsH.Update)
+
+			// Whether agents get the server GitHub token (gh / git push).
+			r.Get("/settings/agent-github", agentGitHubSettingsH.Get)
+			r.Put("/settings/agent-github", agentGitHubSettingsH.Update)
 
 			// Label history — audit trail of transitions (who/what triggered them)
 			r.Get("/tasks/{id}/label-history", tasksH.ListLabelHistory)

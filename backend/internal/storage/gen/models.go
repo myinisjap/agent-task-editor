@@ -77,6 +77,12 @@ type AgentExperimentAssignment struct {
 	AssignedAt   time.Time `json:"assigned_at"`
 }
 
+type AgentGithubSetting struct {
+	ID        int64     `json:"id"`
+	Enabled   int64     `json:"enabled"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type AgentLog struct {
 	ID         string    `json:"id"`
 	AgentRunID string    `json:"agent_run_id"`

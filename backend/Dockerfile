@@ -230,6 +230,7 @@ RUN mkdir -p /data /home/node/go /home/node/.cache/go-build "$MISE_DATA_DIR" "$U
 # entrypoint.sh remaps its uid to AGENT_UID and its gid follows PGID.
 RUN useradd --uid 10001 --gid node --home-dir /home/agent --create-home --shell /bin/bash agent && \
     HOME=/home/agent git config --global safe.directory '*' && \
+    HOME=/home/agent git config --global credential.https://github.com.helper '!gh auth git-credential' && \
     if [ "$INSECURE_SKIP_SSL_VERIFY" = "true" ]; then HOME=/home/agent git config --global http.sslVerify false; fi && \
     chown -R agent:node /home/agent
 
