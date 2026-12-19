@@ -28,6 +28,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Task delete validates its id**: `DELETE /tasks/{id}` now rejects ids that are not a safe path component (`400`) before touching the task's upload directory.
 - Verification output no longer shows raw ANSI color codes (e.g. `[2m…[22m`). The backend strips escape sequences from captured verify output, and the Task Detail panel cleans up output already stored.
 
 - The agent config page's label picker now lists the agent-triggerable labels of every workflow, not just the default one, so agents can be assigned to labels of newly created workflows. Labels only a human moves tasks out of are no longer offered.

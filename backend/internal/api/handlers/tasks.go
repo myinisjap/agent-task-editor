@@ -484,6 +484,10 @@ func (h *TasksHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
+	if !isSafePathComponent(taskID) {
+		Err(w, http.StatusBadRequest, "invalid task id")
+		return
+	}
 	logger := middleware.LoggerFromContext(r.Context()).With("task_id", taskID)
 	// Best-effort: tear down the task's worktree before deleting the row. The
 	// branch is kept for review. Look up the repo path for the worktree-remove.
