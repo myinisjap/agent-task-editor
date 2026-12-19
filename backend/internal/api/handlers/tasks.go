@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/go-chi/chi/v5"
@@ -484,6 +485,10 @@ func (h *TasksHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
+	if !isSafePathComponent(taskID) {
+		Err(w, http.StatusBadRequest, "invalid task id")
+		return
+	}
 	logger := middleware.LoggerFromContext(r.Context()).With("task_id", taskID)
 	// Best-effort: tear down the task's worktree before deleting the row. The
 	// branch is kept for review. Look up the repo path for the worktree-remove.
@@ -513,8 +518,11 @@ func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		}
 		// Best-effort: remove uploaded attachments for this task.
 		if h.uploadDir != "" {
-			taskUploadDir := filepath.Join(h.uploadDir, taskID)
-			if err := os.RemoveAll(taskUploadDir); err != nil {
+			base := filepath.Clean(h.uploadDir)
+			taskUploadDir := filepath.Join(base, taskID)
+			if !strings.HasPrefix(taskUploadDir, base+string(os.PathSeparator)) {
+				logger.Warn("delete task: refusing uploads path outside upload dir")
+			} else if err := os.RemoveAll(taskUploadDir); err != nil {
 				logger.Warn("delete task: remove uploads", "err", err)
 			}
 		}
