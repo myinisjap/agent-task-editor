@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/worktreesweep"
@@ -260,5 +261,59 @@ func TestSweeper_Run_ReturnsOnContextCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return promptly after context cancellation")
+	}
+}
+
+type blockingVerifier struct {
+	started chan string
+	release chan struct{}
+}
+
+func (b blockingVerifier) Verify(_ context.Context, req agent.VerifyRequest) agent.VerifyResult {
+	b.started <- req.Dir
+	<-b.release
+	return agent.VerifyResult{Status: agent.VerifyPass}
+}
+
+func TestRunOnce_SkipsActiveVerifyTryWorktree(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	ctx := context.Background()
+	wfs, _ := q.ListWorkflows(ctx)
+	wfID := wfs[0].ID
+	repoPath := initRepo(t)
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "r-" + repoID, Path: repoPath, WorkflowID: &wfID}); err != nil {
+		t.Fatal(err)
+	}
+
+	bv := blockingVerifier{started: make(chan string, 1), release: make(chan struct{})}
+	runner := agent.NewVerifyTryRunner(ctx, bv)
+	if _, err := runner.Start(gen.Repo{ID: repoID, Path: repoPath}, "true", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	activeWt := <-bv.started
+	// A crash-orphaned scratch dir that nothing is using.
+	orphanWt := addWorktree(t, repoPath, "verify-try-orphan")
+	backdate(t, activeWt)
+	backdate(t, orphanWt)
+
+	s := worktreesweep.New(q, time.Hour)
+	if err := s.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if _, err := os.Stat(activeWt); err != nil {
+		t.Errorf("active verify-try worktree must survive: %v", err)
+	}
+	if _, err := os.Stat(orphanWt); !os.IsNotExist(err) {
+		t.Errorf("inactive verify-try dir should be reclaimed, stat err=%v", err)
+	}
+	close(bv.release)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, _ := runner.Get(repoID); st.Status != agent.VerifyTryRunning {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

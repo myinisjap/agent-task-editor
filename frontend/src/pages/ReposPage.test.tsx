@@ -10,6 +10,7 @@ const updateMock = vi.fn()
 const deleteMock = vi.fn()
 const detectRuntimeMock = vi.fn()
 const ciCheckMock = vi.fn()
+const getVerifyTryMock = vi.fn()
 const workflowsListMock = vi.fn()
 const lessonsMock = vi.fn()
 const skillsListMock = vi.fn()
@@ -31,6 +32,7 @@ vi.mock('../api/client', async () => {
         lessons: (...args: unknown[]) => lessonsMock(...args),
         detectRuntime: (...args: unknown[]) => detectRuntimeMock(...args),
         runtimeCICheck: (...args: unknown[]) => ciCheckMock(...args),
+        getVerifyTry: (...args: unknown[]) => getVerifyTryMock(...args),
         skills: (...args: unknown[]) => repoSkillsMock(...args),
         setSkills: (...args: unknown[]) => setSkillsMock(...args),
       },
@@ -71,6 +73,7 @@ describe('ReposPage — Agent runtime section', () => {
     updateMock.mockReset()
     deleteMock.mockReset()
     detectRuntimeMock.mockReset()
+    getVerifyTryMock.mockReset().mockRejectedValue(new Error('no verify try'))
     ciCheckMock.mockReset().mockResolvedValue({ status: 'not_applicable', langs: [] })
     skillsListMock.mockReset().mockResolvedValue([])
     repoSkillsMock.mockReset().mockResolvedValue([])
@@ -146,6 +149,21 @@ describe('ReposPage — Agent runtime section', () => {
     await waitFor(() => expect(createMock).toHaveBeenCalled())
     const body = createMock.mock.calls[0][0]
     expect(body.runtime_languages).toEqual([{ id: 'go', version: '1.21' }])
+  })
+
+  it('shows Try it on the edit form only, disabled until a command is typed', async () => {
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+
+    await userEvent.click(screen.getByText('+ Add Repo'))
+    expect(screen.queryByRole('button', { name: 'Try verify command' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Cancel'))
+
+    await userEvent.click(screen.getByText('Edit'))
+    const btn = await screen.findByRole('button', { name: 'Try verify command' })
+    expect(btn).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Verify command'), 'make test')
+    expect(btn).toBeEnabled()
   })
 
   it('detect fills rows from the mocked response and shows the source hint', async () => {

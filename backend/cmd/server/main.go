@@ -596,6 +596,7 @@ func main() {
 		Proposals:           proposals,
 		Intake:              intake,
 		RepoMap:             repoMaps,
+		VerifyTry:           agent.NewVerifyTryRunner(context.Background(), providers.CommandVerifier{}),
 		LessonDistill:       lessonDistill,
 		DB:                  db,
 		Engine:              engine,

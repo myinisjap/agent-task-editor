@@ -151,6 +151,9 @@ func (s *Sweeper) reconcileRepo(ctx context.Context, repoPath string, keep map[s
 		if !safeIDSegment.MatchString(id) || id == "." || id == ".." {
 			continue // never touch anything that isn't a clean single segment
 		}
+		if agent.ScratchWorktreeActive(id) {
+			continue // a verify "Try it" run is using this scratch worktree
+		}
 		wtPath := filepath.Join(dir, id)
 		if s.recentlyModified(e) {
 			continue // likely just provisioned; the next sweep will reconsider it
@@ -168,7 +171,7 @@ func (s *Sweeper) reconcileRepo(ctx context.Context, repoPath string, keep map[s
 		// The keep-set was snapshotted before this scan, so a task created and
 		// provisioned in between is missing from it. Re-check the DB under the
 		// repo lock (which provisioning also holds) right before deleting.
-		if s.ownedNow(ctx, id) {
+		if agent.ScratchWorktreeActive(id) || s.ownedNow(ctx, id) {
 			lock.Unlock()
 			slog.Info("worktreesweep: skipping worktree whose owner appeared after the keep-set snapshot", "repo", repoPath, "id", id)
 			continue

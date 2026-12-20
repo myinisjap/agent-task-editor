@@ -1224,6 +1224,11 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 // the caller (startRun) escalates to waiting_human the same way a later prep
 // failure does (see escalateRuntimePrepFailure).
 func (d *Dispatcher) resolveRuntimeSpec(repo gen.Repo, worktreeDir string) (*RuntimeSpec, error) {
+	return RuntimeSpecForRepo(repo, worktreeDir)
+}
+
+// RuntimeSpecForRepo is the dispatcher-independent form of resolveRuntimeSpec.
+func RuntimeSpecForRepo(repo gen.Repo, worktreeDir string) (*RuntimeSpec, error) {
 	pins, err := runtime.ParsePins(repo.RuntimeLanguages)
 	if err != nil {
 		return nil, fmt.Errorf("parse repo runtime_languages: %w", err)

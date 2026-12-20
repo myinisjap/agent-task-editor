@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -99,6 +100,17 @@ func init() {
 		InputSchema: obj(map[string]any{"repo_id": str("Repo ID (from list_repos)")}, "repo_id"),
 		ReadOnly:    true,
 		call:        (*Client).detectRepoRuntime,
+	})
+	register(Tool{
+		Name:        "try_verify_command",
+		Description: "Dry-run a repo's verify command once against a clean checkout of its default branch (as the agent user, with the repo's toolchain pins), to confirm it passes before saving it with update_repo. Omit command to try the repo's saved verify_command. Runs on the server and can take minutes: if it is still running after about two minutes this returns early; call again with check_only=true to get the result. Only one try runs per repo at a time. Changes nothing in the repo.",
+		InputSchema: obj(map[string]any{
+			"repo_id":         str("Repo ID (from list_repos)"),
+			"command":         str("Command to try (default: the repo's saved verify_command)"),
+			"timeout_seconds": map[string]any{"type": "integer", "description": "Per-run timeout, 1-3600 (default: the repo's verify timeout, else 600)"},
+			"check_only":      map[string]any{"type": "boolean", "description": "Only fetch the latest try's result; do not start one"},
+		}, "repo_id"),
+		call: (*Client).tryVerifyCommand,
 	})
 	register(Tool{
 		Name:        "create_workflow",
@@ -428,4 +440,107 @@ func workflowArg(args json.RawMessage) (string, string) {
 		return "", "workflow_id is required"
 	}
 	return a.WorkflowID, ""
+}
+
+// verifyTryPollInterval and verifyTryWait pace try_verify_command: it polls the
+// API's start+poll endpoint and gives up waiting after verifyTryWait (the try
+// keeps running server-side; the caller re-checks with check_only).
+var (
+	verifyTryPollInterval = 2 * time.Second
+	verifyTryWait         = 120 * time.Second
+)
+
+type verifyTryResult struct {
+	Status     string `json:"status"`
+	Command    string `json:"command"`
+	ExitCode   *int   `json:"exit_code"`
+	TimedOut   bool   `json:"timed_out"`
+	DurationMS int64  `json:"duration_ms"`
+	OutputTail string `json:"output_tail"`
+	Truncated  bool   `json:"truncated"`
+}
+
+func (c *Client) tryVerifyCommand(args json.RawMessage) (string, bool) {
+	var a struct {
+		RepoID         string `json:"repo_id"`
+		Command        string `json:"command"`
+		TimeoutSeconds *int64 `json:"timeout_seconds"`
+		CheckOnly      bool   `json:"check_only"`
+	}
+	_ = json.Unmarshal(args, &a)
+	if strings.TrimSpace(a.RepoID) == "" {
+		return "repo_id is required", true
+	}
+	base := "/api/v1/repos/" + url.PathEscape(a.RepoID)
+	path := base + "/verify/try"
+
+	var res verifyTryResult
+	prefix := ""
+	if a.CheckOnly {
+		if status, err := c.do(http.MethodGet, path, nil, &res); err != nil {
+			return fmt.Sprintf("try_verify_command check failed (%d): %s", status, err.Error()), true
+		}
+	} else {
+		command := strings.TrimSpace(a.Command)
+		if command == "" {
+			var repo struct {
+				VerifyCommand string `json:"verify_command"`
+			}
+			if status, err := c.do(http.MethodGet, base, nil, &repo); err != nil {
+				return fmt.Sprintf("try_verify_command failed to read the repo (%d): %s", status, err.Error()), true
+			}
+			command = strings.TrimSpace(repo.VerifyCommand)
+			if command == "" {
+				return "no command given and the repo has no saved verify_command", true
+			}
+		}
+		body := map[string]any{"command": command}
+		if a.TimeoutSeconds != nil {
+			body["timeout_seconds"] = *a.TimeoutSeconds
+		}
+		status, err := c.do(http.MethodPost, path, body, &res)
+		switch {
+		case err == nil:
+		case status == http.StatusConflict && strings.Contains(err.Error(), "already running"):
+			prefix = "A try was already running for this repo; showing it instead of starting a new one.\n"
+			if status, err := c.do(http.MethodGet, path, nil, &res); err != nil {
+				return fmt.Sprintf("try_verify_command failed (%d): %s", status, err.Error()), true
+			}
+		default:
+			return fmt.Sprintf("try_verify_command failed (%d): %s", status, err.Error()), true
+		}
+	}
+
+	deadline := time.Now().Add(verifyTryWait)
+	for res.Status == "running" && time.Now().Before(deadline) {
+		time.Sleep(verifyTryPollInterval)
+		if status, err := c.do(http.MethodGet, path, nil, &res); err != nil {
+			return fmt.Sprintf("try_verify_command poll failed (%d): %s", status, err.Error()), true
+		}
+	}
+	if res.Status == "running" {
+		return prefix + "The try is still running on the server. Call try_verify_command again with check_only=true later to get the result.", false
+	}
+
+	var sb strings.Builder
+	sb.WriteString(prefix)
+	switch res.Status {
+	case "pass":
+		sb.WriteString("PASS")
+	case "fail":
+		sb.WriteString("FAIL")
+	case "timeout":
+		sb.WriteString("TIMED OUT")
+	default:
+		sb.WriteString("ERROR (the command could not be run)")
+	}
+	if res.ExitCode != nil {
+		fmt.Fprintf(&sb, " (exit code %d)", *res.ExitCode)
+	}
+	fmt.Fprintf(&sb, " after %.1fs\ncommand: %s\n", float64(res.DurationMS)/1000, res.Command)
+	if res.OutputTail != "" {
+		sb.WriteString("--- output tail ---\n")
+		sb.WriteString(res.OutputTail)
+	}
+	return truncate(sb.String()), res.Status == "error"
 }

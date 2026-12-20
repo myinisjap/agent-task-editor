@@ -7248,6 +7248,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{id}/verify/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest verify try for a repo
+         * @description Returns the latest try (running or finished), 404 if none has been started since the server started.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VerifyTryResult"];
+                    };
+                };
+                /** @description Repo not found or no try yet */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Dry-run a verify command against a clean checkout (start)
+         * @description Starts a one-off run of the supplied command in a throwaway detached worktree of the repo's default branch, as the agent user with the repo's runtime pins applied; the worktree is removed afterwards. The command is validated like verify_command (at most 4096 characters, no NUL); timeout_seconds is 1-3600 and defaults to the repo's verify timeout, else 600. Returns 202 immediately: poll GET /repos/{id}/verify/try until status is not "running". One try per repo at a time. The result is held in memory (lost on restart) and records nothing on any task.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VerifyTryRequest"];
+                };
+            };
+            responses: {
+                /** @description Started */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VerifyTryResult"];
+                    };
+                };
+                /** @description Empty/too long/NUL command or timeout out of range */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Repo not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A try is already running for this repo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Verify try is not available */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{id}/runtime/ci-check": {
         parameters: {
             query?: never;
@@ -11070,6 +11175,33 @@ export interface components {
             id: "go" | "node" | "python" | "rust" | "ruby" | "java" | "godot";
             /** @description A mise-installable version string, e.g. "1.21", "22", "3.12". Validated server-side against ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ (no "@", no spaces, no leading "-") since it becomes an argv element passed to mise/uv subprocesses. */
             version: string;
+        };
+        VerifyTryRequest: {
+            /** @description The command to try (saved or not). */
+            command: string;
+            timeout_seconds?: number;
+        };
+        /** @description A "Try it" dry-run of a verify command. */
+        VerifyTryResult: {
+            id: string;
+            repo_id: string;
+            command: string;
+            timeout_seconds: number;
+            /**
+             * @description error means the command could not be run at all (worktree/prep failure).
+             * @enum {string}
+             */
+            status: "running" | "pass" | "fail" | "timeout" | "error";
+            exit_code?: number | null;
+            timed_out: boolean;
+            duration_ms: number;
+            /** @description Last 200 lines (and at most 64 KB) of combined stdout/stderr. */
+            output_tail: string;
+            truncated: boolean;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
         };
         /** @description Result of comparing a repo's saved runtime pins with the Node/Go versions its GitHub Actions workflows use. Overall status is mismatch if any language mismatches, else unknown if any is unknown, else ok; not_applicable when there are no node/go pins, no workflows, or no setup-node/setup-go steps. */
         RuntimeCICheck: {

@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"github.com/myinisjap/agent-task-editor/backend/internal/prreview"
 	"github.com/myinisjap/agent-task-editor/backend/internal/runtimeci"
@@ -36,6 +38,7 @@ type ReposHandler struct {
 	q           *gen.Queries
 	repoBaseDir string // host-side base dir; paths under it are rewritten to /repos inside the container
 	pub         RepoEventPublisher
+	verifyTry   VerifyTryService
 }
 
 func NewReposHandler(q *gen.Queries, repoBaseDir string, pub RepoEventPublisher) *ReposHandler {
@@ -503,13 +506,13 @@ func resolveVerify(w http.ResponseWriter, cmd *string, timeout *int64, curCmd st
 	}
 	if cmd != nil {
 		command = strings.TrimSpace(*cmd)
-		if len(command) > maxVerifyCommandLen || strings.ContainsRune(command, 0) {
+		if !validVerifyCommand(command) {
 			Err(w, http.StatusBadRequest, fmt.Sprintf("verify_command must be at most %d characters and contain no NUL bytes", maxVerifyCommandLen))
 			return "", 0, false
 		}
 	}
 	if timeout != nil {
-		if *timeout < 1 || *timeout > maxVerifyTimeoutSeconds {
+		if !validVerifyTimeout(*timeout) {
 			Err(w, http.StatusBadRequest, fmt.Sprintf("verify_timeout_seconds must be between 1 and %d", maxVerifyTimeoutSeconds))
 			return "", 0, false
 		}
@@ -1353,4 +1356,102 @@ func (h *ReposHandler) RuntimeCICheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	JSON(w, http.StatusOK, runtimeci.CheckRepo(ctx, repo.Path, repo.RuntimeLanguages))
+}
+
+// validVerifyCommand reports whether a trimmed verify command is within the
+// length cap and NUL-free (shared by resolveVerify and the Try-it endpoint).
+func validVerifyCommand(command string) bool {
+	return len(command) <= maxVerifyCommandLen && !strings.ContainsRune(command, 0)
+}
+
+func validVerifyTimeout(secs int64) bool {
+	return secs >= 1 && secs <= maxVerifyTimeoutSeconds
+}
+
+// VerifyTryService runs and reports verify-command dry-runs
+// (implemented by agent.VerifyTryRunner).
+type VerifyTryService interface {
+	Start(repo gen.Repo, command string, timeout time.Duration) (agent.VerifyTryState, error)
+	Get(repoID string) (agent.VerifyTryState, bool)
+}
+
+// SetVerifyTry wires the Try-it service.
+func (h *ReposHandler) SetVerifyTry(s VerifyTryService) { h.verifyTry = s }
+
+type tryVerifyBody struct {
+	Command        string `json:"command"`
+	TimeoutSeconds *int64 `json:"timeout_seconds"`
+}
+
+// TryVerify starts a one-off dry-run of the supplied verify command in a
+// throwaway worktree of the repo's default branch. It returns 202 immediately;
+// clients poll GET /repos/{id}/verify/try for the result.
+func (h *ReposHandler) TryVerify(w http.ResponseWriter, r *http.Request) {
+	repo, err := h.q.GetRepo(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	var body tryVerifyBody
+	if err := decode(r, &body); err != nil {
+		Err(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	command := strings.TrimSpace(body.Command)
+	if command == "" {
+		Err(w, http.StatusBadRequest, "command is required")
+		return
+	}
+	if !validVerifyCommand(command) {
+		Err(w, http.StatusBadRequest, fmt.Sprintf("command must be at most %d characters and contain no NUL bytes", maxVerifyCommandLen))
+		return
+	}
+	secs := repo.VerifyTimeoutSeconds
+	if secs <= 0 {
+		secs = defaultVerifyTimeoutSeconds
+	}
+	if body.TimeoutSeconds != nil {
+		if !validVerifyTimeout(*body.TimeoutSeconds) {
+			Err(w, http.StatusBadRequest, fmt.Sprintf("timeout_seconds must be between 1 and %d", maxVerifyTimeoutSeconds))
+			return
+		}
+		secs = *body.TimeoutSeconds
+	}
+	if repo.CloneStatus != "ready" || !gitcmd.DirExists(repo.Path) {
+		Err(w, http.StatusConflict, "repo is not ready (clone incomplete or path missing)")
+		return
+	}
+	if h.verifyTry == nil {
+		Err(w, http.StatusServiceUnavailable, "verify try is not available")
+		return
+	}
+	st, err := h.verifyTry.Start(repo, command, time.Duration(secs)*time.Second)
+	if err != nil {
+		if errors.Is(err, agent.ErrVerifyTryRunning) {
+			Err(w, http.StatusConflict, err.Error())
+			return
+		}
+		Err(w, http.StatusInternalServerError, "could not start verify try")
+		return
+	}
+	JSON(w, http.StatusAccepted, st)
+}
+
+// GetVerifyTry returns the latest (running or finished) verify try for the repo.
+func (h *ReposHandler) GetVerifyTry(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := h.q.GetRepo(r.Context(), id); err != nil {
+		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	if h.verifyTry == nil {
+		Err(w, http.StatusNotFound, "no verify try for this repo")
+		return
+	}
+	st, ok := h.verifyTry.Get(id)
+	if !ok {
+		Err(w, http.StatusNotFound, "no verify try for this repo")
+		return
+	}
+	JSON(w, http.StatusOK, st)
 }

@@ -456,3 +456,56 @@ func defaultBaseFallback(ctx context.Context, repoPath, baseRef string) string {
 	b, _ := defaultBaseRef(ctx, repoPath)
 	return b
 }
+
+// scratchActive tracks ids of live scratch (verify "Try it") worktrees so the
+// worktree sweeper never reclaims one mid-run.
+var scratchActive sync.Map
+
+// ScratchWorktreeActive reports whether id is a live scratch worktree.
+func ScratchWorktreeActive(id string) bool {
+	_, ok := scratchActive.Load(id)
+	return ok
+}
+
+// provisionScratchWorktree creates a throwaway detached worktree of the
+// repo's default branch at <repo>/.ate-worktrees/<id> and marks id active.
+// The caller must hold RepoGitLock(repoPath) and must call
+// releaseScratchWorktree when done.
+func provisionScratchWorktree(ctx context.Context, repoPath, id string) (wtPath, baseRef string, err error) {
+	if !safeIDSegment.MatchString(id) || id == "." || id == ".." {
+		return "", "", fmt.Errorf("invalid scratch id %q", id)
+	}
+	wtPath = filepath.Join(repoPath, worktreeDir, id)
+	if !recentlyFetched(repoPath, time.Now()) {
+		if _, ferr := git(ctx, repoPath, "fetch", "--prune"); ferr == nil {
+			markFetched(repoPath, time.Now())
+		}
+	}
+	baseRef, err = defaultBaseRef(ctx, repoPath)
+	if err != nil {
+		return "", "", err
+	}
+	excludeWorktreeDir(repoPath)
+	scratchActive.Store(id, struct{}{})
+	if out, addErr := git(ctx, repoPath, "worktree", "add", "--detach", wtPath, baseRef); addErr != nil {
+		scratchActive.Delete(id)
+		return "", "", fmt.Errorf("git worktree add: %w: %s", addErr, strings.TrimSpace(string(out)))
+	}
+	return wtPath, baseRef, nil
+}
+
+// releaseScratchWorktree removes the scratch worktree and unregisters id.
+func releaseScratchWorktree(repoPath, id, wtPath string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	lock := RepoGitLock(repoPath)
+	lock.Lock()
+	defer lock.Unlock()
+	if wtPath != "" {
+		if err := RemoveWorktree(ctx, repoPath, wtPath); err != nil {
+			_ = os.RemoveAll(wtPath)
+		}
+		_, _ = git(ctx, repoPath, "worktree", "prune")
+	}
+	scratchActive.Delete(id)
+}

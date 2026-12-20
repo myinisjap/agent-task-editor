@@ -64,6 +64,7 @@ export type ClaudeOptions = Schemas['ClaudeOptions']
 export type Repo = Schemas['Repo']
 export type RuntimeLanguagePin = Schemas['RuntimeLanguagePin']
 export type RuntimeCICheck = Schemas['RuntimeCICheck']
+export type VerifyTryResult = Schemas['VerifyTryResult']
 export type ReviewComment = Schemas['ReviewComment']
 export type TaskSourceComment = Schemas['TaskSourceComment']
 export type AgentRun = Schemas['AgentRun']
@@ -579,6 +580,10 @@ export const api = {
     detectRuntime: (id: string) =>
       request<{ suggestions?: (RuntimeLanguagePin & { source: string })[] }>(`/repos/${id}/runtime/detect`, { method: 'POST' }),
     runtimeCICheck: (id: string) => request<RuntimeCICheck>(`/repos/${id}/runtime/ci-check`),
+    // Dry-run a verify command in a throwaway worktree: start returns 202, then poll.
+    tryVerify: (id: string, body: { command: string; timeout_seconds?: number }) =>
+      request<VerifyTryResult>(`/repos/${id}/verify/try`, { method: 'POST', body: JSON.stringify(body) }),
+    getVerifyTry: (id: string) => request<VerifyTryResult>(`/repos/${id}/verify/try`),
   },
   skills: {
     list: () => request<Skill[]>('/skills'),

@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type rawSeen struct {
@@ -167,6 +170,79 @@ func TestDestructiveHint(t *testing.T) {
 		ann := tl.Def()["annotations"].(map[string]any)
 		if want := tl.Name == "update_workflow"; ann["destructiveHint"] != want {
 			t.Errorf("%s destructiveHint = %v", tl.Name, ann["destructiveHint"])
+		}
+	}
+}
+
+func TestTryVerifyCommandTool(t *testing.T) {
+	old1, old2 := verifyTryPollInterval, verifyTryWait
+	verifyTryPollInterval, verifyTryWait = time.Millisecond, 5*time.Second
+	t.Cleanup(func() { verifyTryPollInterval, verifyTryWait = old1, old2 })
+
+	var mu sync.Mutex
+	var posted []map[string]any
+	gets, conflict := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/repos/r1":
+			_, _ = w.Write([]byte(`{"verify_command":"make test"}`))
+		case "POST /api/v1/repos/r1/verify/try":
+			var b map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			posted = append(posted, b)
+			if conflict {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":"a verify try is already running for this repo"}`))
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"status":"running"}`))
+		case "GET /api/v1/repos/r1/verify/try":
+			gets++
+			if gets < 2 {
+				_, _ = w.Write([]byte(`{"status":"running"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"fail","command":"make test","exit_code":2,"duration_ms":1500,"output_tail":"boom"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"nope"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	tools := Select(AdminRemoteTools)
+
+	text, isErr := c.Call(tools, "try_verify_command", json.RawMessage(`{"repo_id":"r1"}`))
+	if isErr || !strings.Contains(text, "FAIL (exit code 2) after 1.5s") || !strings.Contains(text, "boom") {
+		t.Fatalf("start+poll: %q err=%v", text, isErr)
+	}
+	if len(posted) != 1 || posted[0]["command"] != "make test" {
+		t.Errorf("posted = %v (should default to saved command)", posted)
+	}
+
+	// An existing try (409) is polled instead.
+	conflict = true
+	text, _ = c.Call(tools, "try_verify_command", json.RawMessage(`{"repo_id":"r1","command":"x","timeout_seconds":5}`))
+	if !strings.Contains(text, "already running") || !strings.Contains(text, "FAIL") {
+		t.Errorf("409 path: %q", text)
+	}
+
+	// check_only never POSTs.
+	n := len(posted)
+	text, isErr = c.Call(tools, "try_verify_command", json.RawMessage(`{"repo_id":"r1","check_only":true}`))
+	if isErr || !strings.Contains(text, "FAIL") || len(posted) != n {
+		t.Errorf("check_only: %q posted=%d", text, len(posted))
+	}
+
+	if _, isErr = c.Call(tools, "try_verify_command", json.RawMessage(`{}`)); !isErr {
+		t.Error("missing repo_id accepted")
+	}
+	for _, name := range append(slices.Clone(RemoteTools), ReadOnlyRemoteTools...) {
+		if name == "try_verify_command" {
+			t.Error("try_verify_command must be admin-only")
 		}
 	}
 }

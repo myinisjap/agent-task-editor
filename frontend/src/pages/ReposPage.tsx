@@ -4,6 +4,7 @@ import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCIChec
 import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
+import VerifyTry from '../components/repos/VerifyTry'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import HelpModal from '../components/shared/HelpModal'
 import { ReposHelp } from '../components/shared/pageHelp'
@@ -598,9 +599,10 @@ export default function ReposPage() {
   function renderVerifySection(opts: {
     command: string
     timeout: string
+    repoId?: string
     setter: React.Dispatch<React.SetStateAction<EditForm>>
   }) {
-    const { command, timeout, setter } = opts
+    const { command, timeout, setter, repoId } = opts
     return (
       <div className="flex flex-col gap-2 sm:col-span-2 border-t border-border pt-4">
         <label className="text-xs font-medium text-fg-muted">
@@ -614,6 +616,7 @@ export default function ReposPage() {
           aria-label="Verify command"
           className={`${inputCls} font-mono`}
         />
+        {repoId && <VerifyTry repoId={repoId} command={command} timeout={timeout} />}
         <span className="text-xs text-fg-subtle">
           Runs in the task worktree as the agent user when a run reports success. It is authoritative: a non-zero exit
           or timeout overrides the agent&apos;s claim, the success transition is not taken, and the output is fed back
@@ -1400,7 +1403,7 @@ export default function ReposPage() {
 
                     {renderPRReviewSection()}
 
-                    {renderVerifySection({ command: editForm.verify_command, timeout: editForm.verify_timeout_seconds, setter: setEditForm })}
+                    {renderVerifySection({ command: editForm.verify_command, timeout: editForm.verify_timeout_seconds, setter: setEditForm, repoId: repo.id })}
                     {renderDesignKitSection({ paths: editForm.design_kit_paths, setter: setEditForm })}
                     {renderPreviewSection({ command: editForm.preview_command, routes: editForm.preview_routes, globs: editForm.preview_paths_glob, setter: setEditForm })}
                     {renderAutoMergeSection({ form: editForm, setter: setEditForm })}
