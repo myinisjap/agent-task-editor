@@ -64,6 +64,7 @@ export type ClaudeOptions = Schemas['ClaudeOptions']
 export type Repo = Schemas['Repo']
 export type RuntimeLanguagePin = Schemas['RuntimeLanguagePin']
 export type RuntimeCICheck = Schemas['RuntimeCICheck']
+export type VerifySuggestion = Schemas['VerifySuggestion']
 export type ReviewComment = Schemas['ReviewComment']
 export type TaskSourceComment = Schemas['TaskSourceComment']
 export type AgentRun = Schemas['AgentRun']
@@ -579,6 +580,16 @@ export const api = {
     detectRuntime: (id: string) =>
       request<{ suggestions?: (RuntimeLanguagePin & { source: string })[] }>(`/repos/${id}/runtime/detect`, { method: 'POST' }),
     runtimeCICheck: (id: string) => request<RuntimeCICheck>(`/repos/${id}/runtime/ci-check`),
+    // Deterministic verify-command rules; never writes verify_command (the form
+    // fills the field and the human saves).
+    suggestVerify: (id: string) =>
+      request<{ suggestions: VerifySuggestion[] }>(`/repos/${id}/verify/suggest`, { method: 'POST' }),
+    // UI-only AI fallback for when the rules find nothing.
+    suggestVerifyAI: (id: string, provider_config_id?: string) =>
+      request<{ suggestions: VerifySuggestion[] }>(`/repos/${id}/verify/suggest-ai`, {
+        method: 'POST',
+        body: JSON.stringify(provider_config_id ? { provider_config_id } : {}),
+      }),
   },
   skills: {
     list: () => request<Skill[]>('/skills'),

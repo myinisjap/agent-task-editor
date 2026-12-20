@@ -108,6 +108,7 @@ sql:
       - "internal/storage/migrations/109_design_review_comments.up.sql"
       - "internal/storage/migrations/110_provider_credit_limits.up.sql"
       - "internal/storage/migrations/111_agent_github_settings.up.sql"
+      - "internal/storage/migrations/112_verify_suggest_runs.up.sql"
     gen:
       go:
         package: "gen"

@@ -10,6 +10,9 @@ const updateMock = vi.fn()
 const deleteMock = vi.fn()
 const detectRuntimeMock = vi.fn()
 const ciCheckMock = vi.fn()
+const suggestVerifyMock = vi.fn()
+const suggestVerifyAIMock = vi.fn()
+const providerConfigsListMock = vi.fn()
 const workflowsListMock = vi.fn()
 const lessonsMock = vi.fn()
 const skillsListMock = vi.fn()
@@ -31,9 +34,12 @@ vi.mock('../api/client', async () => {
         lessons: (...args: unknown[]) => lessonsMock(...args),
         detectRuntime: (...args: unknown[]) => detectRuntimeMock(...args),
         runtimeCICheck: (...args: unknown[]) => ciCheckMock(...args),
+        suggestVerify: (...args: unknown[]) => suggestVerifyMock(...args),
+        suggestVerifyAI: (...args: unknown[]) => suggestVerifyAIMock(...args),
         skills: (...args: unknown[]) => repoSkillsMock(...args),
         setSkills: (...args: unknown[]) => setSkillsMock(...args),
       },
+      providerConfigs: { ...actual.api.providerConfigs, list: (...args: unknown[]) => providerConfigsListMock(...args) },
       skills: { ...actual.api.skills, list: (...args: unknown[]) => skillsListMock(...args) },
       workflows: { ...actual.api.workflows, list: (...args: unknown[]) => workflowsListMock(...args) },
     },
@@ -320,5 +326,85 @@ describe('ReposPage — PR review', () => {
       pr_review_target_label: 'pr-review',
       pr_review_author_assocs: ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR'],
     })
+  })
+})
+
+describe('ReposPage — Suggest verify command', () => {
+  beforeEach(() => {
+    listMock.mockReset().mockResolvedValue([repo()])
+    workflowsListMock.mockReset().mockResolvedValue([workflow()])
+    createMock.mockReset()
+    updateMock.mockReset()
+    ciCheckMock.mockReset().mockResolvedValue({ status: 'not_applicable', langs: [] })
+    skillsListMock.mockReset().mockResolvedValue([])
+    repoSkillsMock.mockReset().mockResolvedValue([])
+    suggestVerifyMock.mockReset()
+    suggestVerifyAIMock.mockReset()
+    providerConfigsListMock.mockReset().mockResolvedValue([{ id: 'pc-1', name: 'Claude' }])
+  })
+
+  it('fills the field unsaved, shows the note, and chips swap the value', async () => {
+    suggestVerifyMock.mockResolvedValue({
+      suggestions: [
+        { command: './scripts/ci-check.sh --fast', source: 'scripts/ci-check.sh', reason: 'CI helper script' },
+        { command: 'make check', source: 'Makefile', reason: 'Makefile target' },
+        { command: 'go test ./...', source: 'go.mod', reason: 'default' },
+      ],
+    })
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('Edit'))
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest verify command' }))
+
+    await waitFor(() => expect(suggestVerifyMock).toHaveBeenCalledWith('repo-1'))
+    const input = screen.getByLabelText('Verify command') as HTMLInputElement
+    await waitFor(() => expect(input.value).toBe('./scripts/ci-check.sh --fast'))
+    expect(screen.getByText(/from scripts\/ci-check.sh — CI helper script/)).toBeInTheDocument()
+    expect(updateMock).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use make check' }))
+    expect(input.value).toBe('make check')
+    expect(screen.getByText(/from Makefile — Makefile target/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Use ./scripts/ci-check.sh --fast' })).toBeInTheDocument()
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it('offers Ask AI when nothing is found and calls the AI endpoint', async () => {
+    suggestVerifyMock.mockResolvedValue({ suggestions: [] })
+    suggestVerifyAIMock.mockResolvedValue({
+      suggestions: [{ command: 'npm test', source: 'ai', reason: 'has a test script' }],
+    })
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('Edit'))
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest verify command' }))
+
+    expect(await screen.findByText('Nothing found.')).toBeInTheDocument()
+    expect(suggestVerifyAIMock).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Ask AI for verify command' }))
+
+    await waitFor(() => expect(suggestVerifyAIMock).toHaveBeenCalledWith('repo-1', undefined))
+    const input = screen.getByLabelText('Verify command') as HTMLInputElement
+    await waitFor(() => expect(input.value).toBe('npm test'))
+    expect(screen.getByText(/from ai — has a test script/)).toBeInTheDocument()
+  })
+
+  it('shows an inline error when Ask AI fails', async () => {
+    suggestVerifyMock.mockResolvedValue({ suggestions: [] })
+    suggestVerifyAIMock.mockRejectedValue(new Error('choose a provider'))
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('Edit'))
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest verify command' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask AI for verify command' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Ask AI failed.*choose a provider/)
+  })
+
+  it('shows a hint instead of the button on the add form', async () => {
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('+ Add Repo'))
+    expect(screen.queryByRole('button', { name: 'Suggest verify command' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Suggest is available after the repo is added/)).toBeInTheDocument()
   })
 })
