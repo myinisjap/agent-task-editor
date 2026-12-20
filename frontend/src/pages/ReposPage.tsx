@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, PageFrame, controlClasses } from '../components/ui'
-import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCICheck, type Workflow } from '../api/client'
+import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCICheck, type Workflow, type VerifySuggestion, type ProviderConfig } from '../api/client'
 import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
@@ -91,6 +91,29 @@ type EditForm = {
   auto_merge_method: 'squash' | 'merge' | 'rebase'
 }
 
+// State of the edit form's verify-command Suggest flow (one repo at a time).
+interface VerifySuggestState {
+  loading: boolean
+  candidates: VerifySuggestion[]
+  selected: number
+  empty: boolean
+  error: string
+  aiLoading: boolean
+  aiProvider: string
+  providers: ProviderConfig[]
+}
+
+const BLANK_VERIFY_SUGGEST: VerifySuggestState = {
+  loading: false,
+  candidates: [],
+  selected: 0,
+  empty: false,
+  error: '',
+  aiLoading: false,
+  aiProvider: '',
+  providers: [],
+}
+
 const BLANK_FORM: EditForm = {
   name: '',
   path: '',
@@ -146,6 +169,7 @@ export default function ReposPage() {
   const [editError, setEditError] = useState('')
   const [editDetecting, setEditDetecting] = useState(false)
   const [editDetectNote, setEditDetectNote] = useState('')
+  const [verifySuggest, setVerifySuggest] = useState<VerifySuggestState>({ ...BLANK_VERIFY_SUGGEST })
   const [allSkills, setAllSkills] = useState<Skill[]>([])
   const [editSkillIds, setEditSkillIds] = useState<string[]>([])
   // Only PUT skills on save if the current attachments were fetched, so a failed
@@ -245,6 +269,7 @@ export default function ReposPage() {
 
   function startEdit(repo: Repo) {
     setEditingId(repo.id)
+    setVerifySuggest({ ...BLANK_VERIFY_SUGGEST })
     setEditCICheck(null)
     api.repos
       .runtimeCICheck(repo.id)
@@ -298,6 +323,7 @@ export default function ReposPage() {
 
   function cancelEdit() {
     setEditingId(null)
+    setVerifySuggest({ ...BLANK_VERIFY_SUGGEST })
     setEditForm({ ...BLANK_FORM })
     setEditError('')
     setEditDetectNote('')
@@ -415,6 +441,52 @@ export default function ReposPage() {
     } finally {
       setDetectingFlag(false)
     }
+  }
+
+  // Fills the verify command field (unsaved) from the deterministic rules.
+  async function suggestVerify(repoId: string) {
+    setVerifySuggest({ ...BLANK_VERIFY_SUGGEST, loading: true })
+    try {
+      const { suggestions } = await api.repos.suggestVerify(repoId)
+      const candidates = (suggestions ?? []).slice(0, 3)
+      if (candidates.length === 0) {
+        setVerifySuggest({ ...BLANK_VERIFY_SUGGEST, empty: true })
+        api.providerConfigs
+          .list()
+          .then((providers) => setVerifySuggest((v) => ({ ...v, providers })))
+          .catch(() => {})
+        return
+      }
+      setEditForm((f) => ({ ...f, verify_command: candidates[0].command }))
+      setVerifySuggest({ ...BLANK_VERIFY_SUGGEST, candidates, selected: 0 })
+    } catch (e) {
+      setVerifySuggest({ ...BLANK_VERIFY_SUGGEST, error: `Suggest failed: ${String(e)}` })
+    }
+  }
+
+  // Ask the AI (read-only, UI-only fallback) when the rules found nothing.
+  async function askVerifyAI(repoId: string) {
+    const provider = verifySuggest.aiProvider
+    setVerifySuggest((v) => ({ ...v, aiLoading: true, error: '' }))
+    try {
+      const { suggestions } = await api.repos.suggestVerifyAI(repoId, provider || undefined)
+      const candidates = (suggestions ?? []).slice(0, 3)
+      if (candidates.length === 0) {
+        setVerifySuggest((v) => ({ ...v, aiLoading: false, error: 'The AI did not propose a usable command.' }))
+        return
+      }
+      setEditForm((f) => ({ ...f, verify_command: candidates[0].command }))
+      setVerifySuggest((v) => ({ ...v, aiLoading: false, empty: false, candidates, selected: 0 }))
+    } catch (e) {
+      setVerifySuggest((v) => ({ ...v, aiLoading: false, error: `Ask AI failed: ${String(e)}` }))
+    }
+  }
+
+  function pickVerifyCandidate(index: number) {
+    const c = verifySuggest.candidates[index]
+    if (!c) return
+    setEditForm((f) => ({ ...f, verify_command: c.command }))
+    setVerifySuggest((v) => ({ ...v, selected: index }))
   }
 
   function handleDelete(repo: Repo) {
@@ -599,23 +671,103 @@ export default function ReposPage() {
   function renderVerifySection(opts: {
     command: string
     timeout: string
-    repoId?: string
     setter: React.Dispatch<React.SetStateAction<EditForm>>
+    // Set on the edit form only: the repo must exist (and be cloned) before the
+    // server can scan its files.
+    repoId?: string
   }) {
     const { command, timeout, setter, repoId } = opts
+    const vs = verifySuggest
+    const chosen = vs.candidates[vs.selected]
     return (
       <div className="flex flex-col gap-2 sm:col-span-2 border-t border-border pt-4">
         <label className="text-xs font-medium text-fg-muted">
           Verify command <span className="text-fg-subtle">(blank = no verification)</span>
         </label>
-        <input
-          type="text"
-          value={command}
-          onChange={(e) => setter((f) => ({ ...f, verify_command: e.target.value }))}
-          placeholder="go test ./..."
-          aria-label="Verify command"
-          className={`${inputCls} font-mono`}
-        />
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={command}
+            onChange={(e) => setter((f) => ({ ...f, verify_command: e.target.value }))}
+            placeholder="go test ./..."
+            aria-label="Verify command"
+            className={`${inputCls} font-mono flex-1`}
+          />
+          {repoId && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => suggestVerify(repoId)}
+              disabled={vs.loading}
+              aria-label="Suggest verify command"
+            >
+              {vs.loading ? 'Suggesting…' : 'Suggest'}
+            </Button>
+          )}
+        </div>
+        {!repoId && (
+          <span className="text-xs text-fg-subtle">
+            Suggest is available after the repo is added: save it, wait for the clone to finish, then use Suggest in its
+            settings.
+          </span>
+        )}
+        {repoId && chosen && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-fg-muted">
+              from {chosen.source} — {chosen.reason} (not saved until you press Save)
+            </span>
+            {vs.candidates.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {vs.candidates.map((c, i) =>
+                  i === vs.selected ? null : (
+                    <button
+                      key={c.command}
+                      type="button"
+                      onClick={() => pickVerifyCandidate(i)}
+                      aria-label={`Use ${c.command}`}
+                      title={`from ${c.source} — ${c.reason}`}
+                      className="rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs text-fg-muted hover:text-fg"
+                    >
+                      {c.command}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {repoId && vs.empty && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+            <span>Nothing found.</span>
+            <select
+              value={vs.aiProvider}
+              onChange={(e) => setVerifySuggest((v) => ({ ...v, aiProvider: e.target.value }))}
+              aria-label="Provider for Ask AI"
+              className={`${inputCls} max-w-[14rem]`}
+            >
+              <option value="">Repo map provider (default)</option>
+              {vs.providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => askVerifyAI(repoId)}
+              disabled={vs.aiLoading}
+              aria-label="Ask AI for verify command"
+            >
+              {vs.aiLoading ? 'Asking…' : 'Ask AI'}
+            </Button>
+          </div>
+        )}
+        {repoId && vs.error && (
+          <span role="alert" className="text-xs text-danger">
+            {vs.error}
+          </span>
+        )}
         {repoId && <VerifyTry repoId={repoId} command={command} timeout={timeout} />}
         <span className="text-xs text-fg-subtle">
           Runs in the task worktree as the agent user when a run reports success. It is authoritative: a non-zero exit

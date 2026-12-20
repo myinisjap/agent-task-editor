@@ -7248,6 +7248,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{id}/verify/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest verify commands from the repo's files (deterministic, no AI)
+         * @description Reads the repo's checkout and proposes up to 3 verify commands, best first, from (in priority order) CI helper scripts (a --fast variant first when one is documented), Makefile check/ci/test targets, package.json scripts, manifest defaults (go.mod, Cargo.toml, pytest config, ...) and test/lint/build `run:` steps of GitHub Actions workflows. Fast commands are preferred over slow ones. Commands over the verify_command length limit are dropped. NEVER writes to the repo's saved verify_command; the UI fills the field and a human must save. An empty list means nothing was found (see /verify/suggest-ai).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VerifySuggestResponse"];
+                    };
+                };
+                /** @description Repo not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{id}/verify/suggest-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the AI for verify commands (UI-only fallback)
+         * @description Runs a read-only model session in a scratch checkout of the repo's default branch (50 second timeout) and returns up to 3 validated suggestions with source "ai". The provider is provider_config_id from the body, else the repo's repo-map provider; with neither the route answers 409. Cost is recorded in verify_suggest_runs and the run is refused while the global cost ceiling is tripped. Never saves anything. Not available to MCP or scoped tokens.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["VerifySuggestAIRequest"];
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VerifySuggestResponse"];
+                    };
+                };
+                /** @description Invalid JSON body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Repo not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No provider chosen or available */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The model run failed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{id}/verify/try": {
         parameters: {
             query?: never;
@@ -11202,6 +11321,20 @@ export interface components {
             started_at: string;
             /** Format: date-time */
             finished_at?: string | null;
+        };
+        VerifySuggestion: {
+            /** @description A shell command to use as the repo's verify_command. */
+            command: string;
+            /** @description Where it came from, e.g. "scripts/ci-check.sh", "Makefile", "package.json", "backend/go.mod", a workflow path, or "ai". */
+            source: string;
+            reason: string;
+        };
+        VerifySuggestResponse: {
+            suggestions: components["schemas"]["VerifySuggestion"][];
+        };
+        VerifySuggestAIRequest: {
+            /** @description Provider config to run; defaults to the repo's repo-map provider. */
+            provider_config_id?: string;
         };
         /** @description Result of comparing a repo's saved runtime pins with the Node/Go versions its GitHub Actions workflows use. Overall status is mismatch if any language mismatches, else unknown if any is unknown, else ok; not_applicable when there are no node/go pins, no workflows, or no setup-node/setup-go steps. */
         RuntimeCICheck: {

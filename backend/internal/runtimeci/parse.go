@@ -61,6 +61,8 @@ func normalize(lang, v string) string {
 }
 
 type step struct {
+	Name string               `yaml:"name"`
+	Run  string               `yaml:"run"`
 	Uses string               `yaml:"uses"`
 	With map[string]yaml.Node `yaml:"with"`
 }

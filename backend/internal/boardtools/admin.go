@@ -113,6 +113,13 @@ func init() {
 		call: (*Client).tryVerifyCommand,
 	})
 	register(Tool{
+		Name:        "suggest_verify_command",
+		Description: "Suggest up to 3 verify commands for a repo from its CI scripts, Makefile, package.json, manifests and CI workflows (deterministic, no AI). Changes nothing; pass one to update_repo as verify_command.",
+		InputSchema: obj(map[string]any{"repo_id": str("Repo ID (from list_repos)")}, "repo_id"),
+		ReadOnly:    true,
+		call:        (*Client).suggestVerifyCommand,
+	})
+	register(Tool{
 		Name:        "create_workflow",
 		Description: "Create a new workflow (board columns and the moves allowed between them) from a YAML document. The name must be unique. Assign it to a repo with update_repo, or pass its id to create_task.\n\n" + workflowYAMLHelp,
 		InputSchema: obj(map[string]any{"yaml": str("The workflow as a YAML document")}, "yaml"),
@@ -130,7 +137,7 @@ func init() {
 	})
 	register(Tool{
 		Name:        "add_repo",
-		Description: "Onboard a repository onto the board. Pass remote_url (https:// or git@) to clone it into the server's repo directory in the background, or path for a checkout already on the server. Then poll get_repo until clone_status is \"ready\", and consider detect_repo_runtime and a verify_command (e.g. \"go test ./...\") so agents' work is checked.",
+		Description: "Onboard a repository onto the board. Pass remote_url (https:// or git@) to clone it into the server's repo directory in the background, or path for a checkout already on the server. Then poll get_repo until clone_status is \"ready\", and consider detect_repo_runtime and a verify_command (suggest_verify_command proposes one, e.g. \"go test ./...\") so agents' work is checked.",
 		InputSchema: obj(repoProps(true)),
 		call:        (*Client).addRepo,
 	})
@@ -281,6 +288,18 @@ func (c *Client) detectRepoRuntime(args json.RawMessage) (string, bool) {
 	var raw json.RawMessage
 	if status, err := c.do(http.MethodPost, "/api/v1/repos/"+url.PathEscape(id)+"/runtime/detect", nil, &raw); err != nil {
 		return fmt.Sprintf("detect_repo_runtime failed (%d): %s", status, err.Error()), true
+	}
+	return truncate(string(raw)), false
+}
+
+func (c *Client) suggestVerifyCommand(args json.RawMessage) (string, bool) {
+	id, errMsg := repoArg(args)
+	if errMsg != "" {
+		return errMsg, true
+	}
+	var raw json.RawMessage
+	if status, err := c.do(http.MethodPost, "/api/v1/repos/"+url.PathEscape(id)+"/verify/suggest", nil, &raw); err != nil {
+		return fmt.Sprintf("suggest_verify_command failed (%d): %s", status, err.Error()), true
 	}
 	return truncate(string(raw)), false
 }

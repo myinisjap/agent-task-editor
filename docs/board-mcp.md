@@ -203,6 +203,7 @@ The full profile has everything the stdio server has, plus (read tools first):
 | `get_repo_map` | The repo's generated codebase guide (pages, commit SHA, commits behind); see [repo-map.md](repo-map.md) |
 | `detect_repo_runtime` | Suggested toolchain pins from the repo's manifest files; changes nothing |
 | `try_verify_command` | Dry-run a verify command once on a clean checkout of the repo's default branch (agent user, runtime pins applied) to confirm it passes before saving it: `repo_id`, optional `command` (default: the repo's saved `verify_command`), `timeout_seconds`, `check_only`. Runs on the server; waits up to about two minutes, then returns "still running" so you can call it again with `check_only: true`. One try per repo at a time. Admin profile only |
+| `suggest_verify_command` | Up to 3 suggested `verify_command`s (CI scripts, Makefile, package.json, manifests, CI workflows; deterministic, no AI); changes nothing. `admin` profile only |
 | `list_needs_me` | Tasks waiting on a human (task id, title, label, reason) — the "what needs me?" opener |
 | `get_costs` | What agents have spent: total tokens/USD over finished runs, the split by provider, and the top tasks by cost (`limit`, default 5, max 50; or one `task_id`). The dashboard cost endpoints take no date/repo filters, so there are none |
 | `list_templates` | Task templates (name, title, description, type) that schedules instantiate |
@@ -235,7 +236,7 @@ The admin profile adds:
 | `list_recipes` / `install_recipe` | List the bundled automation recipes (with install state), or install one (`recipe_id`, `repo_id`, optional `workflow_id`, `target_label`, `cron_expr`, `branch`, `confirm_auto_start`). Webhook recipes return the endpoint URL and secret once. There is no remove tool; use Settings > Intake rules > Recipes |
 
 A typical onboarding chat: `add_repo` → `get_repo` until ready →
-`detect_repo_runtime` → `try_verify_command` → `update_repo` with the pins and a `verify_command` →
+`detect_repo_runtime` → `suggest_verify_command` → `try_verify_command` → `update_repo` with the pins and a `verify_command` →
 `create_task`. Agents are matched to columns by label name, so a new workflow
 gets runs on a label only if an enabled agent lists it (`list_agents`); wire one up
 with `create_agent` / `update_agent`. Command allow/deny lists, plugins and MCP servers are not exposed and stay app-only; agents can have their system prompt rewritten from chat, so only grant `admin` to chats you trust.
@@ -324,7 +325,7 @@ exposed, in any profile.
   `reply_to_run`, `steer_run`, `approve_task`, `reject_task`, `move_task`, `archive_task`, `cancel_run`, `rerun_task`, `create_pr`, `add_dependency`, `remove_dependency` and `approve_design`; if you enable
   it, keep claude.ai's per-tool "ask before running" and avoid "always allow"
   on those tools. `MCP_TOOL_PROFILE=admin` further exposes workflow editing, agent configs, `try_verify_command` (runs a command on the server),
-  repo onboarding and recurring work. A repo's `verify_command` runs as a shell command on the
+  repo onboarding (including `suggest_verify_command`) and recurring work. A repo's `verify_command` runs as a shell command on the
   server (as the agent user), so only pick `admin` if you would let the chat
   run commands there, and never "always allow" `add_repo`, `update_repo`, `create_agent` or `update_agent` (an agent's system prompt steers what it runs). A schedule creates tasks
   unattended: with an empty `target_label` they wait in the human-gate column

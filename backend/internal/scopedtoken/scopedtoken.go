@@ -153,7 +153,7 @@ var (
 		{"POST", "tasks/{}/design/approve"},
 	}
 	adminRoutes = []route{
-		{"POST", "repos"}, {"PATCH", "repos/{}"}, {"POST", "repos/{}/runtime/detect"},
+		{"POST", "repos"}, {"PATCH", "repos/{}"}, {"POST", "repos/{}/runtime/detect"}, {"POST", "repos/{}/verify/suggest"},
 		{"POST", "workflows/import"}, {"PUT", "workflows/{}/yaml"},
 		{"POST", "agents"}, {"PUT", "agents/{}"},
 		{"POST", "templates"}, {"GET", "templates/{}"}, {"PUT", "templates/{}"},

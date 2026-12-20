@@ -100,7 +100,7 @@ var RemoteTools = append(slices.Clone(ReadOnlyRemoteTools),
 // creates agent work unattended). A repo's verify_command runs on the server, so this
 // is a separate opt-in rather than part of "full".
 var AdminRemoteTools = append(slices.Clone(RemoteTools),
-	"create_workflow", "update_workflow", "add_repo", "update_repo",
+	"create_workflow", "update_workflow", "add_repo", "update_repo", "suggest_verify_command",
 	"create_agent", "update_agent",
 	"create_template", "update_template", "create_schedule", "update_schedule",
 	"list_recipes", "install_recipe", "try_verify_command",

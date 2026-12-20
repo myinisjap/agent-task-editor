@@ -1921,3 +1921,64 @@ func TestReposRuntimeCICheck(t *testing.T) {
 		t.Fatalf("status = %q", body.Status)
 	}
 }
+
+// TestReposSuggestVerify covers POST /repos/{id}/verify/suggest: 404 for an
+// unknown repo, an empty (non-null) list for a bare repo, rule output for a
+// Makefile fixture, and no write to the repo's saved config.
+func TestReposSuggestVerify(t *testing.T) {
+	base := t.TempDir()
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewReposHandler(q, base, nil)
+	router := chi.NewRouter()
+	router.Post("/repos", h.Create)
+	router.Post("/repos/{id}/verify/suggest", h.SuggestVerify)
+
+	suggest := func(id string) *httptest.ResponseRecorder {
+		rw := httptest.NewRecorder()
+		router.ServeHTTP(rw, httptest.NewRequest(http.MethodPost, "/repos/"+id+"/verify/suggest", nil))
+		return rw
+	}
+	if rw := suggest("nope"); rw.Code != http.StatusNotFound {
+		t.Fatalf("unknown repo: expected 404, got %d", rw.Code)
+	}
+
+	repoDir := filepath.Join(base, "myrepo")
+	initBareGitRepo(t, repoDir)
+	w := postJSON(t, router, "/repos", map[string]any{"name": "myrepo", "path": repoDir})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var repo map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&repo)
+	id := repo["id"].(string)
+
+	rw := suggest(id)
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), `"suggestions":[]`) {
+		t.Fatalf("empty repo: %d %s", rw.Code, rw.Body.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(repoDir, "Makefile"), []byte("test:\n\ttrue\ncheck:\n\ttrue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rw = suggest(id)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("suggest: %d %s", rw.Code, rw.Body.String())
+	}
+	var body struct {
+		Suggestions []struct{ Command, Source, Reason string } `json:"suggestions"`
+	}
+	if err := json.NewDecoder(rw.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Suggestions) != 2 || body.Suggestions[0].Command != "make check" || body.Suggestions[0].Source != "Makefile" || body.Suggestions[1].Command != "make test" {
+		t.Fatalf("suggestions = %+v", body.Suggestions)
+	}
+	stored, err := q.GetRepo(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.VerifyCommand != "" {
+		t.Errorf("suggest must not write config, verify_command = %q", stored.VerifyCommand)
+	}
+}

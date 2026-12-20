@@ -2583,6 +2583,32 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time, nullable: true }
       required: [id, repo_id, command, timeout_seconds, status, timed_out, duration_ms, output_tail, truncated, started_at]
+    VerifySuggestion:
+      type: object
+      properties:
+        command: { type: string, description: A shell command to use as the repo's verify_command. }
+        source:
+          type: string
+          description: Where it came from, e.g. "scripts/ci-check.sh", "Makefile", "package.json", "backend/go.mod", a workflow path, or "ai".
+        reason: { type: string }
+      required: [command, source, reason]
+
+    VerifySuggestResponse:
+      type: object
+      properties:
+        suggestions:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/VerifySuggestion"
+      required: [suggestions]
+
+    VerifySuggestAIRequest:
+      type: object
+      properties:
+        provider_config_id:
+          type: string
+          description: Provider config to run; defaults to the repo's repo-map provider.
 
     RuntimeCICheck:
       type: object
@@ -7349,6 +7375,65 @@ paths:
                               description: The manifest file this suggestion was read from, e.g. "go.mod".
                           required: [source]
         "404": { description: Repo not found }
+
+  /repos/{id}/verify/suggest:
+    post:
+      summary: Suggest verify commands from the repo's files (deterministic, no AI)
+      description: >
+        Reads the repo's checkout and proposes up to 3 verify commands, best
+        first, from (in priority order) CI helper scripts (a --fast variant
+        first when one is documented), Makefile check/ci/test targets,
+        package.json scripts, manifest defaults (go.mod, Cargo.toml, pytest
+        config, ...) and test/lint/build `run:` steps of GitHub Actions
+        workflows. Fast commands are preferred over slow ones. Commands over
+        the verify_command length limit are dropped. NEVER writes to the repo's
+        saved verify_command; the UI fills the field and a human must save.
+        An empty list means nothing was found (see /verify/suggest-ai).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifySuggestResponse"
+        "404": { description: Repo not found }
+
+  /repos/{id}/verify/suggest-ai:
+    post:
+      summary: Ask the AI for verify commands (UI-only fallback)
+      description: >
+        Runs a read-only model session in a scratch checkout of the repo's
+        default branch (50 second timeout) and returns up to 3 validated
+        suggestions with source "ai". The provider is provider_config_id from
+        the body, else the repo's repo-map provider; with neither the route
+        answers 409. Cost is recorded in verify_suggest_runs and the run is
+        refused while the global cost ceiling is tripped. Never saves
+        anything. Not available to MCP or scoped tokens.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifySuggestAIRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifySuggestResponse"
+        "400": { description: Invalid JSON body }
+        "404": { description: Repo not found }
+        "409": { description: No provider chosen or available, a run is already in progress, the cost ceiling is reached, or the repo has no usable clone }
+        "502": { description: The model run failed }
 
 
   /repos/{id}/verify/try:

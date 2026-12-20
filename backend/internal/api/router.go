@@ -21,6 +21,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/skills"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/verifysuggest"
 	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 	"github.com/myinisjap/agent-task-editor/backend/internal/ws"
 )
@@ -117,6 +118,9 @@ type RouterDeps struct {
 	RepoMap *repomap.Service
 	// VerifyTry runs the repo "Try it" verify dry-run (optional; nil = 503).
 	VerifyTry handlers.VerifyTryService
+	// VerifySuggest runs the "Ask AI" verify-command fallback. Optional; built
+	// with no model (the route answers 409) when nil.
+	VerifySuggest *verifysuggest.Service
 	// LessonDistill drafts proposed repo lessons. Optional; built with no model when nil.
 	LessonDistill *distill.Service
 }
@@ -173,6 +177,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 		repoMapSvc = repomap.New(db.SQL(), q, nil)
 	}
 	repoMapH := handlers.NewRepoMapHandler(q, repoMapSvc)
+	verifySuggestSvc := deps.VerifySuggest
+	if verifySuggestSvc == nil {
+		verifySuggestSvc = verifysuggest.New(db.SQL(), q, nil)
+	}
+	verifySuggestH := handlers.NewVerifySuggestHandler(verifySuggestSvc)
 	distillSvc := deps.LessonDistill
 	if distillSvc == nil {
 		distillSvc = distill.New(db.SQL(), q, nil)
@@ -574,6 +583,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Post("/repos/{id}/runtime/detect", reposH.Detect)
 			r.Post("/repos/{id}/verify/try", reposH.TryVerify)
 			r.Get("/repos/{id}/verify/try", reposH.GetVerifyTry)
+			r.Post("/repos/{id}/verify/suggest", reposH.SuggestVerify)
+			r.Post("/repos/{id}/verify/suggest-ai", verifySuggestH.Ask)
 			r.Get("/repos/{id}/runtime/ci-check", reposH.RuntimeCICheck)
 
 			// Repo map: generated codebase guide (docs/repo-map.md)

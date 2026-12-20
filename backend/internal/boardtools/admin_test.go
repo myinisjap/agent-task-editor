@@ -116,6 +116,7 @@ func TestRepoTools(t *testing.T) {
 		"GET /api/v1/repos/r1":                 `{"id":"r1","verify_command":"make test"}`,
 		"GET /api/v1/repos/r1/map":             `{"pages":[],"commits_behind":null}`,
 		"POST /api/v1/repos/r1/runtime/detect": `{"suggestions":[{"id":"go","version":"1.26","source":"go.mod"}]}`,
+		"POST /api/v1/repos/r1/verify/suggest": `{"suggestions":[{"command":"make check","source":"Makefile","reason":"Makefile target \"check\""}]}`,
 		"GET /api/v1/agents":                   `[{"id":"a1","name":"Coder","labels":"work","enabled":true,"system_prompt":"long","provider_config":{"provider":"claude","model":"opus","env":"x"}}]`,
 	})
 	tools := Select(AdminRemoteTools)
@@ -139,6 +140,7 @@ func TestRepoTools(t *testing.T) {
 	for _, tc := range []struct{ tool, args, want string }{
 		{"get_repo", `{"repo_id":"r1"}`, "make test"},
 		{"detect_repo_runtime", `{"repo_id":"r1"}`, `"go.mod"`},
+		{"suggest_verify_command", `{"repo_id":"r1"}`, `make check`},
 		{"get_repo_map", `{"repo_id":"r1"}`, "pages"},
 		{"list_agents", `{}`, `"provider":"claude"`},
 	} {
@@ -157,6 +159,7 @@ func TestRepoTools(t *testing.T) {
 		{"update_repo", `{"workflow_id":"w2"}`},
 		{"get_repo", `{}`},
 		{"detect_repo_runtime", `{}`},
+		{"suggest_verify_command", `{}`},
 		{"get_repo_map", `{}`},
 	} {
 		if _, isErr := c.Call(tools, tc.tool, json.RawMessage(tc.args)); !isErr {

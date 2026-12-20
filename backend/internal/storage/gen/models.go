@@ -877,6 +877,21 @@ type TaskWriteback struct {
 	WritebackClosed         int64  `json:"writeback_closed"`
 }
 
+type VerifySuggestRun struct {
+	ID               string     `json:"id"`
+	RepoID           string     `json:"repo_id"`
+	Actor            string     `json:"actor"`
+	Status           string     `json:"status"`
+	ProviderConfigID *string    `json:"provider_config_id"`
+	SuggestionCount  int64      `json:"suggestion_count"`
+	Error            string     `json:"error"`
+	CostUsd          float64    `json:"cost_usd"`
+	InputTokens      int64      `json:"input_tokens"`
+	OutputTokens     int64      `json:"output_tokens"`
+	StartedAt        time.Time  `json:"started_at"`
+	FinishedAt       *time.Time `json:"finished_at"`
+}
+
 type Workflow struct {
 	ID                     string    `json:"id"`
 	Name                   string    `json:"name"`
