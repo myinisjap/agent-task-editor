@@ -72,6 +72,22 @@ An agent's `signal_complete(outcome="success")` (or the parsed `OUTCOME: success
 
 Only `success` outcomes are verified; a run that reports `failure` is not.
 
+### Suggesting a command
+
+The **Suggest** button next to the Verify command field (and `POST /repos/{id}/verify/suggest`, MCP `suggest_verify_command`) proposes up to 3 commands, best first, from the repo's checkout. It uses fixed rules only, no AI, and checks them in this order:
+
+1. CI helper scripts (`scripts/ci-check.sh`, `scripts/ci.sh`, `scripts/check.sh`, `scripts/verify.sh`, `bin/ci`, `bin/check`). If the script, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` or `README.md` mentions a `--fast` mode, the `--fast` variant comes first.
+2. Makefile targets `check`, `ci`, `test` (`make <target>`).
+3. `package.json` scripts `check`, `ci`, `verify`, `test`, run with pnpm, yarn, bun or npm depending on the lockfile. The npm "no test specified" placeholder is skipped.
+4. Manifest defaults at the repo root and one directory deep (`go.mod` → `go test ./...`, `cd backend && go test ./...` for a subdirectory, `Cargo.toml`, pytest config, `Gemfile` + `Rakefile`, `mix.exs`, `pom.xml`, `gradlew`, a subdirectory `package.json` test script).
+5. Test/lint/build `run:` steps from `.github/workflows/*.yml` (steps that install, deploy, publish, use `curl`/`gh` or contain `${{ }}` expressions are dropped).
+
+Within a rule, fast commands come before slow ones (`-race`, coverage, e2e, playwright). Commands longer than the verify command limit (4096 characters) are dropped.
+
+- **Edit form**: Suggest fills the field with the top suggestion and shows `from <source> — <reason>`. The other candidates appear as chips that swap the field value. **Nothing is saved until you press Save.**
+- **Add form**: there is no checkout to scan yet because new repos are cloned in the background, so the button is hidden and a hint says to use Suggest in the repo's settings once it exists. This matches how runtime **Detect** works on the add form.
+- **Ask AI**: when the rules find nothing, the edit form offers **Ask AI** and a provider picker. The provider is the one you pick, else the repo's repo-map provider; with neither, the server answers 409 ("choose a provider"). The model runs read-only (command denylist, scratch checkout of the default branch, no MCP, 50 second timeout, so it fits the HTTP write timeout) and its answer is validated like any other command (single line, at most 4096 characters), source `ai`. Each run's cost, tokens and status are stored in `verify_suggest_runs` (not `agent_runs`, like repo-map runs); the run is refused while the global cost ceiling is reached, and a second click on the same repo while one is running gets 409. This is `POST /repos/{id}/verify/suggest-ai`; it is UI-only and not exposed to MCP or scoped tokens.
+
 The latest result is also summarised in the [Review brief](#review-brief) shown while a task waits for approval.
 
 ## WIP limits and the dispatcher

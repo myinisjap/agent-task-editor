@@ -43,6 +43,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/tasksource"
+	"github.com/myinisjap/agent-task-editor/backend/internal/verifysuggest"
 	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 	"github.com/myinisjap/agent-task-editor/backend/internal/worktreesweep"
 	"github.com/myinisjap/agent-task-editor/backend/internal/writeback"
@@ -447,6 +448,17 @@ func main() {
 		return repomap.ProviderGenerator{Provider: p, Config: ac}
 	})
 
+	// "Ask AI" verify-command suggestions: same locked-down read-only run as the
+	// repo map, cost recorded in verify_suggest_runs. Ceiling wired below.
+	verifySuggest := verifysuggest.New(db.SQL(), termQ, func(pc gen.ProviderConfig) verifysuggest.Model {
+		ac := repomap.AgentConfigFor(pc)
+		p := newProvider(ac, false)
+		if p == nil {
+			return nil
+		}
+		return verifysuggest.ProviderModel{Provider: p, Config: ac}
+	})
+
 	maxWorkers := cfg.MaxWorkers
 	if maxWorkers <= 0 {
 		maxWorkers = 5
@@ -500,6 +512,7 @@ func main() {
 	dispatcher.RepoMap = repoMaps
 	dispatcher.BoardBaseURL = cfg.NotifyBaseURL
 	repoMaps.CostTripped = func() bool { return dispatcher.GlobalCostStatus().Tripped }
+	verifySuggest.CostTripped = func() bool { return dispatcher.GlobalCostStatus().Tripped }
 	dispatcher.Publisher = pub
 	dispatcher.MaxDailyCostUSD = cfg.MaxDailyCostUSD
 	dispatcher.MaxMonthlyCostUSD = cfg.MaxMonthlyCostUSD
@@ -596,6 +609,7 @@ func main() {
 		Proposals:           proposals,
 		Intake:              intake,
 		RepoMap:             repoMaps,
+		VerifySuggest:       verifySuggest,
 		LessonDistill:       lessonDistill,
 		DB:                  db,
 		Engine:              engine,

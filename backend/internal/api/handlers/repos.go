@@ -24,6 +24,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/verifysuggest"
 )
 
 // RepoEventPublisher publishes repo lifecycle events (e.g. async clone
@@ -1112,6 +1113,19 @@ func (h *ReposHandler) Detect(w http.ResponseWriter, r *http.Request) {
 		suggestions = []runtime.Suggestion{}
 	}
 	JSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
+}
+
+// SuggestVerify proposes up to 3 verify commands from the repo checkout using
+// deterministic rules only (CI scripts, Makefile, package.json, manifests, CI
+// workflows). Like Detect it NEVER writes to the repo's saved config; the UI
+// fills the field and the human still has to save.
+func (h *ReposHandler) SuggestVerify(w http.ResponseWriter, r *http.Request) {
+	repo, err := h.q.GetRepo(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"suggestions": verifysuggest.Suggest(r.Context(), repo.Path, maxVerifyCommandLen)})
 }
 
 // setClaudeTrust marks the given repo path as trust-dialog-accepted in ~/.claude.json

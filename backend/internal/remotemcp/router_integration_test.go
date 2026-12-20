@@ -210,6 +210,9 @@ transitions:
 		t.Fatalf("add_repo: %s", out)
 	}
 	repoID := m[1]
+	if out := result("suggest_verify_command", map[string]any{"repo_id": repoID}); !strings.Contains(out, `"suggestions"`) {
+		t.Errorf("suggest_verify_command: %s", out)
+	}
 	if out := result("detect_repo_runtime", map[string]any{"repo_id": repoID}); !strings.Contains(out, `"go"`) {
 		t.Errorf("detect_repo_runtime: %s", out)
 	}
