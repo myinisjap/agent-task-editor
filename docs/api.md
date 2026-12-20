@@ -925,6 +925,24 @@ run on the same commit and command), `created_at`. See
 `verify_command` and `verify_timeout_seconds`; workflow labels carry
 `verify_mode` and `verify_command`; they also carry an optional `display_name` (UI title, max 64 chars). Labels may also set `pr_feedback_label` (see [workflows.md](workflows.md)). Workflows carry `kind` (`build`|`design`), `design_target_workflow_id`, `design_target_label` and `design_save_path`, and labels a `design_gate` flag; see [workflows.md § Design workflows](workflows.md#design-workflows-kind-design).
 
+### `POST /repos/{id}/verify/try`, `GET /repos/{id}/verify/try`
+"Try it" for a repo's verify command. `POST` takes `{"command": "...",
+"timeout_seconds": 90}` (`command` required; same rules as `verify_command`: at
+most 4096 characters, no NUL; `timeout_seconds` 1-3600, default the repo's
+verify timeout, else 600) and starts a one-off run of that command (saved or
+not) in a throwaway detached worktree of the repo's default branch, as the agent
+user with the repo's runtime pins applied. The worktree is removed afterwards.
+It returns `202` with a `VerifyTryResult` (`status: "running"`); poll `GET` until
+`status` is no longer `running`. Fields: `id`, `repo_id`, `command`,
+`timeout_seconds`, `status` (`running`, `pass`, `fail`, `timeout`, `error`),
+`exit_code` (null unless the process exited on its own), `timed_out`,
+`duration_ms`, `output_tail` (last 200 lines, at most 64 KiB), `truncated`,
+`started_at`, `finished_at`. Errors: `400` bad command or timeout, `404`
+unknown repo (or, for `GET`, no try yet), `409` a try is already running for
+the repo or the repo isn't ready, `503` not available. Only one try runs per
+repo at a time; the latest result is kept in memory only. It records nothing on
+any task. Same auth tier as `PATCH /repos/{id}`.
+
 ### `GET /tasks/{id}/previews`
 The latest preview screenshot capture, `{"capture": null}` when none.
 `capture` has `id`, `status` (`running`, `ok`, `failed`), `error` (the failure

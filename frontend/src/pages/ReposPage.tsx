@@ -4,6 +4,7 @@ import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCIChec
 import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
+import VerifyTry from '../components/repos/VerifyTry'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import HelpModal from '../components/shared/HelpModal'
 import { ReposHelp } from '../components/shared/pageHelp'
@@ -767,6 +768,7 @@ export default function ReposPage() {
             {vs.error}
           </span>
         )}
+        {repoId && <VerifyTry repoId={repoId} command={command} timeout={timeout} />}
         <span className="text-xs text-fg-subtle">
           Runs in the task worktree as the agent user when a run reports success. It is authoritative: a non-zero exit
           or timeout overrides the agent&apos;s claim, the success transition is not taken, and the output is fed back

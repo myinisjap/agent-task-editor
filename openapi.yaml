@@ -2554,6 +2554,35 @@ components:
             element passed to mise/uv subprocesses.
       required: [id, version]
 
+    VerifyTryRequest:
+      type: object
+      properties:
+        command: { type: string, maxLength: 4096, description: The command to try (saved or not). }
+        timeout_seconds: { type: integer, minimum: 1, maximum: 3600 }
+      required: [command]
+
+    VerifyTryResult:
+      type: object
+      description: A "Try it" dry-run of a verify command.
+      properties:
+        id: { type: string }
+        repo_id: { type: string }
+        command: { type: string }
+        timeout_seconds: { type: integer }
+        status:
+          type: string
+          enum: [running, pass, fail, timeout, error]
+          description: error means the command could not be run at all (worktree/prep failure).
+        exit_code: { type: integer, nullable: true }
+        timed_out: { type: boolean }
+        duration_ms: { type: integer }
+        output_tail:
+          type: string
+          description: Last 200 lines (and at most 64 KB) of combined stdout/stderr.
+        truncated: { type: boolean }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+      required: [id, repo_id, command, timeout_seconds, status, timed_out, duration_ms, output_tail, truncated, started_at]
     VerifySuggestion:
       type: object
       properties:
@@ -7406,6 +7435,58 @@ paths:
         "409": { description: No provider chosen or available, a run is already in progress, the cost ceiling is reached, or the repo has no usable clone }
         "502": { description: The model run failed }
 
+
+  /repos/{id}/verify/try:
+    post:
+      summary: Dry-run a verify command against a clean checkout (start)
+      description: >
+        Starts a one-off run of the supplied command in a throwaway detached
+        worktree of the repo's default branch, as the agent user with the
+        repo's runtime pins applied; the worktree is removed afterwards. The
+        command is validated like verify_command (at most 4096 characters, no
+        NUL); timeout_seconds is 1-3600 and defaults to the repo's verify
+        timeout, else 600. Returns 202 immediately: poll
+        GET /repos/{id}/verify/try until status is not "running". One try per
+        repo at a time. The result is held in memory (lost on restart) and
+        records nothing on any task.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyTryRequest"
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyTryResult"
+        "400": { description: Empty/too long/NUL command or timeout out of range }
+        "404": { description: Repo not found }
+        "409": { description: A try is already running for this repo, or the repo is not ready }
+        "503": { description: Verify try is not available }
+    get:
+      summary: Latest verify try for a repo
+      description: Returns the latest try (running or finished), 404 if none has been started since the server started.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyTryResult"
+        "404": { description: Repo not found or no try yet }
 
   /repos/{id}/runtime/ci-check:
     get:

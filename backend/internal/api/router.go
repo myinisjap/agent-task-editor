@@ -116,6 +116,8 @@ type RouterDeps struct {
 	// RepoMap generates and serves per-repo maps (docs/repo-map.md). Optional;
 	// the router builds one with no generator (runs fail to start) when nil.
 	RepoMap *repomap.Service
+	// VerifyTry runs the repo "Try it" verify dry-run (optional; nil = 503).
+	VerifyTry handlers.VerifyTryService
 	// VerifySuggest runs the "Ask AI" verify-command fallback. Optional; built
 	// with no model (the route answers 409) when nil.
 	VerifySuggest *verifysuggest.Service
@@ -191,6 +193,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 	agentsH := handlers.NewAgentsHandler(q, db.SQL())
 	providersH := handlers.NewProviderConfigsHandler(q)
 	reposH := handlers.NewReposHandler(q, repoBaseDir, hub)
+	if deps.VerifyTry != nil {
+		reposH.SetVerifyTry(deps.VerifyTry)
+	}
 	reviewH := handlers.NewReviewCommentsHandler(q)
 	templatesH := handlers.NewTemplatesHandler(q)
 	lessonsH := handlers.NewLessonsHandler(q)
@@ -576,6 +581,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Delete("/repos/{id}", reposH.Delete)
 			r.Get("/repos/{id}/tree", reposH.Tree)
 			r.Post("/repos/{id}/runtime/detect", reposH.Detect)
+			r.Post("/repos/{id}/verify/try", reposH.TryVerify)
+			r.Get("/repos/{id}/verify/try", reposH.GetVerifyTry)
 			r.Post("/repos/{id}/verify/suggest", reposH.SuggestVerify)
 			r.Post("/repos/{id}/verify/suggest-ai", verifySuggestH.Ask)
 			r.Get("/repos/{id}/runtime/ci-check", reposH.RuntimeCICheck)
