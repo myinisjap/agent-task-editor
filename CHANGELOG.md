@@ -42,6 +42,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Dependency updates:** npm `lucide-react` 1.91.0→1.94.0, `vite` 8.4.2→8.4.4, `@playwright/test` 1.66.0→1.66.1, `@tanstack/react-virtual` 3.14.34→3.15.4, `@types/react` 19.3.3→19.3.4, `oxlint` 1.97.0→1.98.0, `react-router-dom` 7.18.7→7.18.8; no Go direct dependencies were outdated. Skipped: `typescript` 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope), indirect Go modules from golang-migrate's graph.
 - **Dependency updates:** Go `mattn/go-sqlite3` 1.14.53→1.14.55; npm `lucide-react` 1.89.0→1.91.0. Skipped: `jsdom` 31.0.1→31.3.0 (breaks `HomePage.test.tsx` "scene collapse is expanded by default on a wide screen"; kept at 31.0.1), `typescript` 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope).
 - **README and docs refreshed** for recent features: the README feature list now covers the design workflow, multi-repo change sets, task dependencies, steering, suggested ask rules, PR automation, lessons, repo map, skills, runtime pins, Health page sign-in and log archiving, and the board MCP connector; the hero GIF shows the current app. Corrected stale provider tables: `opencode` gets the task-editor MCP tools, `antigravity` has no MCP sidecar (outcome via the `OUTCOME:` marker), and `claude` receives image attachments as worktree files, not `--image`.
 
