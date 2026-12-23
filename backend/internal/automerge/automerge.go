@@ -44,14 +44,16 @@ const (
 
 // Reason codes for a blocked evaluation (task_auto_merge.reason).
 const (
-	ReasonPaused           = "paused"
-	ReasonAlwaysAsk        = "always_ask"
-	ReasonActiveRun        = "active_run"
-	ReasonDraft            = "draft"
-	ReasonConflict         = "conflict"
-	ReasonMergeableUnknown = "mergeable_unknown"
-	ReasonChangesRequested = "changes_requested"
-	ReasonChecksFailed     = "checks_failed"
+	ReasonPaused            = "paused"
+	ReasonAlwaysAsk         = "always_ask"
+	ReasonActiveRun         = "active_run"
+	ReasonDraft             = "draft"
+	ReasonConflict          = "conflict"
+	ReasonMergeableUnknown  = "mergeable_unknown"
+	ReasonChangesRequested  = "changes_requested"
+	ReasonChecksFailed      = "checks_failed"
+	ReasonChecksUnreadable  = "checks_unreadable"
+	ReasonReviewsUnreadable = "reviews_unreadable"
 	// ReasonRejected: the latest human decision was a rejection and the task
 	// has not passed review again.
 	ReasonRejected = "rejected"
@@ -279,9 +281,15 @@ func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, tas
 		return d, nil
 	}
 	if in.Checks, err = src.PRChecks(ctx, head.Number); err != nil {
+		if forge.IsPermissionDenied(err) {
+			return blocked(ReasonChecksUnreadable, "checks cannot be read: the token lacks the Checks permission"), nil
+		}
 		return Decision{}, fmt.Errorf("list checks: %w", err)
 	}
 	if in.Reviews, err = src.PRReviews(ctx, head.Number); err != nil {
+		if forge.IsPermissionDenied(err) {
+			return blocked(ReasonReviewsUnreadable, "reviews cannot be read: the token lacks the Pull requests permission"), nil
+		}
 		return Decision{}, fmt.Errorf("list reviews: %w", err)
 	}
 	if len(in.Checks) == 0 {

@@ -73,3 +73,35 @@ func TestRateLimitInfo(t *testing.T) {
 		t.Errorf("plain 403 must not be rate limited")
 	}
 }
+
+type permErr struct {
+	st      int
+	limited bool
+}
+
+func (e permErr) Error() string      { return "x" }
+func (e permErr) HTTPStatus() int    { return e.st }
+func (e permErr) RateLimited() bool  { return e.limited }
+func (e permErr) RetryAt() time.Time { return time.Time{} }
+
+func TestIsPermissionDenied(t *testing.T) {
+	if !IsPermissionDenied(permErr{st: 403}) {
+		t.Error("plain 403")
+	}
+	if IsPermissionDenied(permErr{st: 403, limited: true}) {
+		t.Error("rate-limited 403")
+	}
+	if IsPermissionDenied(permErr{st: 401}) {
+		t.Error("401")
+	}
+	w := fmt.Errorf("x: %w", ErrPermissionDenied)
+	if !IsPermissionDenied(w) {
+		t.Error("sentinel")
+	}
+	if k, _ := ClassifyRepoWide(fmt.Errorf("%w: %w", ErrPermissionDenied, permErr{st: 403})); k != "" {
+		t.Errorf("sentinel-wrapped 403 classified %q", k)
+	}
+	if k, _ := ClassifyRepoWide(permErr{st: 403}); k != RepoWideAuth {
+		t.Errorf("raw 403 = %q", k)
+	}
+}

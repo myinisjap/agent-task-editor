@@ -2,6 +2,7 @@ package ghsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -143,8 +144,11 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 	var feedbackParts []string
 	changed := false
 	var forgeErr error
+	denied := false
 	noteErr := func(err error) {
-		if err != nil && forgeErr == nil {
+		if errors.Is(err, forge.ErrPermissionDenied) {
+			denied = true
+		} else if err != nil && forgeErr == nil {
 			forgeErr = err
 		}
 	}
@@ -188,7 +192,7 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 	// burn the cursor and permanently lose whatever review/comment arrived in
 	// that window (the next sweep would see head.UpdatedAt as already-seen
 	// and skip fetching again).
-	if prChanged && forgeErr == nil {
+	if prChanged && forgeErr == nil && !denied {
 		updatedAt := head.UpdatedAt
 		state.LastPrUpdatedAt = &updatedAt
 	}
@@ -255,7 +259,8 @@ func (s *Syncer) ingestReviews(ctx context.Context, task gen.Task, repo repoInfo
 	if s.getReviews == nil {
 		return nil, nil
 	}
-	reviews, err := s.getReviews(ctx, repo, prNumber)
+	var reviews []forge.Review
+	err = s.gated(repo, capReviews, func() (e error) { reviews, e = s.getReviews(ctx, repo, prNumber); return })
 	if err != nil {
 		return nil, fmt.Errorf("get PR reviews: %w", err)
 	}
@@ -318,7 +323,8 @@ func (s *Syncer) ingestReviewComments(ctx context.Context, task gen.Task, repo r
 	if s.getReviewComments == nil {
 		return commentFetchNoChange, nil
 	}
-	comments, err := s.getReviewComments(ctx, repo, prNumber)
+	var comments []forge.PRReviewComment
+	err := s.gated(repo, capReviewComments, func() (e error) { comments, e = s.getReviewComments(ctx, repo, prNumber); return })
 	if err != nil {
 		return commentFetchFailed, fmt.Errorf("get PR review comments: %w", err)
 	}
@@ -431,7 +437,8 @@ func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo rep
 	if s.getFailedChecks == nil {
 		return nil, nil
 	}
-	checks, err := s.getFailedChecks(ctx, repo, prNumber)
+	var checks []forge.Check
+	err = s.gated(repo, capChecks, func() (e error) { checks, e = s.getFailedChecks(ctx, repo, prNumber); return })
 	if err != nil {
 		return nil, fmt.Errorf("get failed checks: %w", err)
 	}
