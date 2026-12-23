@@ -4314,6 +4314,7 @@ paths:
                     properties:
                       related_repo_ids: { type: array, items: { type: string } }
                       children: { type: array, items: { $ref: "#/components/schemas/CreatedChildTask" } }
+        "413": { description: "Multipart request exceeds the 50 MB upload limit" }
         "400": { description: Invalid body, unknown or duplicate repo, empty child title, or a child with keys other than repo_id/title/description }
         "422": { description: More than 10 children, or the workflow has no agent_ignore label for them }
 
