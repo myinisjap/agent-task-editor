@@ -377,3 +377,70 @@ describe('TaskBoard fit-to-screen layout', () => {
     await waitFor(() => expect(moveLabelMock).toHaveBeenCalledWith('a', 'doing'))
   })
 })
+
+describe('condensed board group drops', () => {
+  const labels = [
+    label('todo', 0, { agent_ignore: 1 }),
+    label('work', 1),
+    label('testing', 2),
+    label('review', 3),
+    label('done', 4, { is_terminal: 1 }),
+  ]
+  const transitions = [
+    { id: 't0', workflow_id: 'wf', from_label: 'todo', to_label: 'work', trigger_type: 'agent' as const },
+    { id: 't1', workflow_id: 'wf', from_label: 'work', to_label: 'testing', trigger_type: 'agent' as const },
+    { id: 't2', workflow_id: 'wf', from_label: 'testing', to_label: 'review', trigger_type: 'agent' as const },
+    { id: 't3', workflow_id: 'wf', from_label: 'review', to_label: 'done', trigger_type: 'agent' as const },
+  ]
+  const GROUP = 'Work · Testing · Review'
+  const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+  function setup(t: Task) {
+    useTasksStore.setState({ tasks: [t], loading: false, error: null })
+    moveLabelMock.mockReset()
+    moveLabelMock.mockResolvedValue(t)
+    render(
+      <MemoryRouter>
+        <TaskBoard condensed labels={labels} tasks={[t]} runningTaskIds={new Set()} transitions={transitions} />
+      </MemoryRouter>,
+    )
+  }
+
+  it.each(['testing', 'review'])('a card on %s dropped on its own group does nothing', async (lbl) => {
+    setup(task({ label: lbl, blocked_by_count: 2 }))
+    await dragCardToColumn('Move me', GROUP)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(moveLabelMock).not.toHaveBeenCalled()
+    expect(useTasksStore.getState().tasks[0].label).toBe(lbl)
+  })
+
+  it('a card from outside the group still moves to the first stage', async () => {
+    setup(task({ label: 'todo' }))
+    await dragCardToColumn('Move me', GROUP)
+    await waitFor(() => expect(moveLabelMock).toHaveBeenCalledWith('task-1', 'work'))
+  })
+
+  it('own group has neutral drop state while dragging; outside card sees it as legal', async () => {
+    setup(task({ label: 'testing' }))
+    const cardEl = findCardEl('Move me')
+    fireEvent.mouseDown(cardEl, { clientX: 20, clientY: 20, button: 0 })
+    fireEvent.mouseMove(document, { clientX: 30, clientY: 20 })
+    await tick()
+    const zone = findColumnDropZone(GROUP)
+    expect(zone.className).not.toMatch(/ring-2|opacity-40/)
+    fireEvent.mouseUp(document, { clientX: 30, clientY: 20 })
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)) })
+  })
+
+  it('a card from todo sees the group as a legal target while dragging', async () => {
+    setup(task({ label: 'todo' }))
+    const cardEl = findCardEl('Move me')
+    fireEvent.mouseDown(cardEl, { clientX: 20, clientY: 20, button: 0 })
+    fireEvent.mouseMove(document, { clientX: 30, clientY: 20 })
+    await tick()
+    expect(findColumnDropZone(GROUP).className).toMatch(/ring-2/)
+    fireEvent.mouseUp(document, { clientX: 30, clientY: 20 })
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)) })
+  })
+})
