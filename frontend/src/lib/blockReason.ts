@@ -12,6 +12,7 @@ const CODE_LABELS: Record<string, string> = {
   credit_limit: 'Monthly credits used up',
   cost_budget: 'Budget exhausted',
   wip_limit: 'WIP limit reached',
+  repo_not_ready: 'Repo not ready',
 }
 
 /** Reason codes where clears_at (if present) represents a natural, wait-it-out expiry. */

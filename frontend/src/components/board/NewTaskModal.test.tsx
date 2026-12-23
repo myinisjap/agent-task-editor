@@ -591,3 +591,37 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     expect(titleInput.value).toBe("Big upload")
   })
 })
+
+describe('NewTaskModal — repos that are not ready', () => {
+  beforeEach(() => {
+    workflowsListMock.mockReset().mockResolvedValue([workflow()])
+    templatesListMock.mockReset().mockResolvedValue([])
+    createMock.mockReset()
+    useTasksStore.setState({ tasks: [], loading: false, error: null })
+  })
+
+  it('does not preselect a repo that is still cloning, marks it, and warns when chosen', async () => {
+    reposListMock.mockReset().mockResolvedValue([
+      repo({ id: 'repo-1', name: 'repo-one', clone_status: 'cloning' }),
+      repo({ id: 'repo-2', name: 'repo-two', clone_status: 'error' }),
+      repo({ id: 'repo-3', name: 'repo-three', clone_status: 'ready' }),
+    ])
+    render(<NewTaskModal onClose={() => {}} />)
+    const select = (await screen.findByTestId('new-task-repo-select')) as HTMLSelectElement
+    await waitFor(() => expect(select.value).toBe('repo-3'))
+    const labels = Array.from(select.querySelectorAll('option')).map((o) => o.textContent)
+    expect(labels).toEqual(['repo-one (cloning)', 'repo-two (clone failed)', 'repo-three'])
+    expect(screen.queryByTestId('new-task-repo-not-ready')).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(select, 'repo-2')
+    expect(screen.getByTestId('new-task-repo-not-ready')).toHaveTextContent(/won't start until the clone succeeds/)
+  })
+
+  it('preselects nothing when no repo is ready', async () => {
+    reposListMock.mockReset().mockResolvedValue([repo({ id: 'repo-1', name: 'repo-one', clone_status: 'cloning' })])
+    render(<NewTaskModal onClose={() => {}} />)
+    const select = (await screen.findByTestId('new-task-repo-select')) as HTMLSelectElement
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(2))
+    expect(select.value).toBe('')
+  })
+})

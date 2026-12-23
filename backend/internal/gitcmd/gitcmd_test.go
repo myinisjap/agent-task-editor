@@ -65,3 +65,19 @@ func TestRunOutputCombined(t *testing.T) {
 		t.Errorf("Combined: %q %v", cout, err)
 	}
 }
+
+func TestSanitizeError(t *testing.T) {
+	cases := map[string]string{
+		"fatal: https://tok@github.com/o/r.git":     "fatal: https://***@github.com/o/r.git",
+		"x https://user:pw@h/a and http://u:p@h2/b": "x https://***@h/a and http://***@h2/b",
+		"git@github.com:o/r.git denied":             "git@github.com:o/r.git denied",
+	}
+	for in, want := range cases {
+		if got := SanitizeError(in); got != want {
+			t.Errorf("SanitizeError(%q)=%q want %q", in, got, want)
+		}
+	}
+	if len(SanitizeError(strings.Repeat("x", 900))) > 510 {
+		t.Error("not capped")
+	}
+}

@@ -185,6 +185,24 @@ func main() {
 		slog.Warn("marked stuck runs as interrupted", "count", n)
 	}
 
+	// A clone cannot survive a restart: mark repos left 'cloning' as failed
+	// (so the UI offers Retry) and remove each clone's scratch directory.
+	if rows, err := storage.RecoverInterruptedClones(seedCtx, db); err != nil {
+		slog.Error("failed to recover interrupted clones", "err", err)
+		os.Exit(1)
+	} else if len(rows) > 0 {
+		slog.Warn("marked interrupted clones as failed", "count", len(rows))
+		if cfg.RepoBaseDir != "" {
+			base := filepath.Clean(cfg.RepoBaseDir) + string(os.PathSeparator)
+			for _, r := range rows {
+				tmp := gitcmd.CloneTempDir(r.Path, r.ID)
+				if strings.HasPrefix(filepath.Clean(tmp), base) {
+					_ = os.RemoveAll(tmp)
+				}
+			}
+		}
+	}
+
 	// WebSocket hub — satisfies workflow.Publisher and agent.Publisher
 	hub := ws.NewHub()
 

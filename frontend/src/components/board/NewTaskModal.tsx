@@ -10,6 +10,7 @@ import { PRIORITY_LEVELS } from '../../lib/priority'
 import ModalShell from '../shared/ModalShell'
 import MultiSelect from '../shared/MultiSelect'
 import { repoLocation } from '../../lib/repoLocation'
+import { repoNotReady, repoStatusSuffix } from '../repos/RepoCloneStatus'
 
 type Props = {
   // Optional hint for the initially-selected workflow (e.g. the board's
@@ -82,6 +83,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
   const [type, setType] = useState<'feature' | 'bug' | 'chore' | 'spike'>(() => source?.type ?? 'feature')
   const [priority, setPriority] = useState<number>(() => source?.priority ?? 0)
   const [repoId, setRepoId] = useState('')
+  const selectedRepoNotReady = repoNotReady(repos.find((r) => r.id === repoId) ?? {})
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const [workflowId, setWorkflowId] = useState('')
   const [attachments, setAttachments] = useState<File[]>([])
@@ -115,10 +117,11 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
     // workflow is now chosen independently, so show every repo.
     api.repos.list().then((r) => {
       setRepos(r)
-      // When duplicating, prefer the source task's repo if it still exists;
-      // otherwise fall back to the first repo (source may reference a repo
-      // that's since been removed).
-      const preferred = source && r.some((repo) => repo.id === source.repo_id) ? source.repo_id : r[0]?.id
+      // When duplicating, prefer the source task's repo if it still exists and
+      // is ready; otherwise the first ready repo. A repo that is still cloning
+      // (or whose clone failed) is never preselected.
+      const ready = r.filter((repo) => !repoNotReady(repo))
+      const preferred = source && ready.some((repo) => repo.id === source.repo_id) ? source.repo_id : ready[0]?.id
       if (preferred) setRepoId(preferred)
     })
     api.workflows.list().then((w) => {
@@ -444,10 +447,16 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
                 onChange={(e) => changePrimaryRepo(e.target.value)}
                 className="w-full min-w-0 bg-surface-sunken border border-border rounded-lg px-3 py-2 text-sm text-fg focus:outline-none focus:ring-1 focus:ring-accent"
               >
+                {repoId === '' && <option value="" disabled>Select a repo…</option>}
                 {repos.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
+                  <option key={r.id} value={r.id}>{r.name}{repoStatusSuffix(r)}</option>
                 ))}
               </select>
+            )}
+            {selectedRepoNotReady && (
+              <p role="status" className="text-xs text-warning" data-testid="new-task-repo-not-ready">
+                Tasks on this repo won&apos;t start until the clone succeeds.
+              </p>
             )}
           </div>
 
@@ -478,7 +487,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
               noMatchText={(q) => `No repos match "${q}"`}
               options={repos
                 .filter((r) => r.id !== repoId)
-                .map((r) => ({ value: r.id, label: r.name, description: repoLocation(r) }))}
+                .map((r) => ({ value: r.id, label: r.name + repoStatusSuffix(r), description: repoLocation(r) }))}
               value={relatedRepoIds}
               onChange={(ids) => {
                 setRepoNotice('')

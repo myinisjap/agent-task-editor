@@ -607,6 +607,9 @@ export const api = {
 
       request<Repo>(`/repos/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     delete: (id: string) => request<void>(`/repos/${id}`, { method: 'DELETE' }),
+    // Restart a failed clone, optionally with a corrected address (POST /repos/{id}/clone/retry).
+    retryClone: (id: string, body: { remote_url?: string } = {}) =>
+      request<Repo>(`/repos/${id}/clone/retry`, { method: 'POST', body: JSON.stringify(body) }),
     lessons: (id: string, status?: LessonStatus) =>
       request<RepoLesson[]>(`/repos/${id}/lessons${status ? `?status=${status}` : ''}`),
     // Repo map (docs/repo-map.md): generated codebase guide per repo.

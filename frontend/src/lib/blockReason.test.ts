@@ -15,6 +15,7 @@ describe('blockReasonLabel', () => {
       'retry_backoff',
       'no_config',
       'repo_concurrency',
+      'repo_not_ready',
       'rate_limited',
       'cost_budget',
       'wip_limit',

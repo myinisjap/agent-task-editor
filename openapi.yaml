@@ -1301,7 +1301,7 @@ components:
         dispatched. Mirrors the non-dispatch paths in the agent dispatcher
         (see docs/agents.md#dispatch): a task paused, the server's global
         daily/monthly spend ceiling tripped (halting ALL dispatch, not just
-        this task), its repo at its concurrency limit, no enabled agent
+        this task), its repo at its concurrency limit, its repo not cloned yet (still cloning, or the clone failed), no enabled agent
         config matching its label, every matching config rate-limited, its
         own cost budget exhausted, the target label's WIP limit full, an
         unmet dependency, transient-retry backoff, or its label excluded via
@@ -1317,6 +1317,7 @@ components:
             - retry_backoff
             - no_config
             - repo_concurrency
+            - repo_not_ready
             - rate_limited
             - credit_limit
             - cost_budget
@@ -2465,9 +2466,13 @@ components:
             (POST /repos returns immediately with this status); 'error' if the
             clone failed (see clone_error). Watch the repo.clone_done /
             repo.clone_failed WebSocket events for transitions out of 'cloning'.
+            A failed repo is repaired with POST /repos/{id}/clone/retry. A
+            repo left 'cloning' by a server restart is marked 'error' at
+            startup. While not 'ready', its tasks are not dispatched and
+            nothing is imported into it.
         clone_error:
           type: string
-          description: Human-readable failure detail when clone_status is 'error'.
+          description: Git's failure message when clone_status is 'error'; credentials in URLs are redacted.
         max_concurrent_runs:
           type: integer
           nullable: true
@@ -7430,6 +7435,8 @@ paths:
         Partial update — all fields are optional and merge with the repo's
         existing values. Setting remote_url or workflow_id to an empty string
         clears it (nullable).
+        The path is only validated (inside REPO_BASE_DIR, a git repository)
+        when it changes, so a repo whose clone failed can still be edited.
       requestBody:
         content:
           application/json:
@@ -7516,6 +7523,40 @@ paths:
       responses:
         "204": { description: Removed }
 
+  /repos/{id}/clone/retry:
+    post:
+      summary: Retry the clone of a repo whose clone failed
+      description: >
+        Only for a repo with clone_status 'error'. Optionally supply a
+        corrected remote_url; it gets the same checks as POST /repos. Returns
+        202 with the repo now 'cloning'; watch repo.clone_done /
+        repo.clone_failed. The clone runs in a scratch directory and is
+        renamed into place, so a folder that already exists at the repo's
+        path is never touched (400 naming the folder instead). Two
+        concurrent retries start one clone; the loser gets 409.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                remote_url: { type: string, description: Corrected address; defaults to the stored one. }
+      responses:
+        "202":
+          description: Clone restarted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Repo" }
+        "400": { description: Invalid address or destination }
+        "404": { description: Repo not found }
+        "409": { description: Already cloned, or a clone is already in progress }
+
   /repos/{id}/tree:
     get:
       summary: Get repo file tree
@@ -7549,6 +7590,7 @@ paths:
         Detection NEVER writes to the repo's saved runtime_languages — the
         UI pre-fills the runtime form with these suggestions and a human
         must still save explicitly. No LLM fallback; manifest scan only.
+        409 when the repo's clone is not ready.
       parameters:
         - name: id
           in: path
@@ -7573,6 +7615,7 @@ paths:
                               description: The manifest file this suggestion was read from, e.g. "go.mod".
                           required: [source]
         "404": { description: Repo not found }
+        "409": { description: Repo clone is not ready }
 
   /repos/{id}/verify/suggest:
     post:
@@ -7587,6 +7630,7 @@ paths:
         the verify_command length limit are dropped. NEVER writes to the repo's
         saved verify_command; the UI fills the field and a human must save.
         An empty list means nothing was found (see /verify/suggest-ai).
+        409 when the repo's clone is not ready.
       parameters:
         - name: id
           in: path
@@ -7599,6 +7643,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/VerifySuggestResponse"
         "404": { description: Repo not found }
+        "409": { description: Repo clone is not ready }
 
   /repos/{id}/verify/suggest-ai:
     post:

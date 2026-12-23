@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -73,4 +74,29 @@ func IsValidRef(ref string) bool {
 func DirExists(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.IsDir()
+}
+
+var credURL = regexp.MustCompile(`(https?://)[^/@\s]+@`)
+
+// RedactURLCredentials replaces user[:pass]@ in http(s) URLs with ***@.
+// scp-style git@host:path remotes are left unchanged.
+func RedactURLCredentials(s string) string {
+	return credURL.ReplaceAllString(s, "${1}***@")
+}
+
+// SanitizeError redacts URL credentials, trims, and caps the text at 500
+// bytes (valid UTF-8). Use it for any git output that is stored, published
+// or logged.
+func SanitizeError(s string) string {
+	s = strings.TrimSpace(RedactURLCredentials(s))
+	if len(s) > 500 {
+		s = strings.ToValidUTF8(s[:500], "") + "…"
+	}
+	return s
+}
+
+// CloneTempDir is the scratch directory a clone of repoID into dest uses
+// before being renamed into place. Only this name is ever cleaned up.
+func CloneTempDir(dest, repoID string) string {
+	return filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".ate-clone-"+repoID)
 }

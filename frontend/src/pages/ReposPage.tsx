@@ -5,6 +5,8 @@ import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
 import VerifyTry from '../components/repos/VerifyTry'
+import RepoCloneStatus, { repoNotReady } from '../components/repos/RepoCloneStatus'
+import { useRepoCloneSync } from '../components/repos/useRepoCloneSync'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import HelpModal from '../components/shared/HelpModal'
 import { ReposHelp } from '../components/shared/pageHelp'
@@ -187,6 +189,8 @@ export default function ReposPage() {
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
   }, [])
+
+  useRepoCloneSync(setRepos)
 
   useEffect(() => {
     api.skills.list().then((l) => setAllSkills(l ?? [])).catch(() => setAllSkills([]))
@@ -698,6 +702,7 @@ export default function ReposPage() {
     repoId?: string
   }) {
     const { command, timeout, setter, repoId } = opts
+    const notReady = repoId ? repoNotReady(repos.find((r) => r.id === repoId) ?? {}) : false
     const vs = verifySuggest
     const chosen = vs.candidates[vs.selected]
     return (
@@ -719,7 +724,7 @@ export default function ReposPage() {
               type="button"
               variant="secondary"
               onClick={() => suggestVerify(repoId)}
-              disabled={vs.loading}
+              disabled={vs.loading || notReady}
               aria-label="Suggest verify command"
             >
               {vs.loading ? 'Suggesting…' : 'Suggest'}
@@ -777,7 +782,7 @@ export default function ReposPage() {
               type="button"
               variant="secondary"
               onClick={() => askVerifyAI(repoId)}
-              disabled={vs.aiLoading}
+              disabled={vs.aiLoading || notReady}
               aria-label="Ask AI for verify command"
             >
               {vs.aiLoading ? 'Asking…' : 'Ask AI'}
@@ -789,7 +794,10 @@ export default function ReposPage() {
             {vs.error}
           </span>
         )}
-        {repoId && <VerifyTry repoId={repoId} command={command} timeout={timeout} />}
+        {repoId && notReady && (
+          <span className="text-xs text-fg-subtle">Suggest and Try are available once the clone finishes.</span>
+        )}
+        {repoId && !notReady && <VerifyTry repoId={repoId} command={command} timeout={timeout} />}
         <span className="text-xs text-fg-subtle">
           Runs in the task worktree as the agent user when a run reports success. It is authoritative: a non-zero exit
           or timeout overrides the agent&apos;s claim, the success transition is not taken, and the output is fed back
@@ -901,9 +909,10 @@ export default function ReposPage() {
     detecting?: boolean
     detectNote?: string
     onDetect?: () => void
+    detectDisabled?: boolean
     ciCheck?: RuntimeCICheck | null
   }) {
-    const { rows, setter, detecting = false, detectNote = '', onDetect, ciCheck } = opts
+    const { rows, setter, detecting = false, detectNote = '', onDetect, detectDisabled = false, ciCheck } = opts
     const rowError = validateRuntimeRows(rows)
     return (
       <div className="flex flex-col gap-2 sm:col-span-2 border-t border-border pt-4">
@@ -913,7 +922,8 @@ export default function ReposPage() {
             <button
               type="button"
               onClick={onDetect}
-              disabled={detecting}
+              disabled={detecting || detectDisabled}
+              title={detectDisabled ? 'Available once the clone finishes' : undefined}
               className="text-xs text-accent-fg hover:text-accent-fg disabled:opacity-50 transition-colors"
             >
               {detecting ? 'Detecting…' : 'Detect from repo'}
@@ -1270,6 +1280,11 @@ export default function ReposPage() {
                   {repo.remote_url && (
                     <div className="text-xs text-fg-subtle mt-0.5 truncate">{repo.remote_url}</div>
                   )}
+                  {repoNotReady(repo) && (
+                    <div className="mt-1.5">
+                      <RepoCloneStatus repo={repo} onChange={(u) => setRepos((rs) => rs.map((x) => (x.id === u.id ? u : x)))} />
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                   {!!repo.issue_sync_enabled && (
@@ -1573,6 +1588,7 @@ export default function ReposPage() {
                       detecting: editDetecting,
                       detectNote: editDetectNote,
                       onDetect: () => detectRuntime(repo.id, setEditForm, setEditDetecting, setEditDetectNote),
+                      detectDisabled: repoNotReady(repo),
                       ciCheck: editCICheck,
                     })}
 

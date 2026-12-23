@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReposPage from './ReposPage'
 import type { Repo, Workflow } from '../api/client'
@@ -19,6 +19,20 @@ const lessonsMock = vi.fn()
 const skillsListMock = vi.fn()
 const repoSkillsMock = vi.fn()
 const setSkillsMock = vi.fn()
+const retryCloneMock = vi.fn()
+
+// Captures the handler ReposPage registers via wsClient.on so tests can push events.
+let wsHandler: ((event: { type: string; payload: unknown }) => void) | null = null
+vi.mock('../api/ws', () => ({
+  wsClient: {
+    on: vi.fn((h: (event: { type: string; payload: unknown }) => void) => {
+      wsHandler = h
+      return () => {
+        wsHandler = null
+      }
+    }),
+  },
+}))
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
@@ -32,6 +46,7 @@ vi.mock('../api/client', async () => {
         create: (...args: unknown[]) => createMock(...args),
         update: (...args: unknown[]) => updateMock(...args),
         delete: (...args: unknown[]) => deleteMock(...args),
+        retryClone: (...args: unknown[]) => retryCloneMock(...args),
         lessons: (...args: unknown[]) => lessonsMock(...args),
         detectRuntime: (...args: unknown[]) => detectRuntimeMock(...args),
         runtimeCICheck: (...args: unknown[]) => ciCheckMock(...args),
@@ -424,5 +439,93 @@ describe('ReposPage — Suggest verify command', () => {
     await userEvent.click(screen.getByText('+ Add Repo'))
     expect(screen.queryByRole('button', { name: 'Suggest verify command' })).not.toBeInTheDocument()
     expect(screen.getByText(/Suggest is available after the repo is added/)).toBeInTheDocument()
+  })
+})
+
+describe('ReposPage — clone status', () => {
+  beforeEach(() => {
+    workflowsListMock.mockReset().mockResolvedValue([workflow()])
+    ciCheckMock.mockReset().mockResolvedValue({ status: 'not_applicable', langs: [] })
+    skillsListMock.mockReset().mockResolvedValue([])
+    repoSkillsMock.mockReset().mockResolvedValue([])
+    detectRuntimeMock.mockReset()
+    suggestVerifyMock.mockReset()
+    retryCloneMock.mockReset()
+  })
+
+  it('shows Cloning, Failed with git message, and nothing extra when ready', async () => {
+    listMock.mockReset().mockResolvedValue([
+      repo({ id: 'a', name: 'cloning/one', clone_status: 'cloning' }),
+      repo({ id: 'b', name: 'failed/two', clone_status: 'error', clone_error: 'git clone failed: repository not found' }),
+      repo({ id: 'c', name: 'ready/three', clone_status: 'ready' }),
+    ])
+    render(<ReposPage />)
+    await screen.findByText('ready/three')
+    expect(screen.getByText('Cloning…')).toBeInTheDocument()
+    expect(screen.getByText('Clone failed')).toBeInTheDocument()
+    expect(screen.getByText('git clone failed: repository not found')).toBeInTheDocument()
+    expect(screen.getAllByText(/Cloning…|Clone failed/)).toHaveLength(2)
+  })
+
+  it('flips Cloning to Ready on repo.clone_done and to Failed on repo.clone_failed', async () => {
+    listMock.mockReset().mockResolvedValue([
+      repo({ id: 'a', name: 'cloning/one', clone_status: 'cloning' }),
+      repo({ id: 'b', name: 'cloning/two', clone_status: 'cloning' }),
+    ])
+    render(<ReposPage />)
+    await screen.findByText('cloning/one')
+    expect(screen.getAllByText('Cloning…')).toHaveLength(2)
+
+    act(() => {
+      wsHandler?.({ type: 'repo.clone_done', payload: { repo_id: 'a', clone_status: 'ready', clone_error: '' } })
+      wsHandler?.({ type: 'repo.clone_failed', payload: { repo_id: 'b', clone_status: 'error', clone_error: 'git clone failed: nope' } })
+    })
+    expect(await screen.findByText('git clone failed: nope')).toBeInTheDocument()
+    expect(screen.queryByText('Cloning…')).not.toBeInTheDocument()
+  })
+
+  it('refetches the list on resync (after a reconnect)', async () => {
+    listMock.mockReset().mockResolvedValueOnce([repo({ id: 'a', name: 'cloning/one', clone_status: 'cloning' })])
+    render(<ReposPage />)
+    await screen.findByText('Cloning…')
+    listMock.mockResolvedValue([repo({ id: 'a', name: 'cloning/one', clone_status: 'ready' })])
+    act(() => wsHandler?.({ type: 'resync', payload: {} }))
+    await waitFor(() => expect(screen.queryByText('Cloning…')).not.toBeInTheDocument())
+  })
+
+  it('Retry clone sends the corrected address and shows Cloning', async () => {
+    const failed = repo({ id: 'b', name: 'failed/two', remote_url: 'https://example.com/wrong.git', clone_status: 'error', clone_error: 'nope' })
+    listMock.mockReset().mockResolvedValue([failed])
+    retryCloneMock.mockResolvedValue({ ...failed, remote_url: 'https://example.com/right.git', clone_status: 'cloning', clone_error: '' })
+    render(<ReposPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry clone' }))
+    const input = screen.getByLabelText('Remote URL to clone') as HTMLInputElement
+    expect(input.value).toBe('https://example.com/wrong.git')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'https://example.com/right.git')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(retryCloneMock).toHaveBeenCalledWith('b', { remote_url: 'https://example.com/right.git' }))
+    expect(await screen.findByText('Cloning…')).toBeInTheDocument()
+  })
+
+  it('shows a Retry error inline', async () => {
+    const failed = repo({ id: 'b', name: 'failed/two', remote_url: 'https://example.com/x.git', clone_status: 'error', clone_error: 'nope' })
+    listMock.mockReset().mockResolvedValue([failed])
+    retryCloneMock.mockRejectedValue(new Error('clone destination already exists: /x'))
+    render(<ReposPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry clone' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('clone destination already exists: /x')).toBeInTheDocument()
+    expect(retryCloneMock).toHaveBeenCalledWith('b', {})
+  })
+
+  it('disables Detect and Suggest for a repo that is not ready, but the form stays editable', async () => {
+    listMock.mockReset().mockResolvedValue([repo({ clone_status: 'error', clone_error: 'nope' })])
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('Edit'))
+    expect(screen.getByText('Detect from repo')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Suggest verify command' })).toBeDisabled()
+    expect(screen.getByLabelText('Verify command')).toBeEnabled()
   })
 })

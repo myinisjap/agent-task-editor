@@ -248,6 +248,9 @@ func (s *Service) Ask(ctx context.Context, repoID, providerConfigID, actor strin
 		}
 		return nil, err
 	}
+	if repo.CloneStatus != "ready" {
+		return nil, fmt.Errorf("%w: clone is not ready", ErrNoRepoPath)
+	}
 	pc, err := s.resolveProvider(ctx, repoID, providerConfigID)
 	if err != nil {
 		return nil, err

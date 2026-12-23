@@ -7112,7 +7112,7 @@ export interface paths {
         head?: never;
         /**
          * Update a repo
-         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable).
+         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable). The path is only validated (inside REPO_BASE_DIR, a git repository) when it changes, so a repo whose clone failed can still be edited.
          */
         patch: {
             parameters: {
@@ -7201,6 +7201,75 @@ export interface paths {
         };
         trace?: never;
     };
+    "/repos/{id}/clone/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry the clone of a repo whose clone failed
+         * @description Only for a repo with clone_status 'error'. Optionally supply a corrected remote_url; it gets the same checks as POST /repos. Returns 202 with the repo now 'cloning'; watch repo.clone_done / repo.clone_failed. The clone runs in a scratch directory and is renamed into place, so a folder that already exists at the repo's path is never touched (400 naming the folder instead). Two concurrent retries start one clone; the loser gets 409.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description Corrected address; defaults to the stored one. */
+                        remote_url?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Clone restarted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Repo"];
+                    };
+                };
+                /** @description Invalid address or destination */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Repo not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Already cloned */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{id}/tree": {
         parameters: {
             query?: never;
@@ -7254,7 +7323,7 @@ export interface paths {
         put?: never;
         /**
          * Detect suggested toolchain pins from the repo's manifest files
-         * @description Scans the repo's root directory (never a task worktree) for well-known toolchain manifest files (go.mod, .nvmrc/.node-version, .python-version, rust-toolchain(.toml), .ruby-version, .java-version, project.godot) and returns a suggested pin for each one found. A symlinked manifest is skipped and reads are capped at 64KB. Detection NEVER writes to the repo's saved runtime_languages — the UI pre-fills the runtime form with these suggestions and a human must still save explicitly. No LLM fallback; manifest scan only.
+         * @description Scans the repo's root directory (never a task worktree) for well-known toolchain manifest files (go.mod, .nvmrc/.node-version, .python-version, rust-toolchain(.toml), .ruby-version, .java-version, project.godot) and returns a suggested pin for each one found. A symlinked manifest is skipped and reads are capped at 64KB. Detection NEVER writes to the repo's saved runtime_languages — the UI pre-fills the runtime form with these suggestions and a human must still save explicitly. No LLM fallback; manifest scan only. 409 when the repo's clone is not ready.
          */
         post: {
             parameters: {
@@ -7287,6 +7356,13 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description Repo clone is not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -7306,7 +7382,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest verify commands from the repo's files (deterministic, no AI)
-         * @description Reads the repo's checkout and proposes up to 3 verify commands, best first, from (in priority order) CI helper scripts (a --fast variant first when one is documented), Makefile check/ci/test targets, package.json scripts, manifest defaults (go.mod, Cargo.toml, pytest config, ...) and test/lint/build `run:` steps of GitHub Actions workflows. Fast commands are preferred over slow ones. Commands over the verify_command length limit are dropped. NEVER writes to the repo's saved verify_command; the UI fills the field and a human must save. An empty list means nothing was found (see /verify/suggest-ai).
+         * @description Reads the repo's checkout and proposes up to 3 verify commands, best first, from (in priority order) CI helper scripts (a --fast variant first when one is documented), Makefile check/ci/test targets, package.json scripts, manifest defaults (go.mod, Cargo.toml, pytest config, ...) and test/lint/build `run:` steps of GitHub Actions workflows. Fast commands are preferred over slow ones. Commands over the verify_command length limit are dropped. NEVER writes to the repo's saved verify_command; the UI fills the field and a human must save. An empty list means nothing was found (see /verify/suggest-ai). 409 when the repo's clone is not ready.
          */
         post: {
             parameters: {
@@ -7329,6 +7405,13 @@ export interface paths {
                 };
                 /** @description Repo not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Repo clone is not ready */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10492,13 +10575,13 @@ export interface components {
             /** @description Error from the most recent failed attempt */
             last_error?: string | null;
         };
-        /** @description Explains why a pickup-eligible task is not currently being dispatched. Mirrors the non-dispatch paths in the agent dispatcher (see docs/agents.md#dispatch): a task paused, the server's global daily/monthly spend ceiling tripped (halting ALL dispatch, not just this task), its repo at its concurrency limit, no enabled agent config matching its label, every matching config rate-limited, its own cost budget exhausted, the target label's WIP limit full, an unmet dependency, transient-retry backoff, or its label excluded via agent_ignore. */
+        /** @description Explains why a pickup-eligible task is not currently being dispatched. Mirrors the non-dispatch paths in the agent dispatcher (see docs/agents.md#dispatch): a task paused, the server's global daily/monthly spend ceiling tripped (halting ALL dispatch, not just this task), its repo at its concurrency limit, its repo not cloned yet (still cloning, or the clone failed), no enabled agent config matching its label, every matching config rate-limited, its own cost budget exhausted, the target label's WIP limit full, an unmet dependency, transient-retry backoff, or its label excluded via agent_ignore. */
         BlockReason: {
             /**
              * @description Stable machine-readable reason code. See the "code" list above; evaluated in this exact order, so an earlier code always takes precedence over a later one when several apply simultaneously. cost_budget_global is checked second (right after paused) because — unlike every other code here, which is specific to this task — it applies identically to every dispatch-eligible task at once: see GET /dashboard's global_cost_budget for the underlying daily/monthly spend-ceiling status this mirrors.
              * @enum {string}
              */
-            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "rate_limited" | "credit_limit" | "cost_budget" | "wip_limit";
+            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "repo_not_ready" | "rate_limited" | "credit_limit" | "cost_budget" | "wip_limit";
             /** @description Human-readable, already-formatted explanation. */
             message: string;
             /**
@@ -11319,11 +11402,11 @@ export interface components {
             /** @description true = ingest the source GitHub issue's comment thread (write-access authors only: OWNER/MEMBER/COLLABORATOR; this system's own write-back comments are filtered out) into task_source_comments and pass it to the agent prompt as clearly delimited untrusted context. Follows the same issue_sync_update_policy gate as field updates. false = off (default). */
             issue_comment_sync_enabled?: boolean;
             /**
-             * @description State of the repo's initial auto-clone. 'ready' for local repos and finished clones; 'cloning' while an async git clone is in progress (POST /repos returns immediately with this status); 'error' if the clone failed (see clone_error). Watch the repo.clone_done / repo.clone_failed WebSocket events for transitions out of 'cloning'.
+             * @description State of the repo's initial auto-clone. 'ready' for local repos and finished clones; 'cloning' while an async git clone is in progress (POST /repos returns immediately with this status); 'error' if the clone failed (see clone_error). Watch the repo.clone_done / repo.clone_failed WebSocket events for transitions out of 'cloning'. A failed repo is repaired with POST /repos/{id}/clone/retry. A repo left 'cloning' by a server restart is marked 'error' at startup. While not 'ready', its tasks are not dispatched and nothing is imported into it.
              * @enum {string}
              */
             clone_status?: "ready" | "cloning" | "error";
-            /** @description Human-readable failure detail when clone_status is 'error'. */
+            /** @description Git's failure message when clone_status is 'error'; credentials in URLs are redacted. */
             clone_error?: string;
             /** @description Optional cap on the number of agent runs the dispatcher will keep in flight against this repo at once. null (the default) means "no repo-specific cap" — the dispatcher falls back to the server's global MAX_WORKERS limit, preserving pre-existing behavior. A repo saturated with eligible tasks is skipped by the dispatcher once its in-flight run count reaches this limit (or the global fallback), leaving worker slots free for other repos. See GET /dashboard's repo_concurrency for live in-use vs. limit. */
             max_concurrent_runs?: number | null;

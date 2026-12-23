@@ -9,6 +9,28 @@ import (
 	"context"
 )
 
+const claimRepoCloneRetry = `-- name: ClaimRepoCloneRetry :execrows
+UPDATE repos
+SET clone_status = 'cloning', clone_error = '', remote_url = ?2
+WHERE id = ?1 AND clone_status = 'error'
+`
+
+type ClaimRepoCloneRetryParams struct {
+	ID        string  `json:"id"`
+	RemoteUrl *string `json:"remote_url"`
+}
+
+// Atomically move a failed repo back to 'cloning' (optionally with a corrected
+// remote_url). Zero rows affected means another retry already claimed it, or
+// the repo is not in the 'error' state.
+func (q *Queries) ClaimRepoCloneRetry(ctx context.Context, arg ClaimRepoCloneRetryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimRepoCloneRetry, arg.ID, arg.RemoteUrl)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countTasksByRepo = `-- name: CountTasksByRepo :one
 SELECT COUNT(*) FROM tasks WHERE repo_id = ?
 `
@@ -131,6 +153,44 @@ func (q *Queries) DeleteRepo(ctx context.Context, id string) error {
 	return err
 }
 
+const failInterruptedClones = `-- name: FailInterruptedClones :many
+UPDATE repos
+SET clone_status = 'error', clone_error = 'clone was interrupted by a server restart; use Retry clone'
+WHERE clone_status = 'cloning'
+RETURNING id, path
+`
+
+type FailInterruptedClonesRow struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
+// Startup recovery: a clone cannot survive a server restart, so any repo still
+// 'cloning' is marked failed. Returns id and path so the caller can remove the
+// clone's scratch directory.
+func (q *Queries) FailInterruptedClones(ctx context.Context) ([]FailInterruptedClonesRow, error) {
+	rows, err := q.db.QueryContext(ctx, failInterruptedClones)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailInterruptedClonesRow
+	for rows.Next() {
+		var i FailInterruptedClonesRow
+		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRepo = `-- name: GetRepo :one
 SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos WHERE id = ?
 `
@@ -180,7 +240,7 @@ func (q *Queries) GetRepo(ctx context.Context, id string) (Repo, error) {
 }
 
 const listIssueSyncRepos = `-- name: ListIssueSyncRepos :many
-SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos WHERE issue_sync_enabled != 0 ORDER BY created_at DESC
+SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos WHERE issue_sync_enabled != 0 AND clone_status = 'ready' ORDER BY created_at DESC
 `
 
 func (q *Queries) ListIssueSyncRepos(ctx context.Context) ([]Repo, error) {

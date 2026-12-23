@@ -316,6 +316,12 @@ func (d *Dispatcher) dispatch(ctx context.Context, t gen.Task, configs []gen.Age
 		log.Error("dispatcher: get repo", "err", err)
 		return
 	}
+	// Mirrored by BlockReasonResolver.checkRepoNotReady. The clone finishing
+	// wakes the dispatcher, so the task starts without waiting for a tick.
+	if repo.CloneStatus != "ready" {
+		log.Debug("dispatcher: skipping, repo is not ready", "repo_id", repo.ID, "clone_status", repo.CloneStatus)
+		return
+	}
 	if d.repoAtLimit(repo, inUse) {
 		log.Debug("dispatcher: skipping, repo at its concurrency limit", "repo_id", repo.ID)
 		return

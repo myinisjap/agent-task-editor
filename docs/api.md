@@ -57,7 +57,7 @@ Key fields returned by task endpoints:
 | `priority` | integer | Dispatch priority: `-1`=low, `0`=normal (default), `1`=high, `2`=urgent. `ListAgentPickupTasks` orders eligible tasks by priority desc, then oldest first — see [agents.md#task-priority](agents.md#task-priority) |
 | `queue_position` | integer? | Derived, read-time 0-based rank in the current agent-pickup queue (priority desc, then oldest first). Only set when the task is eligible for dispatch **and** the worker pool has no free slot (all `MAX_WORKERS` busy); `null` when the task isn't pickup-eligible or the pool has idle capacity |
 | `cumulative_cost_usd` | number | Task's lifetime recorded cost across every run regardless of status (matching the dispatcher's cost-budget guard). Only populated on `GET /tasks/{id}`, since `GET /tasks/{id}/runs` is paginated — omitted (`0`) on list responses |
-| `block_reason` | object? | Derived, read-time explanation of why a pickup-eligible task isn't currently being dispatched: `{code, message, clears_at, detail}`, where `code` is one of `paused`, `cost_budget_global`, `agent_ignore`, `dependency`, `retry_backoff`, `no_config`, `repo_concurrency`, `rate_limited`, `credit_limit`, `cost_budget`, `wip_limit`. Only the first reason the dispatcher would actually hit is reported, evaluated in that same order, so it never drifts from real dispatch behavior. `clears_at` is set only for the transient reasons (`rate_limited`, `credit_limit`, `retry_backoff`). `cost_budget_global` (the server's daily/monthly spend ceiling — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling)) is checked second, right after `paused`, since it blocks every dispatch-eligible task at once rather than being task-specific. `null`/absent when the task isn't currently a dispatch candidate, or is a candidate with nothing blocking it (see `queue_position`, a separate concern) — see [agents.md#dispatcher](agents.md#dispatcher) |
+| `block_reason` | object? | Derived, read-time explanation of why a pickup-eligible task isn't currently being dispatched: `{code, message, clears_at, detail}`, where `code` is one of `paused`, `cost_budget_global`, `agent_ignore`, `dependency`, `retry_backoff`, `repo_not_ready`, `no_config`, `repo_concurrency`, `rate_limited`, `credit_limit`, `cost_budget`, `wip_limit`. Only the first reason the dispatcher would actually hit is reported, evaluated in that same order, so it never drifts from real dispatch behavior. `clears_at` is set only for the transient reasons (`rate_limited`, `credit_limit`, `retry_backoff`). `cost_budget_global` (the server's daily/monthly spend ceiling — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling)) is checked second, right after `paused`, since it blocks every dispatch-eligible task at once rather than being task-specific. `null`/absent when the task isn't currently a dispatch candidate, or is a candidate with nothing blocking it (see `queue_position`, a separate concern) — see [agents.md#dispatcher](agents.md#dispatcher) |
 | `auto_merge` | object? | Latest auto-merge verdict `{state, reason, message}` when the repo is `when_green`; blocking `reason`s include `change_set_order` (a change-set predecessor PR has not merged) and `change_set_sibling_failed` (a sibling PR is closed or failing) and `forge_unsupported` (Gitea is not supported yet; auto-merge is GitHub-only); see [task-sources.md](task-sources.md#auto-merge-when-green-opt-in) |
 | `merge_order_pending` | array | Foreign child with an open PR: change-set predecessors whose PR has not merged, `[{task_id, title, pr_url}]`. Advisory (manual merges are never blocked); always an array |
 
@@ -1294,6 +1294,7 @@ Get a repository record.
 ### `PATCH /repos/{id}`
 Partial update. All fields are optional and merge with the repo's existing
 values; setting `remote_url` or `workflow_id` to an empty string clears it.
+The path is only validated (inside `REPO_BASE_DIR`, a git repository) when it changes, so the settings of a repo whose clone failed can still be edited.
 
 ```json
 {
@@ -1318,6 +1319,12 @@ regardless of this flag. See [task-sources.md](task-sources.md).
 
 ### `DELETE /repos/{id}`
 Unregister a repository.
+Also stops a clone that is still running for the repo (its scratch directory is removed; the destination folder is never touched).
+
+### `POST /repos/{id}/clone/retry`
+Retry the clone of a repo whose `clone_status` is `error`. Optional body `{"remote_url": "..."}` supplies a corrected address; it gets the same checks as `POST /repos`. Returns `202` with the repo now `cloning` (watch `repo.clone_done` / `repo.clone_failed`). `400` for a bad address, or when the destination folder already exists (the message names it and says how to add it by path instead); `409` when the repo is already cloned or a clone is already running (two concurrent retries start one clone). The clone runs in a scratch directory next to the destination and is renamed into place, so a folder that existed before is never deleted.
+
+While a repo is not `ready` its tasks are not dispatched (`repo_not_ready` block reason), issue import and PR review ingest skip it, and `POST /repos/{id}/runtime/detect`, `/verify/suggest`, `/verify/suggest-ai` and `/verify/try` return `409`. A clone that times out (30 minutes) or is interrupted by a server restart is recorded as `error`. URL credentials are removed from `clone_error`.
 
 ### `GET /repos/{id}/tree`
 List files in the repository (recursive, respects `.gitignore`).

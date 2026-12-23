@@ -43,7 +43,7 @@ WHERE id = ?;
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM task_pr_review_posts WHERE task_id = ?;
 
 -- name: ListPRReviewRepos :many
-SELECT * FROM repos WHERE pr_review_enabled != 0 AND remote_url IS NOT NULL AND remote_url != '' ORDER BY created_at DESC;
+SELECT * FROM repos WHERE pr_review_enabled != 0 AND clone_status = 'ready' AND remote_url IS NOT NULL AND remote_url != '' ORDER BY created_at DESC;
 
 -- name: SetRepoPRReview :one
 UPDATE repos
