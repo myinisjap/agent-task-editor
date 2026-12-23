@@ -5,7 +5,10 @@
 // providerCapabilities.ts.
 import type { AgentConfig } from '../api/client'
 import { getCapability, type Capability, type Support } from './providerCapabilities'
+import { textToPatterns } from './commandList'
 
+// command_allowlist / command_denylist hold the editor's line text (one pattern
+// per line), not stored JSON.
 type GapForm = Pick<
   AgentConfig,
   | 'max_turns'
@@ -48,8 +51,8 @@ function settingsInUse(form: GapForm): Array<{ setting: string; capability: Capa
   if (nonEmptyJSONList(form.enabled_plugins) || nonEmptyJSONList(form.enabled_mcp_servers)) {
     used.push({ setting: 'Plugins / MCP servers', capability: 'mcpServers' })
   }
-  if (nonEmptyJSONList(form.command_allowlist)) used.push({ setting: 'Command allowlist', capability: 'commandAllowlist' })
-  if (nonEmptyJSONList(form.command_denylist)) used.push({ setting: 'Command denylist', capability: 'commandDenylist' })
+  if (textToPatterns(form.command_allowlist).length > 0) used.push({ setting: 'Command allowlist', capability: 'commandAllowlist' })
+  if (textToPatterns(form.command_denylist).length > 0) used.push({ setting: 'Command denylist', capability: 'commandDenylist' })
   if (form.subtasks_enabled) used.push({ setting: 'Subtasks', capability: 'subtasks' })
   if (form.resume_sessions) used.push({ setting: 'Session resume', capability: 'sessionResume' })
   return used

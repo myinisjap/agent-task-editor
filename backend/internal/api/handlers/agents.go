@@ -316,8 +316,8 @@ func (h *AgentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		MaxTurns                 int64              `json:"max_turns"`
 		EnabledPlugins           string             `json:"enabled_plugins"`
 		EnabledMCPServers        string             `json:"enabled_mcp_servers"`
-		CommandAllowlist         string             `json:"command_allowlist"`
-		CommandDenylist          string             `json:"command_denylist"`
+		CommandAllowlist         *string            `json:"command_allowlist"`
+		CommandDenylist          *string            `json:"command_denylist"`
 		MaxRetries               *int64             `json:"max_retries"`
 		RetryBackoffSecs         *int64             `json:"retry_backoff_secs"`
 		ResumeSessions           *flexBool          `json:"resume_sessions"`
@@ -358,6 +358,15 @@ func (h *AgentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "permission_mode must be one of: (empty), default, auto, acceptEdits, bypassPermissions")
 		return
 	}
+	commandAllowlist, msg := normalizeCommandList("command_allowlist", body.CommandAllowlist, "[]")
+	var commandDenylist string
+	if msg == "" {
+		commandDenylist, msg = normalizeCommandList("command_denylist", body.CommandDenylist, "[]")
+	}
+	if msg != "" {
+		Err(w, http.StatusBadRequest, msg)
+		return
+	}
 	fallbacks, msg := h.validateFallbacks(r, body.ProviderConfigID, body.FallbackIDs)
 	if msg != "" {
 		Err(w, http.StatusBadRequest, msg)
@@ -385,12 +394,6 @@ func (h *AgentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.EnabledMCPServers == "" {
 		body.EnabledMCPServers = "[]"
-	}
-	if body.CommandAllowlist == "" {
-		body.CommandAllowlist = "[]"
-	}
-	if body.CommandDenylist == "" {
-		body.CommandDenylist = "[]"
 	}
 	maxRetries := int64(3)
 	if body.MaxRetries != nil {
@@ -479,8 +482,8 @@ func (h *AgentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		MaxTurns:                  body.MaxTurns,
 		EnabledPlugins:            body.EnabledPlugins,
 		EnabledMcpServers:         body.EnabledMCPServers,
-		CommandAllowlist:          body.CommandAllowlist,
-		CommandDenylist:           body.CommandDenylist,
+		CommandAllowlist:          commandAllowlist,
+		CommandDenylist:           commandDenylist,
 		MaxRetries:                maxRetries,
 		RetryBackoffSecs:          retryBackoffSecs,
 		ResumeSessions:            resumeSessions,
@@ -564,8 +567,8 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Enabled                  *flexBool           `json:"enabled"`
 		EnabledPlugins           string              `json:"enabled_plugins"`
 		EnabledMCPServers        string              `json:"enabled_mcp_servers"`
-		CommandAllowlist         string              `json:"command_allowlist"`
-		CommandDenylist          string              `json:"command_denylist"`
+		CommandAllowlist         *string             `json:"command_allowlist"`
+		CommandDenylist          *string             `json:"command_denylist"`
 		MaxRetries               *int64              `json:"max_retries"`
 		RetryBackoffSecs         *int64              `json:"retry_backoff_secs"`
 		ResumeSessions           *flexBool           `json:"resume_sessions"`
@@ -585,6 +588,17 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	// Omitted keeps the stored list (never re-validated, so agents with an
+	// already-broken list can still be toggled); "" or [] clears it.
+	commandAllowlist, msg := normalizeCommandList("command_allowlist", body.CommandAllowlist, "")
+	var commandDenylist string
+	if msg == "" {
+		commandDenylist, msg = normalizeCommandList("command_denylist", body.CommandDenylist, "")
+	}
+	if msg != "" {
+		Err(w, http.StatusBadRequest, msg)
 		return
 	}
 	if body.ProviderConfigID != "" {
@@ -610,6 +624,12 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Err(w, http.StatusNotFound, "agent config not found")
 		return
+	}
+	if body.CommandAllowlist == nil {
+		commandAllowlist = existing.CommandAllowlist
+	}
+	if body.CommandDenylist == nil {
+		commandDenylist = existing.CommandDenylist
 	}
 	enabled := existing.Enabled
 	var conflict string
@@ -667,12 +687,6 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.EnabledMCPServers == "" {
 		body.EnabledMCPServers = existing.EnabledMcpServers
-	}
-	if body.CommandAllowlist == "" {
-		body.CommandAllowlist = existing.CommandAllowlist
-	}
-	if body.CommandDenylist == "" {
-		body.CommandDenylist = existing.CommandDenylist
 	}
 	maxRetries := existing.MaxRetries
 	if body.MaxRetries != nil {
@@ -767,8 +781,8 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Enabled:                   enabled,
 		EnabledPlugins:            body.EnabledPlugins,
 		EnabledMcpServers:         body.EnabledMCPServers,
-		CommandAllowlist:          body.CommandAllowlist,
-		CommandDenylist:           body.CommandDenylist,
+		CommandAllowlist:          commandAllowlist,
+		CommandDenylist:           commandDenylist,
 		MaxRetries:                maxRetries,
 		RetryBackoffSecs:          retryBackoffSecs,
 		ResumeSessions:            resumeSessions,
@@ -921,4 +935,18 @@ func (h *AgentsHandler) GetClaudeOptions(w http.ResponseWriter, r *http.Request)
 		"plugins":     pluginOptions,
 		"mcp_servers": mcpServers,
 	})
+}
+
+// normalizeCommandList validates a submitted command_allowlist/denylist and
+// returns its canonical stored form. A nil raw (field omitted) returns
+// existing unchanged and is never validated; "" or [] clears the list.
+func normalizeCommandList(field string, raw *string, existing string) (string, string) {
+	if raw == nil {
+		return existing, ""
+	}
+	list, err := agent.ParseCommandList(*raw)
+	if err != nil {
+		return "", field + ": " + err.Error()
+	}
+	return agent.CanonicalCommandList(list), ""
 }

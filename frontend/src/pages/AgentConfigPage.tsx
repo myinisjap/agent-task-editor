@@ -4,7 +4,8 @@ import { api, type AgentConfig, type Skill } from '../api/client'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
-import { EMPTY, TEMPLATES } from '../lib/agentTemplates'
+import { parseStoredCommandList, patternsToJSON, patternsToText, textToPatterns } from '../lib/commandList'
+import { EMPTY as TEMPLATE_EMPTY, TEMPLATES } from '../lib/agentTemplates'
 import AgentSidebar from '../components/agents/AgentSidebar'
 import AgentConfigForm, { type FormState } from '../components/agents/AgentConfigForm'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
@@ -14,6 +15,30 @@ import { parseAgentLabels } from '../lib/setupStatus'
 import HelpModal from '../components/shared/HelpModal'
 import { Button, PageFrame } from '../components/ui'
 import { AgentsHelp } from '../components/shared/pageHelp'
+
+// The form holds command lists as line text (one pattern per line), so an empty
+// form starts with empty text rather than the stored "[]".
+const EMPTY: FormState = { ...TEMPLATE_EMPTY, command_allowlist: '', command_denylist: '' }
+
+/**
+ * Converts form state to an API body: line text becomes a JSON array (an empty
+ * box clears the list), and UI-only fields are dropped. A stored list that
+ * couldn't be read and hasn't been edited is omitted so saving other settings
+ * keeps it (and its banner) instead of silently replacing it with "[]".
+ */
+function toPayload(form: FormState) {
+  const { command_lists_broken, command_lists_touched, ...rest } = form
+  const body: Omit<typeof rest, 'command_allowlist' | 'command_denylist'> & { command_allowlist?: string; command_denylist?: string } = { ...rest }
+  const lists = [
+    ['allowlist', 'command_allowlist'],
+    ['denylist', 'command_denylist'],
+  ] as const
+  for (const [k, field] of lists) {
+    if (command_lists_broken?.[k] && !command_lists_touched?.[k]) delete body[field]
+    else body[field] = patternsToJSON(textToPatterns(form[field]))
+  }
+  return body
+}
 
 export default function AgentConfigPage() {
   const {
@@ -115,8 +140,7 @@ export default function AgentConfigPage() {
       permission_mode: a.permission_mode ?? '',
       enabled_plugins: a.enabled_plugins ?? '[]',
       enabled_mcp_servers: a.enabled_mcp_servers ?? '[]',
-      command_allowlist: a.command_allowlist ?? '[]',
-      command_denylist: a.command_denylist ?? '[]',
+      ...listFormState(a),
     })
   }
 
@@ -179,14 +203,14 @@ export default function AgentConfigPage() {
     let skillsError = ''
     try {
       if (selected) {
-        const { config: updated, labelConflict } = await updateAgent(selected.id, { ...form, enabled: !!selected.enabled, note: note.trim() || undefined })
+        const { config: updated, labelConflict } = await updateAgent(selected.id, { ...toPayload(form), enabled: !!selected.enabled, note: note.trim() || undefined })
         skillsError = await saveSkills(selected.id)
         savedConfig = updated
         if (labelConflict) {
           nextNotice = `Saved, but this label is also handled by active config "${labelConflict}" — failover will run them in priority order.`
         }
       } else {
-        const { config, labelConflict } = await createAgent(form)
+        const { config, labelConflict } = await createAgent(toPayload(form) as Parameters<typeof createAgent>[0])
         skillsError = await saveSkills(config.id)
         savedConfig = config
         if (labelConflict) {
@@ -210,7 +234,7 @@ export default function AgentConfigPage() {
     setSaving(true)
     setError('')
     try {
-      const { config } = await updateAgent(selected.id, { ...form, enabled: !selected.enabled })
+      const { config } = await updateAgent(selected.id, { ...toPayload(form), enabled: !selected.enabled })
       selectAgent(config)
     } catch (e: unknown) {
       setError(errMessage(e))
@@ -244,8 +268,6 @@ export default function AgentConfigPage() {
             permission_mode: a.permission_mode ?? '',
             enabled_plugins: a.enabled_plugins ?? '[]',
             enabled_mcp_servers: a.enabled_mcp_servers ?? '[]',
-            command_allowlist: a.command_allowlist ?? '[]',
-            command_denylist: a.command_denylist ?? '[]',
             enabled: enable,
           })
         )
@@ -357,4 +379,20 @@ export default function AgentConfigPage() {
       )}
     </PageFrame>
   )
+}
+
+// Loads an agent's stored command lists into line text; an unreadable list
+// leaves the box empty and is reported so the form can show the raw value.
+function listFormState(a: AgentConfig): Pick<FormState, 'command_allowlist' | 'command_denylist' | 'command_lists_broken' | 'command_lists_touched'> {
+  const allow = parseStoredCommandList(a.command_allowlist)
+  const deny = parseStoredCommandList(a.command_denylist)
+  const broken: NonNullable<FormState['command_lists_broken']> = {}
+  if (!allow.ok) broken.allowlist = { raw: allow.raw, error: allow.error }
+  if (!deny.ok) broken.denylist = { raw: deny.raw, error: deny.error }
+  return {
+    command_allowlist: allow.ok ? patternsToText(allow.patterns) : '',
+    command_denylist: deny.ok ? patternsToText(deny.patterns) : '',
+    command_lists_broken: broken,
+    command_lists_touched: {},
+  }
 }

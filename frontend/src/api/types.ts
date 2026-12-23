@@ -6350,7 +6350,7 @@ export interface paths {
                         "application/json": components["schemas"]["AgentConfig"];
                     };
                 };
-                /** @description Snapshot references a deleted provider config or is otherwise invalid */
+                /** @description Snapshot references a deleted provider config, has an unreadable command_allowlist/command_denylist (not a JSON array of non-empty strings), or is otherwise invalid */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -6438,7 +6438,7 @@ export interface paths {
                         "application/json": components["schemas"]["AgentExperiment"];
                     };
                 };
-                /** @description Invalid share */
+                /** @description Invalid share, invalid candidate (including a command_allowlist/command_denylist that is not a JSON array of non-empty strings), or candidate identical to the current config */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -9637,7 +9637,7 @@ export interface components {
              * @description Why the waiting run escalated to a human (the run's escalation_reason). Present only when reason is waiting_human and a code was recorded; runs from before the column existed omit it.
              * @enum {string}
              */
-            escalation_reason?: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error";
+            escalation_reason?: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "config_invalid" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error";
             /**
              * Format: date-time
              * @description When the task started needing a human; the list is sorted by this ascending.
@@ -11125,9 +11125,9 @@ export interface components {
             enabled_plugins?: string;
             /** @description JSON array of Claude user-level MCP server names (from ~/.claude.json's global mcpServers) enabled for this agent config. Claude-provider only; defaults to "[]" (all MCP servers off). */
             enabled_mcp_servers?: string;
-            /** @description JSON array of shell-command glob patterns ("*" wildcard). If non-empty, only commands matching at least one pattern may run via run_bash/Bash. Fully enforced for qwen_code. NOT an effective restriction for claude (the CLI only auto-approves matches; non-matching commands still run — see docs/providers/claude.md). Mapped to opencode's permission.bash config (allow-listed patterns plus a catch-all deny default) via OPENCODE_CONFIG_CONTENT; opencode's pattern-matching semantics have not been verified live. Mapped to agy `command(<pattern>)` allow rules in the per-run --settings file (antigravity; UNVERIFIED live). Not enforced for codex_cli. Defaults to "[]" (no restriction). */
+            /** @description JSON array of shell-command glob patterns ("*" wildcard) as a string. Must be a JSON array of non-empty strings; anything else (trailing comma, plain text, non-string entries) is rejected with 400 naming the field. On update, omit the field to keep the stored list; "" or "[]" clears it. If non-empty, only commands matching at least one pattern may run via run_bash/Bash. Fully enforced for qwen_code. NOT an effective restriction for claude (the CLI only auto-approves matches; non-matching commands still run — see docs/providers/claude.md). Mapped to opencode's permission.bash config (allow-listed patterns plus a catch-all deny default) via OPENCODE_CONFIG_CONTENT; opencode's pattern-matching semantics have not been verified live. Mapped to agy `command(<pattern>)` allow rules in the per-run --settings file (antigravity; UNVERIFIED live). Not enforced for codex_cli. Defaults to "[]" (no restriction). */
             command_allowlist?: string;
-            /** @description JSON array of shell-command glob patterns ("*" wildcard). Commands matching any pattern here are always denied, regardless of command_allowlist. Checked first. Fully enforced for claude. Mapped to opencode's permission.bash config as "deny" entries via OPENCODE_CONFIG_CONTENT (opencode's pattern-matching semantics have not been verified live). NOT enforced for qwen_code (no confirmed CLI denylist flag) or codex_cli. Mapped to agy `command(<pattern>)` deny rules for antigravity (UNVERIFIED live). Defaults to "[]" (no restriction). */
+            /** @description JSON array of shell-command glob patterns ("*" wildcard) as a string. Must be a JSON array of non-empty strings; anything else is rejected with 400 naming the field. On update, omit the field to keep the stored list; "" or "[]" clears it. Commands matching any pattern here are always denied, regardless of command_allowlist. Checked first. Fully enforced for claude. Mapped to opencode's permission.bash config as "deny" entries via OPENCODE_CONFIG_CONTENT (opencode's pattern-matching semantics have not been verified live). NOT enforced for qwen_code (no confirmed CLI denylist flag) or codex_cli. Mapped to agy `command(<pattern>)` deny rules for antigravity (UNVERIFIED live). Defaults to "[]" (no restriction). */
             command_denylist?: string;
             /**
              * Format: double
@@ -11464,10 +11464,10 @@ export interface components {
             /** @description Human/agent notes attached to the run; null when none. */
             notes?: string | null;
             /**
-             * @description Why the run ended in waiting_human; null for runs in any other status and for waiting_human runs that predate this field. The human-readable explanation is in notes (or feedback for agent_question). agent_question = the agent called request_human; auth_required = provider CLI not logged in; repeated_failure = consecutive failures hit the cap; rework_loop = the same rework transition fired repeatedly; cost_budget / cost_unknown = task cost budget exhausted / unenforceable; provider_missing = the agent config's provider is disabled or unknown; runtime_prep = toolchain install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; transient_exhausted = transient-retry budget exhausted; no_outcome = finished without a usable outcome; rejected_transition = requested move refused repeatedly.
+             * @description Why the run ended in waiting_human; null for runs in any other status and for waiting_human runs that predate this field. The human-readable explanation is in notes (or feedback for agent_question). agent_question = the agent called request_human; auth_required = provider CLI not logged in; repeated_failure = consecutive failures hit the cap; rework_loop = the same rework transition fired repeatedly; cost_budget / cost_unknown = task cost budget exhausted / unenforceable; provider_missing = the agent config's provider is disabled or unknown; config_invalid = a stored command allowlist/denylist is unreadable so the run was not started; runtime_prep = toolchain install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; transient_exhausted = transient-retry budget exhausted; no_outcome = finished without a usable outcome; rejected_transition = requested move refused repeatedly.
              * @enum {string|null}
              */
-            escalation_reason?: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error" | null;
+            escalation_reason?: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "config_invalid" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error" | null;
             /** Format: date-time */
             started_at?: string | null;
             /** Format: date-time */
@@ -11917,7 +11917,7 @@ export interface components {
              * @description Same code as AgentRun.escalation_reason, or change_set_partial (published for a parent task whose change set merged only partly; run_id is empty).
              * @enum {string}
              */
-            reason: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error" | "change_set_partial";
+            reason: "agent_question" | "auth_required" | "repeated_failure" | "rework_loop" | "cost_budget" | "cost_unknown" | "provider_missing" | "config_invalid" | "runtime_prep" | "max_turns" | "transient_exhausted" | "no_outcome" | "rejected_transition" | "verify_error" | "change_set_partial";
             message: string;
         };
         WsTaskAutonomyPendingEvent: {

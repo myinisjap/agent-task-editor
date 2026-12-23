@@ -9,8 +9,8 @@ const base = {
   permission_mode: '' as const,
   enabled_plugins: '[]',
   enabled_mcp_servers: '[]',
-  command_allowlist: '[]',
-  command_denylist: '[]',
+  command_allowlist: '',
+  command_denylist: '',
   subtasks_enabled: false,
   resume_sessions: false,
 }
@@ -39,7 +39,9 @@ describe('providerListGaps', () => {
     expect(gaps).toEqual([{ provider: 'mystery', setting: 'Max turns', support: 'none', note: undefined }])
   })
 
-  it('ignores malformed JSON lists', () => {
-    expect(providerListGaps({ ...base, command_allowlist: 'not json' }, ['claude'])).toEqual([])
+  it('counts one-pattern-per-line command lists', () => {
+    expect(providerListGaps({ ...base, command_allowlist: '\n  \n' }, ['claude'])).toEqual([])
+    const gaps = providerListGaps({ ...base, command_allowlist: 'git *\nnpm test' }, ['mystery'])
+    expect(gaps).toEqual([{ provider: 'mystery', setting: 'Command allowlist', support: 'none', note: undefined }])
   })
 })

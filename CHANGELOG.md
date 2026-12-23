@@ -25,12 +25,14 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Agent command allowlists and denylists must be a JSON array of non-empty strings.** Create, update, version restore and experiment candidates now return `400` naming the field for anything else; an omitted field on update keeps the stored list and `""`/`[]` clears it. The Agents page edits each list as one pattern per line.
 - **`POST /tasks/{id}/approve` and `/reject` accept an optional `expected_label` and return 409 when the task has moved off it** (nothing changes). The UI always sends it; API and MCP clients that omit it behave as before.
 
 - **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
 
 ### Fixed
 
+- **A typo in an agent's command denylist or allowlist no longer turns the list off.** A list that could not be parsed (for example `["curl *",]`) used to be saved and then silently ignored at run time. It is now rejected on save, and a stored list that can't be read stops the run: the task goes to a human with the new `config_invalid` escalation naming the agent and field, and the Agents page shows the raw text to repair. Clearing the box in the Agents form now actually clears the list. Unreadable plugin, MCP server and provider env values are now logged instead of dropped silently.
 - **The Home review popup no longer jumps to another task when the open one is resolved elsewhere, and a keystroke meant for a text box can no longer approve a different task.** The popup stays on the item with a "resolved elsewhere" notice, keeps your typed text to copy and offers Next. Single-key shortcuts are ignored briefly after typing or after the selection changes, on key repeat and with modifier keys.
 
 - **Claude and Qwen Code runs that end without reporting an outcome are no longer counted as success.** The CLI's `subtype: success` (process ended normally) was mapped to a success outcome, which silently passed test/review stages. Such runs, including design and PR-review runs whose agent forgot `signal_complete`, now escalate to `waiting_human` with a note quoting the end of the agent's final message. The MCP sidecar now rejects `signal_complete` with a missing or invalid `outcome` with a tool error, so the agent can correct itself in the same run.

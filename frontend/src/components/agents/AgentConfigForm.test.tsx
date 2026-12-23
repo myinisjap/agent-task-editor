@@ -29,8 +29,8 @@ function baseForm(overrides: Partial<FormState> = {}): FormState {
     max_subtasks: 10,
     enabled_plugins: '[]',
     enabled_mcp_servers: '[]',
-    command_allowlist: '[]',
-    command_denylist: '[]',
+    command_allowlist: '',
+    command_denylist: '',
     ...overrides,
   } as FormState
 }
@@ -159,7 +159,7 @@ describe('AgentConfigForm permission mode field', () => {
     const form = baseForm({
       provider_config_id: 'pc-claude',
       permission_mode: 'bypassPermissions',
-      command_denylist: '["rm -rf*"]',
+      command_denylist: 'rm -rf*',
     })
     renderForm(form, [providerConfig('pc-claude', 'claude')])
 
@@ -170,7 +170,7 @@ describe('AgentConfigForm permission mode field', () => {
     const form = baseForm({
       provider_config_id: 'pc-claude',
       permission_mode: 'bypassPermissions',
-      command_denylist: '[]',
+      command_denylist: '',
     })
     renderForm(form, [providerConfig('pc-claude', 'claude')])
 

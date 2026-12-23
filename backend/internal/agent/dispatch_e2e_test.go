@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -127,6 +128,8 @@ type e2eHarness struct {
 	cancel context.CancelFunc
 	// noRetries seeds the agent config with max_retries=0 (auto-retry disabled).
 	noRetries bool
+	// commandAllowlist/commandDenylist seed the agent config's stored lists ("" = column default).
+	commandAllowlist, commandDenylist string
 }
 
 // newE2EHarness stands up a seeded DB, a real git repo, and a running
@@ -313,7 +316,8 @@ func (h *e2eHarness) seedTaskOnReadyWithProvider(t *testing.T, wfID, provider st
 	if _, err := h.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{
 		ID: uuid.NewString(), Name: "fake-agent", ProviderConfigID: pcID,
 		Labels: `["ready"]`, MaxRetries: maxRetries, RetryBackoffSecs: 1,
-		ResumeSessions: resumeSessions,
+		ResumeSessions:   resumeSessions,
+		CommandAllowlist: h.commandAllowlist, CommandDenylist: h.commandDenylist,
 	}); err != nil {
 		t.Fatalf("create agent config: %v", err)
 	}
@@ -1254,5 +1258,71 @@ func TestE2E_ReplyAfterRecovery(t *testing.T) {
 	}
 	if in.ResumeSessionID != "sess-9" {
 		t.Errorf("ResumeSessionID = %q, want sess-9", in.ResumeSessionID)
+	}
+}
+
+// A stored command list that can't be read must fail closed: no runner is
+// invoked, the task is parked for a human with a message naming agent + field.
+func TestE2E_BrokenCommandListFailsClosed(t *testing.T) {
+	for _, tc := range []struct{ field, allow, deny string }{
+		{"command_denylist", "[]", `["curl *",]`},
+		{"command_allowlist", "git *", "[]"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed", Outcome: "success"}}}}
+			h := newE2EHarness(t, fp)
+			h.commandAllowlist, h.commandDenylist = tc.allow, tc.deny
+			wfID := seedE2EWorkflow(t, h.q)
+			taskID := h.seedTaskOnReady(t, wfID)
+
+			deadline := time.Now().Add(5 * time.Second)
+			var runs []gen.AgentRun
+			for time.Now().Before(deadline) {
+				runs, _ = h.q.ListAgentRuns(context.Background(), taskID)
+				if len(runs) > 0 && runs[0].Status == "waiting_human" {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if len(runs) == 0 || runs[0].Status != "waiting_human" {
+				t.Fatalf("expected a waiting_human run")
+			}
+			time.Sleep(150 * time.Millisecond)
+			runs, _ = h.q.ListAgentRuns(context.Background(), taskID)
+			if len(runs) != 1 {
+				t.Fatalf("expected exactly one run, got %d", len(runs))
+			}
+			if runs[0].EscalationReason == nil || *runs[0].EscalationReason != string(ReasonConfigInvalid) {
+				t.Errorf("escalation_reason = %v", runs[0].EscalationReason)
+			}
+			fp.mu.Lock()
+			n := len(fp.inputs)
+			fp.mu.Unlock()
+			if n != 0 {
+				t.Errorf("runner invoked %d times", n)
+			}
+			all := ""
+			if runs[0].Notes != nil {
+				all = *runs[0].Notes
+			}
+			if !strings.Contains(all, "fake-agent") || !strings.Contains(all, tc.field) {
+				t.Errorf("escalation message should name agent and field, notes: %q", all)
+			}
+		})
+	}
+}
+
+// Valid lists reach the runner unchanged.
+func TestE2E_ValidCommandListsReachRunner(t *testing.T) {
+	fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed", Outcome: "success"}}}}
+	h := newE2EHarness(t, fp)
+	h.commandAllowlist, h.commandDenylist = `["git *"]`, `["curl *","say \"hi\", ok"]`
+	wfID := seedE2EWorkflow(t, h.q)
+	taskID := h.seedTaskOnReady(t, wfID)
+	h.pollTask(t, taskID, func(tk gen.Task) bool { return tk.Label != "ready" }, "run to finish")
+	in := fp.input(t, 0)
+	if len(in.AgentConfig.CommandDenylist) != 2 || in.AgentConfig.CommandDenylist[1] != `say "hi", ok` ||
+		len(in.AgentConfig.CommandAllowlist) != 1 || in.AgentConfig.CommandAllowlist[0] != "git *" {
+		t.Errorf("lists = %+v / %+v", in.AgentConfig.CommandAllowlist, in.AgentConfig.CommandDenylist)
 	}
 }
