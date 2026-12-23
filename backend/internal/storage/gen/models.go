@@ -666,13 +666,15 @@ type TaskFanout struct {
 }
 
 type TaskGit struct {
-	TaskID       string `json:"task_id"`
-	Branch       string `json:"branch"`
-	WorktreePath string `json:"worktree_path"`
-	BaseRef      string `json:"base_ref"`
-	GitState     string `json:"git_state"`
-	PrUrl        string `json:"pr_url"`
-	PrMergeable  string `json:"pr_mergeable"`
+	TaskID              string `json:"task_id"`
+	Branch              string `json:"branch"`
+	WorktreePath        string `json:"worktree_path"`
+	BaseRef             string `json:"base_ref"`
+	GitState            string `json:"git_state"`
+	PrUrl               string `json:"pr_url"`
+	PrMergeable         string `json:"pr_mergeable"`
+	MergeCleanupPending int64  `json:"merge_cleanup_pending"`
+	MergedHeadSha       string `json:"merged_head_sha"`
 }
 
 type TaskHumanDecision struct {

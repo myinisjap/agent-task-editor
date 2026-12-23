@@ -317,3 +317,46 @@ func TestRunOnce_SkipsActiveVerifyTryWorktree(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestRunOnce_KeepsArchivedTaskWithLiveRun(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	ctx := context.Background()
+
+	wfs, err := q.ListWorkflows(ctx)
+	if err != nil || len(wfs) == 0 {
+		t.Fatalf("expected seeded workflow: %v", err)
+	}
+	wfID := wfs[0].ID
+	repoPath := initRepo(t)
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "repo-" + repoID, Path: repoPath, WorkflowID: &wfID}); err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+	id := uuid.NewString()
+	if _, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: id, Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "plan"}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	run, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: uuid.NewString(), TaskID: id})
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if _, err := q.SetAgentRunStarted(ctx, run.ID); err != nil {
+		t.Fatalf("start run: %v", err)
+	}
+	if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{CurrentAgentRunID: &run.ID, ActiveAgentRunID: &run.ID, ID: id}); err != nil {
+		t.Fatalf("set active run: %v", err)
+	}
+	if _, err := q.SetTaskArchived(ctx, gen.SetTaskArchivedParams{Archived: 1, ID: id}); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	wt := addWorktree(t, repoPath, id)
+	backdate(t, wt)
+
+	if err := worktreesweep.New(q, time.Hour).RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Errorf("archived task with a live run must keep its worktree: %v", err)
+	}
+}

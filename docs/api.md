@@ -474,7 +474,11 @@ restores it exactly where it was.
 { "archived": true }
 ```
 
-Returns the updated `Task` object.
+Returns the updated `Task` object. Archiving also reclaims the task's worktree,
+so it returns `409` (`a run is currently active on this task; cancel the run
+before archiving it`) while the task's run is `pending`/`running`. A run parked
+in `waiting_human` does not block archiving (same as `DELETE /tasks/{id}`).
+Unarchiving is never refused.
 
 ### `POST /tasks/bulk`
 Apply one action to many tasks. Each task is processed independently — one
@@ -494,7 +498,8 @@ like `PATCH /tasks/{id}/label`. A task whose active agent run is still live
 (`pending`/`running`) is refused with a per-task error (the same message
 `PATCH /tasks/{id}/label` returns as a `409`) rather than being moved — this
 is the same guard, just reported per-task instead of aborting the whole
-request. Response is `200` if every task succeeded,
+request. `archive` is refused per task the same way (the `409` message of
+`PATCH /tasks/{id}/archive`); the other tasks are still archived. Response is `200` if every task succeeded,
 `207 Multi-Status` if any failed:
 
 ```json

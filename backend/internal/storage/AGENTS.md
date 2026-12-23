@@ -108,3 +108,5 @@ run_verifications   — run_id (PK), task_id, command, status pass|fail|timeout|
 agent_logs          — agent_run_id, type, content, timestamp
 task_label_history  — task_id, from_label, to_label, trigger, actor_id, note
 ```
+
+- `task_git.merge_cleanup_pending` / `merged_head_sha` (migration 113): ghsync's durable post-merge worktree/branch cleanup intent. `MarkTaskMergeCleanupPending` upserts it when a PR merge is seen, `ClearTaskMergeCleanupPending` clears it after cleanup, `ListPendingMergeCleanups` feeds the retry at the end of each ghsync sweep.

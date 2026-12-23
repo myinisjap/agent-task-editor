@@ -147,7 +147,7 @@ export interface paths {
         put?: never;
         /**
          * Apply one action to many tasks
-         * @description Applies a single action to every task in ids. Each task is processed independently — one failure doesn't abort the rest. Returns 200 if every task succeeded, 207 if any failed; the per-task results array reports each outcome either way. "move" transitions are validated through the workflow engine exactly like PATCH /tasks/{id}/label, including refusing (as a per-task failure, not a request error) any task whose active agent run is still live (pending/running) — the same rule PATCH /tasks/{id}/label enforces with a 409. Approved designs (design-workflow tasks on their terminal label) are refused the same way, with the message "approved designs can't be reopened; start a new design from it".
+         * @description Applies a single action to every task in ids. Each task is processed independently — one failure doesn't abort the rest. Returns 200 if every task succeeded, 207 if any failed; the per-task results array reports each outcome either way. "move" transitions are validated through the workflow engine exactly like PATCH /tasks/{id}/label, including refusing (as a per-task failure, not a request error) any task whose active agent run is still live (pending/running) — the same rule PATCH /tasks/{id}/label enforces with a 409. "archive" is refused per-task the same way (PATCH /tasks/{id}/archive returns 409), since archiving removes the task's worktree. Approved designs (design-workflow tasks on their terminal label) are refused the same way, with the message "approved designs can't be reopened; start a new design from it".
          */
         post: {
             parameters: {
@@ -399,7 +399,7 @@ export interface paths {
         head?: never;
         /**
          * Archive or unarchive a task
-         * @description Archived tasks are hidden from the default board view, excluded from the GitHub PR status sweep, and never dispatched to agents. Archiving does not change the task's label.
+         * @description Archived tasks are hidden from the default board view, excluded from the GitHub PR status sweep, and never dispatched to agents. Archiving does not change the task's label. Archiving also reclaims the task's worktree, so it is refused with 409 while the task's agent run is live (pending/running); cancel the run first. A run parked in waiting_human does not block archiving (same as DELETE). Unarchiving is never refused.
          */
         patch: {
             parameters: {
@@ -428,6 +428,13 @@ export interface paths {
                 };
                 /** @description Task not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A run is active (pending/running) on this task; cancel it before archiving */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };

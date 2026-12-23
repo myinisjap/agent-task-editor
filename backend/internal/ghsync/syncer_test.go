@@ -322,8 +322,9 @@ func TestSyncTask_MergedTriggersCleanup(t *testing.T) {
 		t.Errorf("pr_url = %q, want the merged PR url", updated.PrUrl)
 	}
 
-	if len(hub.calls) != 1 {
-		t.Fatalf("expected 1 publish call, got %d", len(hub.calls))
+	// git_state_changed, then task.updated once the cleanup removed the worktree.
+	if len(hub.calls) != 2 {
+		t.Fatalf("expected 2 publish calls, got %d", len(hub.calls))
 	}
 	if hub.calls[0].eventType != "task.git_state_changed" {
 		t.Errorf("event type = %q, want task.git_state_changed", hub.calls[0].eventType)
@@ -450,14 +451,14 @@ func TestCleanupMergedBranch_NoWorktreePath(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, "", "pr_open", "")
 
-	s.cleanupMergedBranch(ctx, task, repoPath)
+	s.tryMergedCleanup(ctx, task.ID, repoPath, "")
 
 	if branchExists(t, repoPath, branch) {
 		t.Errorf("expected local branch %q to be deleted", branch)
 	}
 }
 
-// TestCleanupMergedBranch_ClearsWorktreePath verifies cleanupMergedBranch
+// TestCleanupMergedBranch_ClearsWorktreePath verifies tryMergedCleanup
 // clears the task's worktree_path once it has removed the worktree, so a
 // later side effect (the workflow engine's OnTerminal, or a retry of it)
 // never trusts a stale path that no longer points at a real directory. This
@@ -476,7 +477,7 @@ func TestCleanupMergedBranch_ClearsWorktreePath(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "")
 
-	s.cleanupMergedBranch(ctx, task, repoPath)
+	s.tryMergedCleanup(ctx, task.ID, repoPath, "")
 
 	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
 		t.Errorf("expected worktree dir to be removed, stat err = %v", err)

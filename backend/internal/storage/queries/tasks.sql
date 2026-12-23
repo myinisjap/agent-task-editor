@@ -425,3 +425,16 @@ SELECT t.id AS task_id, r.status AS status
 FROM tasks t
 JOIN agent_runs r ON r.id = t.active_agent_run_id
 WHERE t.id IN (sqlc.slice('task_ids'));
+
+-- name: MarkTaskMergeCleanupPending :exec
+-- Durable intent: ghsync still owes this merged task a worktree/branch cleanup.
+INSERT INTO task_git (task_id, merge_cleanup_pending, merged_head_sha)
+SELECT id, 1, CAST(sqlc.arg(merged_head_sha) AS TEXT) FROM tasks WHERE id = sqlc.arg(id)
+ON CONFLICT(task_id) DO UPDATE SET merge_cleanup_pending = 1, merged_head_sha = excluded.merged_head_sha;
+
+-- name: ClearTaskMergeCleanupPending :exec
+UPDATE task_git SET merge_cleanup_pending = 0 WHERE task_id = ?;
+
+-- name: ListPendingMergeCleanups :many
+SELECT task_id, merged_head_sha FROM task_git
+WHERE merge_cleanup_pending = 1 AND git_state = 'pr_merged';

@@ -277,7 +277,7 @@ var errFakeGit = errors.New("git exited 1")
 // TestRemoveWorktree_MissingDirIsNoOp verifies RemoveWorktree succeeds
 // (running `git worktree prune` instead of `git worktree remove`) when the
 // worktree directory has already been removed by something else — e.g.
-// ghsync's cleanupMergedBranch running ahead of the workflow engine's
+// ghsync's tryMergedCleanup running ahead of the workflow engine's
 // OnTerminal hook. Previously this failed with "git worktree remove: ...
 // cannot change to '<path>': No such file or directory", which is the root
 // cause of the "Branch push failed" bug on an already-merged task.
@@ -301,5 +301,61 @@ func TestRemoveWorktree_MissingDirIsNoOp(t *testing.T) {
 	// error — it has nothing to do beyond pruning stale administration state.
 	if err := RemoveWorktree(ctx, repo, wt); err != nil {
 		t.Fatalf("RemoveWorktree on an already-missing dir should be a no-op, got: %v", err)
+	}
+}
+
+func TestWorktreeDirtyAndUnpushedCommitCount(t *testing.T) {
+	ctx := context.Background()
+	repo := initRepo(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-b", "feat", wt).CombinedOutput(); err != nil {
+		t.Fatalf("worktree add: %v: %s", err, out)
+	}
+	commit := func(name string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(wt, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-m", name}} {
+			if out, err := exec.Command("git", append([]string{"-C", wt}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		out, _ := exec.Command("git", "-C", wt, "rev-parse", "HEAD").Output()
+		return strings.TrimSpace(string(out))
+	}
+
+	// Missing directory is clean.
+	if d, err := WorktreeDirty(ctx, filepath.Join(t.TempDir(), "nope")); err != nil || d {
+		t.Errorf("missing dir: dirty=%v err=%v", d, err)
+	}
+	if d, err := WorktreeDirty(ctx, wt); err != nil || d {
+		t.Errorf("clean: dirty=%v err=%v", d, err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "u.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := WorktreeDirty(ctx, wt); err != nil || !d {
+		t.Errorf("untracked file: dirty=%v err=%v", d, err)
+	}
+	_ = os.Remove(filepath.Join(wt, "u.txt"))
+
+	// Squash-style: tip == merged head, not on base: nothing unpushed.
+	head := commit("a.txt")
+	if n, err := UnpushedCommitCount(ctx, repo, "feat", head); err != nil || n != 0 {
+		t.Errorf("tip==head: n=%d err=%v", n, err)
+	}
+	// Without a known head the commit is unpushed.
+	if n, err := UnpushedCommitCount(ctx, repo, "feat", ""); err != nil || n != 1 {
+		t.Errorf("no head sha: n=%d err=%v", n, err)
+	}
+	// A commit after the merged head is unpushed.
+	commit("b.txt")
+	if n, err := UnpushedCommitCount(ctx, repo, "feat", head); err != nil || n != 1 {
+		t.Errorf("after head: n=%d err=%v", n, err)
+	}
+	// Missing branch counts 0.
+	if n, err := UnpushedCommitCount(ctx, repo, "gone", head); err != nil || n != 0 {
+		t.Errorf("missing branch: n=%d err=%v", n, err)
 	}
 }

@@ -173,6 +173,30 @@ describe('BoardPage bulk actions', () => {
     })
   })
 
+  it('shows the server refusal when bulk archive skips a task with a live run', async () => {
+    const msg = 'a run is currently active on this task; cancel the run before archiving it'
+    bulkMock.mockResolvedValue({
+      results: [
+        { id: 'task-1', ok: false, error: msg },
+        { id: 'task-2', ok: true },
+      ],
+    })
+    const user = userEvent.setup()
+
+    render(
+      <MemoryRouter>
+        <BoardPage />
+      </MemoryRouter>,
+    )
+
+    await selectTwoCards(user)
+    await user.click(screen.getByRole('button', { name: 'Archive' }))
+
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp('1 of 2 failed: ' + msg))).toBeInTheDocument()
+    })
+  })
+
   it('using the "Move to…" select calls api.tasks.bulk with action "move" and the chosen label', async () => {
     bulkMock.mockResolvedValue({ results: [{ id: 'task-1', ok: true }, { id: 'task-2', ok: true }] })
     const user = userEvent.setup()

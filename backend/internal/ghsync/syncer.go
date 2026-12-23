@@ -6,6 +6,7 @@ package ghsync
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -245,6 +246,7 @@ func (s *Syncer) sweep(ctx context.Context) {
 	}
 
 	metrics.GhsyncReposBackedOff.Set(float64(len(backedOffRepos)))
+	s.retryMergeCleanups(ctx)
 	log.Info("ghsync: sweep done", "total_tasks", len(tasks), "checked", checked, "skipped_backoff", skippedBackoff)
 }
 
@@ -382,7 +384,13 @@ func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) (ok
 		}
 	}
 	if state == "pr_merged" {
-		s.cleanupMergedBranch(ctx, task, repo.path)
+		// Record the durable intent first, then try. A live run, a dirty
+		// worktree or unpushed commits defer the cleanup; retryMergeCleanups
+		// (end of every sweep) picks it up later.
+		if err := s.q.MarkTaskMergeCleanupPending(ctx, gen.MarkTaskMergeCleanupPendingParams{MergedHeadSha: head.HeadSHA, ID: task.ID}); err != nil {
+			log.Warn("ghsync: mark merge cleanup pending", "err", err)
+		}
+		s.tryMergedCleanup(ctx, task.ID, repo.path, head.HeadSHA)
 		s.finishMergedTask(ctx, updated, log)
 	}
 	return ok
@@ -434,43 +442,131 @@ func (s *Syncer) reconcileAutoMerge(ctx context.Context, task gen.Task, repo rep
 	return decision, true
 }
 
-// cleanupMergedBranch removes the task's worktree (if any is still attached)
-// and deletes its local branch from the main clone at repoPath. Only the
-// local branch is touched — any remote branch (e.g. on origin) is left as-is.
-// Best-effort: failures are logged but never propagate, so a cleanup problem
-// for one task can't block the sweep or affect other tasks.
-func (s *Syncer) cleanupMergedBranch(ctx context.Context, task gen.Task, repoPath string) {
-	if task.Branch == "" || repoPath == "" {
-		return
+// tryMergedCleanup removes a merged task's worktree (if any is still
+// attached) and deletes its local branch from the main clone at repoPath, but
+// only when that can't destroy work: it is deferred (returns false, the
+// merge_cleanup_pending flag stays set) while the task has a live run, while
+// the worktree has uncommitted changes, or while the local branch has commits
+// that are neither pushed nor part of the merged PR head (mergedHeadSHA).
+// Returns true once there is nothing left to do (cleaned up, or nothing to
+// clean), clearing the flag. Only the local branch is touched — any remote
+// branch is left as-is. Best-effort: failures are logged, never propagated.
+//
+// The checks and the removal run under the repo git lock, and the live-run
+// check is repeated under it, so a dispatch can't slip in between.
+func (s *Syncer) tryMergedCleanup(ctx context.Context, taskID, repoPath, mergedHeadSHA string) bool {
+	log := slog.With("component", "ghsync", "task_id", taskID)
+	clearFlag := func() {
+		if err := s.q.ClearTaskMergeCleanupPending(ctx, taskID); err != nil {
+			log.Warn("ghsync: clear merge cleanup flag", "err", err)
+		}
 	}
-	log := slog.With("component", "ghsync", "task_id", task.ID)
-	// The worktree is normally already removed by the workflow engine's
-	// OnTerminal hook by the time a PR is confirmed merged, but ghsync runs
-	// independently of the workflow engine, so don't assume that happened.
+	task, err := s.q.GetTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			clearFlag()
+			return true
+		}
+		log.Warn("ghsync: get task for merge cleanup", "err", err)
+		return false
+	}
+	if task.Branch == "" || repoPath == "" {
+		clearFlag()
+		return true
+	}
+	if workflow.TaskRunIsLive(ctx, s.q, task) {
+		log.Info("ghsync: merged task has a live run; deferring worktree/branch cleanup")
+		return false
+	}
+	lock := agent.RepoGitLock(repoPath)
+	lock.Lock()
+	defer lock.Unlock()
+	// Re-check under the lock (TOCTOU with dispatch and the safety-net commit).
+	if fresh, err := s.q.GetTask(ctx, taskID); err == nil {
+		task = fresh
+	}
+	if workflow.TaskRunIsLive(ctx, s.q, task) {
+		log.Info("ghsync: merged task has a live run; deferring worktree/branch cleanup")
+		return false
+	}
 	if task.WorktreePath != "" {
-		lock := agent.RepoGitLock(repoPath)
-		lock.Lock()
-		err := agent.RemoveWorktree(ctx, repoPath, task.WorktreePath)
-		lock.Unlock()
+		dirty, err := agent.WorktreeDirty(ctx, task.WorktreePath)
 		if err != nil {
+			log.Warn("ghsync: check worktree for uncommitted changes; deferring cleanup", "err", err)
+			return false
+		}
+		if dirty {
+			log.Info("ghsync: merged task's worktree has uncommitted changes; deferring cleanup")
+			return false
+		}
+	}
+	n, err := agent.UnpushedCommitCount(ctx, repoPath, task.Branch, mergedHeadSHA)
+	if err != nil {
+		log.Warn("ghsync: count unpushed commits; deferring cleanup", "err", err)
+		return false
+	}
+	if n > 0 {
+		log.Warn("ghsync: merged task's branch has commits not pushed or in the merged PR; deferring cleanup", "branch", task.Branch, "commits", n)
+		return false
+	}
+	if task.WorktreePath != "" {
+		if err := agent.RemoveWorktree(ctx, repoPath, task.WorktreePath); err != nil {
 			log.Warn("ghsync: remove worktree before branch delete", "err", err)
 			// Continue anyway — branch delete below will fail loudly (and be
 			// logged) if the worktree is in fact still attached.
 		}
 		// Clear the stale worktree_path regardless of the remove's outcome: the
 		// row must not keep pointing at a directory this task will never use
-		// again, or a later side effect (e.g. the workflow engine's OnTerminal,
-		// or a retry of it) will try to operate on a path that may no longer
-		// exist. See "Branch push failed" / git state pr_merged.
+		// again. See "Branch push failed" / git state pr_merged.
 		if err := s.q.ClearTaskWorktreePath(ctx, task.ID); err != nil {
 			log.Warn("ghsync: clear worktree_path", "err", err)
 		}
 	}
 	if err := agent.DeleteLocalBranch(ctx, repoPath, task.Branch); err != nil {
 		log.Warn("ghsync: delete local branch", "branch", task.Branch, "err", err)
-		return
+		return false
 	}
 	log.Info("ghsync: deleted local branch after merge", "branch", task.Branch)
+	clearFlag()
+	s.hub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: task.ID})
+	return true
+}
+
+// retryMergeCleanups revisits merged tasks whose cleanup was deferred. It
+// makes no forge calls, so it runs even for repos in error backoff. Once a
+// task's cleanup completes it also runs finishMergedTask (idempotent), since
+// pr_merged tasks no longer appear in ListGhSyncEligibleTasks and nothing
+// else would move a task that was skipped for a live run to its terminal label.
+func (s *Syncer) retryMergeCleanups(ctx context.Context) {
+	rows, err := s.q.ListPendingMergeCleanups(ctx)
+	if err != nil {
+		slog.Warn("ghsync: list pending merge cleanups", "err", err)
+		return
+	}
+	for _, row := range rows {
+		s.syncMu.Lock()
+		s.retryOneMergeCleanup(ctx, row.TaskID, row.MergedHeadSha)
+		s.syncMu.Unlock()
+	}
+}
+
+func (s *Syncer) retryOneMergeCleanup(ctx context.Context, taskID, headSHA string) {
+	log := slog.With("component", "ghsync", "task_id", taskID)
+	task, err := s.q.GetTask(ctx, taskID)
+	if err != nil {
+		return
+	}
+	repo, err := s.q.GetRepo(ctx, task.RepoID)
+	if err != nil {
+		log.Warn("ghsync: get repo for merge cleanup retry", "err", err)
+		return
+	}
+	if !s.tryMergedCleanup(ctx, taskID, repo.Path, headSHA) {
+		return
+	}
+	if fresh, err := s.q.GetTask(ctx, taskID); err == nil {
+		s.finishMergedTask(ctx, fresh, log)
+	}
 }
 
 // syncForeignChildMergeStatus mirrors a foreign child's PR state into its

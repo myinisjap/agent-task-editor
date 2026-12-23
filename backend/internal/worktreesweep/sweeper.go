@@ -1,6 +1,7 @@
 // Package worktreesweep implements the optional periodic reconciliation of
 // each repo's .ate-worktrees/<id> directories against the set of ids that
-// legitimately still own one (non-archived tasks and chat sessions),
+// legitimately still own one (non-archived tasks, archived tasks that still
+// have a live run, and chat sessions),
 // reclaiming disk for everything else — worktrees left behind by archiving a
 // task on a non-terminal label (nothing else tears those down; see
 // cmd/server/main.go's engine.OnTerminal, api/handlers/tasks.go's Delete, and
@@ -27,6 +28,7 @@ import (
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 )
 
 // MinInterval is the minimum interval a caller is allowed to configure
@@ -112,8 +114,11 @@ func (s *Sweeper) RunOnce(ctx context.Context) error {
 	// per-repo) is safe — no cross-repo collision risk.
 	keep := make(map[string]struct{}, len(tasks)+len(sessions))
 	for _, t := range tasks {
-		if t.Archived != 0 {
-			continue // archived tasks are exactly what this sweeper reclaims
+		// Archived tasks are exactly what this sweeper reclaims — unless a
+		// run is somehow still live on one (defence in depth: archive refuses
+		// that, but never delete a worktree under a working agent).
+		if t.Archived != 0 && !workflow.TaskRunIsLive(ctx, s.q, t) {
+			continue
 		}
 		keep[t.ID] = struct{}{}
 	}
@@ -216,7 +221,7 @@ func (s *Sweeper) recentlyModified(e os.DirEntry) bool {
 func (s *Sweeper) ownedNow(ctx context.Context, id string) bool {
 	t, err := s.q.GetTask(ctx, id)
 	if err == nil {
-		return t.Archived == 0
+		return t.Archived == 0 || workflow.TaskRunIsLive(ctx, s.q, t)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return true

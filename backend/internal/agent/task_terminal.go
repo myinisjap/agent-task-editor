@@ -26,7 +26,7 @@ type TaskTerminalStore interface {
 //
 // Pushing is skipped entirely once the task's PR is already merged or closed
 // (git_state "pr_merged"/"pr_closed"): the work is already upstream (or
-// deliberately abandoned), and ghsync's cleanupMergedBranch may have already
+// deliberately abandoned), and ghsync's tryMergedCleanup may have already
 // deleted the remote branch on GitHub's side, so re-pushing could resurrect
 // it there. That same cleanup also removes the worktree directory and clears
 // task.WorktreePath (see ghsync/syncer.go), so the common merged case returns
@@ -37,6 +37,12 @@ type TaskTerminalStore interface {
 // worktree directory itself is gone, mirroring prflow.GitDir's fallback.
 func OnTaskTerminal(ctx context.Context, q TaskTerminalStore, task gen.Task, repo gen.Repo) error {
 	if task.WorktreePath == "" {
+		return nil
+	}
+	// ghsync's durable merge cleanup owns pr_merged worktrees and branches: it
+	// defers while a run is live or the worktree holds uncommitted/unpushed
+	// work, and retries later. Force-removing here would defeat that.
+	if task.GitState == "pr_merged" {
 		return nil
 	}
 	merged := task.GitState == "pr_merged" || task.GitState == "pr_closed"
