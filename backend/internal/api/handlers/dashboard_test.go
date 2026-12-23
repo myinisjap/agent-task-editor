@@ -200,6 +200,10 @@ func TestDashboardGet_AgentConfigStats(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("finalize failed run: %v", err)
 	}
+	// Provider is recorded on the run at dispatch; seed it as dispatch would.
+	if _, err := db.SQL().ExecContext(ctx, `UPDATE agent_runs SET provider = 'claude' WHERE agent_config_id = ?`, cfg.ID); err != nil {
+		t.Fatalf("seed run provider: %v", err)
+	}
 
 	h := handlers.NewDashboardHandler(q, 5, nil)
 	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
@@ -1137,14 +1141,14 @@ func (e *todayEnv) get(now time.Time) todayBody {
 	return b
 }
 
-// Local zone UTC+5: on 2026-03-10 local midnight is 2026-03-09 19:00:00 UTC.
-var todayNow = time.Date(2026, 3, 10, 9, 0, 0, 0, time.FixedZone("UTC+5", 5*3600))
+// The "today" window is the UTC calendar day (same as the spend cap).
+var todayNow = time.Date(2026, 3, 10, 9, 0, 0, 0, time.UTC)
 
 const (
-	tsBefore = "2026-03-09 18:59:59" // 1s before local midnight (still Mar 9 UTC)
-	tsStart  = "2026-03-09 19:00:00" // exactly local midnight
-	tsMid    = "2026-03-10 00:00:00"
-	tsEnd    = "2026-03-10 19:00:00" // next local midnight (excluded)
+	tsBefore = "2026-03-09 23:59:59" // 1s before UTC midnight
+	tsStart  = "2026-03-10 00:00:00" // exactly UTC midnight
+	tsMid    = "2026-03-10 05:00:00"
+	tsEnd    = "2026-03-11 00:00:00" // next UTC midnight (excluded)
 )
 
 func TestDashboardGet_Today_MidnightBoundaries(t *testing.T) {
@@ -1183,13 +1187,13 @@ func TestDashboardGet_Today_MidnightBoundaries(t *testing.T) {
 func TestDashboardGet_Today_DoneTwiceCountsOnce(t *testing.T) {
 	e := newTodayEnv(t)
 	a := e.task()
-	e.history(a, e.done, "2026-03-09 20:00:00")
-	e.history(a, "work", "2026-03-09 21:00:00")
-	e.history(a, e.done, "2026-03-09 22:00:00")
+	e.history(a, e.done, "2026-03-10 01:00:00")
+	e.history(a, "work", "2026-03-10 02:00:00")
+	e.history(a, e.done, "2026-03-10 03:00:00")
 	if got := e.get(todayNow).Today.DoneCount; got != 1 {
 		t.Errorf("done_count = %d, want 1", got)
 	}
-	e.history(e.task(), e.done, "2026-03-09 23:00:00")
+	e.history(e.task(), e.done, "2026-03-10 04:00:00")
 	if got := e.get(todayNow).Today.DoneCount; got != 2 {
 		t.Errorf("done_count = %d, want 2", got)
 	}
@@ -1198,8 +1202,8 @@ func TestDashboardGet_Today_DoneTwiceCountsOnce(t *testing.T) {
 func TestDashboardGet_Today_ExcludesArchived(t *testing.T) {
 	e := newTodayEnv(t)
 	archived, live := e.task(), e.task()
-	e.history(archived, e.done, "2026-03-09 20:00:00")
-	e.history(live, e.done, "2026-03-09 20:00:00")
+	e.history(archived, e.done, "2026-03-10 01:00:00")
+	e.history(live, e.done, "2026-03-10 01:00:00")
 	e.exec(`UPDATE tasks SET archived = 1 WHERE id = ?`, archived)
 	if got := e.get(todayNow).Today.DoneCount; got != 1 {
 		t.Errorf("done_count = %d, want 1", got)

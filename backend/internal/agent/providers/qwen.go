@@ -627,8 +627,10 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	// though assistant messages (and their token usage) were emitted before
 	// the cap was hit. Fall back to the cumulative per-turn usage tallied
 	// from those assistant messages so a max-turns run doesn't silently
-	// record cost_usd=0 despite having consumed tokens.
-	if finalUsage == nil && mth && (finalCumInputTokens > 0 || finalCumOutputTokens > 0) {
+	// record cost_usd=0 despite having consumed tokens. The same applies to
+	// any run that ends without a result event (cancelled, steered, timed
+	// out, killed): record the tokens seen so far and price them.
+	if finalUsage == nil && (finalCumInputTokens > 0 || finalCumOutputTokens > 0) {
 		finalUsage = &runUsage{InputTokens: finalCumInputTokens, OutputTokens: finalCumOutputTokens}
 	}
 
@@ -643,7 +645,10 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		model = finalModel
 	}
 	price := func(res *agent.Result, u *runUsage) {
-		applyUsageWithCost(ctx, res, u, r.PriceResolver, model)
+		// WithoutCancel: on a user cancel, steer or shutdown ctx is already
+		// done, which would starve the pricing DB lookup and misreport the
+		// run as unpriced.
+		applyUsageWithCost(context.WithoutCancel(ctx), res, u, r.PriceResolver, model)
 	}
 
 	if finalCostExceeded != nil {

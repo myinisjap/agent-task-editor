@@ -206,10 +206,17 @@ describe('HomePage', () => {
     expect(screen.getByTestId('dispatch-pill')).toHaveTextContent('Dispatch running')
   })
 
-  it('falls back to cost_by_day for Today', () => {
-    dashValue.cost_by_day = [{ day: new Date().toISOString().slice(0, 10), cost_usd: 1.5, run_count: 3, input_tokens: 0, output_tokens: 0 }]
+  it('shows today (UTC) spend from dash.today, not cost_by_day', () => {
+    dashValue.today = { day: '2026-03-10', cost_usd: 1.5, run_count: 3, unknown_count: 0, done_count: 0, verify_total: 0, verify_passed: 0, runs_started: 0 }
+    dashValue.cost_by_day = [{ day: '1999-01-01', cost_usd: 9, run_count: 9, input_tokens: 0, output_tokens: 0, unknown_count: 0 }]
     renderPage()
-    expect(screen.getByTestId('today-spend')).toHaveTextContent('$1.50 today · 3 runs')
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('$1.50 today (UTC) · 3 runs')
+  })
+
+  it('shows unpriced runs in today\'s spend', () => {
+    dashValue.today = { day: '2026-03-10', cost_usd: 0, run_count: 2, unknown_count: 2, done_count: 0, verify_total: 0, verify_passed: 0, runs_started: 0 }
+    renderPage()
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('unknown today (UTC) · 2 runs')
   })
 })
 

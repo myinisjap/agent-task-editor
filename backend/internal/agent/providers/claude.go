@@ -215,8 +215,13 @@ func (r *ClaudeRunner) Run(ctx context.Context, input agent.RunInput, logCh chan
 		// start (that would just start spending against the same
 		// already-exhausted budget again).
 		res.CostWarned = info.costWarned
+		res.SessionCostUSD = info.sessionCostUSD
 		return res, err
 	}
+	// NOTE: when the resume below falls back to a cold start, the failed
+	// first attempt's partial usage is dropped. That attempt produced no
+	// stream output (see shouldFallBackToColdStart), so there is nothing to
+	// record except a resumeError run that never started a conversation.
 	if input.ResumeSessionID != "" && shouldFallBackToColdStart(info) {
 		// The --resume target most likely no longer exists (session expired,
 		// CLI updated, state moved). Non-fatal: retry once from a cold start
@@ -259,9 +264,16 @@ type attemptInfo struct {
 	// would silently undercount, letting a kill/resume/re-kill cycle
 	// repeatedly overspend the same "budget".
 	costExceededUsage *runUsage
-	// sessionCostUSD is the CLI's terminal total_cost_usd for the whole
-	// session, before ownSessionCost subtracted earlier runs (0 if none was
-	// reported). Run copies it onto Result.SessionCostUSD.
+	// sessionCostUSD is the cumulative session cost to store as the baseline
+	// for the next resume of this session (0 if there is none). Normally it
+	// is the CLI's terminal total_cost_usd for the whole session, before
+	// ownSessionCost subtracted earlier runs. When the run ended without that
+	// final figure (cancelled, steered, timed out, killed) it is
+	// ResumeSessionCostUSD (when the same session was resumed) plus this
+	// run's own estimate from the price table; with an unpriced model it is
+	// just the carried-over baseline, so the next run's total-minus-baseline
+	// absorbs this run's real share: nothing is lost and nothing repeats.
+	// Run copies it onto Result.SessionCostUSD.
 	sessionCostUSD float64
 }
 
@@ -273,6 +285,9 @@ type attemptInfo struct {
 // input.ResumeSessionCostUSD (the total the previous run of the session
 // reported). A cold start, or a resume that fell back to a new session, keeps
 // the total. The second return value is the unadjusted session total.
+// With no final usage (the run ended without a result event) it returns
+// (nil, 0); runAttempt then records an estimate from the running token totals
+// and derives the session baseline itself (see attemptInfo.sessionCostUSD).
 func ownSessionCost(u *runUsage, input agent.RunInput, session string) (*runUsage, float64) {
 	if u == nil || u.CostUSD <= 0 {
 		return u, 0
@@ -566,8 +581,39 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	finalUsage := usage
 	finalSession := sessionID
 	truncated := stdoutTruncated || stderrTruncated
+	partialIn, partialOut, partialRead, partialWrite := cumInputTokens, cumOutputTokens, cumCacheReadTokens, cumCacheWriteTokens
 	mu.Unlock()
 	finalUsage, info.sessionCostUSD = ownSessionCost(finalUsage, input, finalSession)
+
+	// A run that ends without the CLI's terminal result event (cancelled,
+	// steered, timed out, killed) still burned the tokens seen so far. Record
+	// them from the running totals, priced from the price table with a
+	// context that survives the cancellation that likely ended this run, and
+	// flag the run unpriced when the model has no price.
+	var partial bool
+	var partialKnown bool
+	if finalUsage == nil && partialIn+partialOut+partialRead+partialWrite > 0 {
+		partial = true
+		est, known := estimateClaudeCostUSD(context.WithoutCancel(ctx), r.PriceResolver, watchdog.model, partialIn, partialRead, partialWrite, partialOut)
+		partialKnown = known
+		finalUsage = &runUsage{
+			InputTokens: partialIn, OutputTokens: partialOut,
+			CacheReadInputTokens: partialRead, CacheCreationInputTokens: partialWrite,
+			CostUSD: est,
+		}
+		base := 0.0
+		if input.ResumeSessionID != "" && finalSession == input.ResumeSessionID {
+			base = input.ResumeSessionCostUSD
+		}
+		info.sessionCostUSD = base + est
+	}
+	applyFinal := func(res *agent.Result) {
+		applyUsage(res, finalUsage)
+		if partial {
+			res.PricedModel = watchdog.model
+			res.CostUnknown = !partialKnown
+		}
+	}
 
 	if info.costExceeded != nil {
 		// The watchdog already cancelled the subprocess (via cancel() in the
@@ -582,6 +628,15 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		// would record cost_usd=0 despite having genuinely spent money (see
 		// attemptInfo.costExceededUsage).
 		applyUsage(&res, info.costExceededUsage)
+		if info.costExceededUsage != nil {
+			// costExceededUsage.CostUSD is this run's own share, so the
+			// session baseline is what was already recorded plus that.
+			base := 0.0
+			if input.ResumeSessionID != "" && finalSession == input.ResumeSessionID {
+				base = input.ResumeSessionCostUSD
+			}
+			info.sessionCostUSD = base + info.costExceededUsage.CostUSD
+		}
 		return res, info, info.costExceeded
 	}
 
@@ -592,7 +647,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		// "completed" with missing output (see scan.go for detail).
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("claude output stream truncated: a single line exceeded the %d-byte scan limit (bufio.ErrTooLong) — run output is incomplete", maxScanLineBytes), At: time.Now()}
 		res := agent.Result{Status: "failed", SessionID: finalSession}
-		applyUsage(&res, finalUsage)
+		applyFinal(&res)
 		return res, info, &agent.ErrTransient{Cause: fmt.Errorf("claude output truncated at scan buffer limit")}
 	}
 
@@ -604,7 +659,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		// retrying forever unconditionally, but don't require an infra
 		// signal to have been seen in the logs.
 		res := agent.Result{Status: "failed", SessionID: finalSession}
-		applyUsage(&res, finalUsage)
+		applyFinal(&res)
 		return res, info, &agent.ErrTransient{Cause: fmt.Errorf("claude run timed out")}
 	}
 	if err != nil {
@@ -624,12 +679,12 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 				logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("claude rate limit resets at %s (retrying then)", resetAt.Format(time.RFC3339)), At: time.Now()}
 			}
 			res := agent.Result{Status: "failed", SessionID: finalSession}
-			applyUsage(&res, finalUsage)
+			applyFinal(&res)
 			return res, info, &agent.ErrRateLimit{ResetAt: resetAt, Message: message}
 		}
 		if tr {
 			res := agent.Result{Status: "failed", SessionID: finalSession}
-			applyUsage(&res, finalUsage)
+			applyFinal(&res)
 			return res, info, &agent.ErrTransient{Cause: fmt.Errorf("claude CLI exited with transient infra error: %w", err)}
 		}
 	}
@@ -644,7 +699,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	if mth {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "claude hit its configured max-turns limit", At: time.Now()}
 		res := agent.Result{Status: "failed", SessionID: finalSession}
-		applyUsage(&res, finalUsage)
+		applyFinal(&res)
 		configuredMaxTurns := input.AgentConfig.MaxTurns
 		if configuredMaxTurns <= 0 {
 			configuredMaxTurns = 50
@@ -663,7 +718,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		// ReadResult() (the MCP sidecar result file) has no knowledge of
 		// token usage/cost — that only comes from the CLI's stream-json
 		// "result" message — so merge it in here.
-		applyUsage(&r, finalUsage)
+		applyFinal(&r)
 		r.SessionID = finalSession
 		// Any non-zero exit from the claude binary means something went wrong
 		// (e.g. auth error, crash, bad config). Even if a signal_complete outcome
@@ -674,7 +729,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 				logCh <- agent.LogEntry{Type: agent.LogSystem, Content: exitErrorOutcomeMsg("claude", r.Outcome), At: time.Now()}
 			}
 			failed := agent.Result{Status: "failed", SessionID: finalSession}
-			applyUsage(&failed, finalUsage)
+			applyFinal(&failed)
 			return failed, info, nil
 		}
 		return r, info, nil
@@ -687,11 +742,11 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: exitErrorOutcomeMsg("claude", outcome), At: time.Now()}
 		}
 		failed := agent.Result{Status: "failed", SessionID: finalSession}
-		applyUsage(&failed, finalUsage)
+		applyFinal(&failed)
 		return failed, info, nil
 	}
 	res := agent.Result{Status: "completed", Outcome: outcome, FinalText: finalText, SessionID: finalSession}
-	applyUsage(&res, finalUsage)
+	applyFinal(&res)
 	return res, info, nil
 }
 

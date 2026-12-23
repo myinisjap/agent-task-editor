@@ -329,3 +329,47 @@ describe('UsagePage monthly credits', () => {
     expect(screen.queryByText('Monthly credits', { selector: 'h2' })).not.toBeInTheDocument()
   })
 })
+
+describe('UsagePage unknown cost and attribution', () => {
+  const base = {
+    label_counts: {}, workflow_label_counts: {}, workflow_label_run_counts: {}, max_workers: 4,
+    active_agents: [], intervention_queue: [], agent_config_stats: [], cost_by_task: [], cost_by_repo: [],
+    claude_usage: { available: false, five_hour_percent: 0, weekly_percent: 0 }, repo_concurrency: [],
+    cost_day_boundary: 'UTC',
+  }
+  beforeEach(() => {
+    providerUsageMock.mockReset()
+    providerUsageMock.mockResolvedValue({ pools: [] })
+  })
+
+  it('shows unknown, not $0.00, when only unpriced runs exist', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...base,
+      cost_total: { input_tokens: 100, output_tokens: 50, cost_usd: 0, run_count: 2, unknown_count: 2 },
+      cost_by_provider: [{ provider: 'qwen_code', unattributed: false, input_tokens: 100, output_tokens: 50, cost_usd: 0, run_count: 2, unknown_count: 2 }],
+      cost_by_day: [],
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Total cost')).toBeInTheDocument())
+    expect(screen.getAllByText('unknown').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
+  })
+
+  it('shows priced cost plus the unpriced count, the unattributed row and the UTC day header', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...base,
+      cost_total: { input_tokens: 300, output_tokens: 150, cost_usd: 3, run_count: 4, unknown_count: 1 },
+      cost_by_provider: [
+        { provider: 'claude', unattributed: false, input_tokens: 200, output_tokens: 100, cost_usd: 2, run_count: 2, unknown_count: 1 },
+        { provider: '', unattributed: true, input_tokens: 100, output_tokens: 50, cost_usd: 1, run_count: 2, unknown_count: 0 },
+      ],
+      cost_by_day: [{ day: '2026-03-10', input_tokens: 300, output_tokens: 150, cost_usd: 3, run_count: 4, unknown_count: 1 }],
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Total cost')).toBeInTheDocument())
+    expect(screen.getAllByText('$3.0000 + 1 unpriced').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('$2.0000 + 1 unpriced')).toBeInTheDocument()
+    expect(screen.getByText('Unattributed (deleted provider or older runs)')).toBeInTheDocument()
+    expect(screen.getByText('Day (UTC)')).toBeInTheDocument()
+  })
+})

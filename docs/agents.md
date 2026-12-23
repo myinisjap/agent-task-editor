@@ -366,8 +366,8 @@ Each `agent_runs` row records `input_tokens`, `output_tokens`, and `cost_usd` fo
 
 | Provider | Usage source | Notes |
 |---|---|---|
-| `claude` | CLI's own `result` stream-json message (`usage` + `total_cost_usd`) | Authoritative — the CLI itself knows whether you're on a Claude Max subscription (often `$0`) or metered API billing, so `cost_usd` is used as-is, not estimated. |
-| `qwen_code` | Same `result` envelope parsing as `claude` (`classifyStreamJSON`) | Token counts are authoritative, but the Qwen Code CLI reports **no cost figure at all** — `cost_usd` is estimated from tokens via the same DB-backed `model_pricing` table as `codex_cli` (cached tokens, when reported, at the cached rate). A model in neither table leaves `cost_usd = 0` and flags the run `cost_unknown = true`. See [providers/qwen_code.md](providers/qwen_code.md#cost--usage-reporting). |
+| `claude` | CLI's own `result` stream-json message (`usage` + `total_cost_usd`) | Authoritative — the CLI itself knows whether you're on a Claude Max subscription (often `$0`) or metered API billing, so `cost_usd` is used as-is, not estimated. A run that ends **without** that final message (cancelled, steered, timed out, killed) records the tokens seen so far and a cost estimated from the price table, or `cost_unknown` when the model has no price. |
+| `qwen_code` | Same `result` envelope parsing as `claude` (`classifyStreamJSON`); a run that ends without it (cancelled, timed out, max turns) falls back to the running token totals | Token counts are authoritative, but the Qwen Code CLI reports **no cost figure at all** — `cost_usd` is estimated from tokens via the same DB-backed `model_pricing` table as `codex_cli` (cached tokens, when reported, at the cached rate). A model in neither table leaves `cost_usd = 0` and flags the run `cost_unknown = true`. See [providers/qwen_code.md](providers/qwen_code.md#cost--usage-reporting). |
 | `opencode` | CLI's `step_finish` event (`part.cost` + `part.tokens.{input,output,cache.read,cache.write}`) | Authoritative — `cost` is reported directly by the CLI, not estimated. `step_finish` fires per step, not once per run, and each one's `cost`/`tokens` is a per-step delta (verified against opencode-ai v1.19.1); the runner sums `cost` and `tokens.input`/`tokens.output` (plus cache read/write into input tokens) across every step_finish in the run. See [providers/opencode.md](providers/opencode.md#cost--usage-reporting). |
 | `codex_cli` | CLI's `turn.completed` JSONL event (`usage.input_tokens`/`cached_input_tokens`/`output_tokens`), or Codex's session file when a run stops mid-turn | The Codex CLI's JSON output reports no cost figure, so token counts are priced through an estimation path using the DB-backed `model_pricing` table (falling back to a hardcoded map), with cached input tokens at the row's cached rate. With no model set, the model Codex actually used is read from its session file. A model in neither table leaves `cost_usd = 0` and flags the run `cost_unknown = true`. |
 
@@ -399,9 +399,9 @@ match, then longest model-ID-prefix match); a model matching neither has
 `agent_runs.cost_unknown` set to `1` for that run (surfaced in the run
 history UI as "cost unknown") instead of silently showing `$0`, so a stale
 or missing price is visible rather than mistaken for a genuinely free run.
-`claude`/`opencode` never set `cost_unknown` — their CLI-reported cost
-(including a legitimate `$0` under a subscription plan) is always
-authoritative. `codex_cli` and `qwen_code` both price their captured tokens
+`claude`/`opencode` never set `cost_unknown` when the CLI reports its
+own cost (including a legitimate `$0` under a subscription plan); only a
+`claude` run that ended without that figure and has an unpriced model does. `codex_cli` and `qwen_code` both price their captured tokens
 through this table and can set `cost_unknown` for an unpriced model.
 
 Each row can also carry an optional **cached input** price
@@ -416,7 +416,15 @@ models (for example the `gpt-5.6`/`gpt-6.x` families Codex defaults to) and
 Qwen's own models are not in the seeded table, so add a row for the model you
 use to get an estimate.
 
-The Dashboard shows an aggregate total (tokens + cost) across all runs in a terminal state (`completed`/`failed`/`waiting_human`), plus a per-provider breakdown (via `provider_configs.provider`, joined `agent_runs.agent_config_id` → `agent_configs` → `agent_configs.provider_config_id` → `provider_configs`). The aggregate total query does not join on `agent_configs`, so it includes every terminal run regardless of its config. The per-provider breakdown *does* join on `agent_configs`/`provider_configs`, so runs whose agent config was later deleted (`agent_config_id` is set `NULL` on delete) are excluded from that breakdown, since they can no longer be attributed to a provider — a known limitation.
+### One definition of spend
+
+Every total, the spend caps ([Global Cost Ceiling](#global-cost-ceiling)), the per-task budget guard, the monthly credits and the `get_costs` board tool count the same thing: **every run that used tokens (or has a cost, or is flagged `cost_unknown`), whatever its ending** — completed, failed, waiting_human, cancelled, interrupted or still running. The filter lives in one place, the `spend_runs` view (migration 118); a later migration that rebuilds `agent_runs` must recreate it. Each total also returns `unknown_count`, the number of runs in it with no known price, and the UI shows "unknown" or "+ n unpriced" rather than `$0.00`. Days are **UTC calendar days** of the run's `created_at`, for the daily table, "today" and the caps alike.
+
+The Dashboard shows an aggregate total (tokens + cost), plus a per-provider breakdown by the provider the run **really used** (`agent_runs.provider`, recorded at dispatch together with `provider_config_id`, so a fallback run is credited to the fallback and the agent's current primary is irrelevant). Runs with no recorded provider (older runs, or a provider config deleted before the provider was recorded; the migration backfills only runs whose recorded provider config still exists) appear in one **Unattributed** row, so the parts add up to the total. Runs of a deleted agent config share one "Deleted agent" row in the performance table.
+
+### Session baseline and partial runs
+
+Claude reports the cost of the **whole session**, so a resumed run is billed only for its own part: the baseline (`agent_runs.session_cost_usd`, the session total recorded by the session's latest earlier run) is subtracted from the new total. The baseline is saved on **every ending** (completed, failed, waiting, cancelled, steered, timed out, budget stop, max turns, interrupted by shutdown), through one shared helper, so a resume never bills an earlier part again. When a run ends without the CLI's final figure, its recorded cost is an estimate from the tokens already seen (priced from the price table with a context that survives the cancellation); the baseline becomes the earlier baseline plus that estimate. With an unpriced model the run has `cost_usd = 0` and `cost_unknown = 1`, and the baseline carries forward unchanged, so the next run's total-minus-baseline absorbs this run's real share: nothing is lost and nothing repeats.
 
 The Dashboard also breaks cost/usage down further into a **per-agent-config
 performance table**: success rate (completed/failed/waiting_human counts),
@@ -432,10 +440,10 @@ is excluded as "not reported" rather than counted as zero), a
 transient-retry snapshot, and tokens/cost — all grouped by `agent_config_id`
 instead of just `provider`, so you can compare individual agent configs
 against each other (e.g. "is opus-on-review worth it?") instead of only
-comparing at the provider level. Same terminal-state + still-existing
-`agent_config_id` filtering as the per-provider breakdown above (a run whose
-config was later deleted can't be attributed to any config, per-provider or
-per-config). Two known limitations apply here as well:
+comparing at the provider level. It counts every spend run, like the totals
+(so its rows add up to the total, with one "Deleted agent" row), and shows
+cancelled and interrupted counts; p90 duration and p90 turns leave out
+cancelled and interrupted runs on purpose. Two known limitations apply here as well:
 
 - **Proportional split vs. last-run attribution.** "Runs per task" is a
   proportional split: each done task contributes 1.0 "task credit" divided
@@ -456,10 +464,9 @@ per-config). Two known limitations apply here as well:
 The Dashboard additionally shows a **cost-by-day table** (most recent 30
 days with recorded activity, newest first) and a **"top tasks by cost"
 table** (the 20 highest-cost tasks by cumulative `cost_usd` across every
-run, GET `/dashboard`'s `cost_by_day`/`cost_by_task` fields). Unlike the
-total/per-provider/per-agent-config breakdowns above, cost-by-day and
-cost-by-task deliberately include runs in **every** status, not just
-terminal ones — see [Cost Budgets](#cost-budgets) below for why. A
+run, GET `/dashboard`'s `cost_by_day`/`cost_by_task` fields). Like every other
+total, they use the [spend definition](#one-definition-of-spend) above (every
+run that used tokens, any status) — see [Cost Budgets](#cost-budgets) below for why. A
 lightweight `GET /dashboard/cost-by-task` endpoint (no top-N cap, no task
 titles) backs the Board page's "Filtered cost" badge, which sums recorded
 cost across whatever tasks the current board filters leave visible. The

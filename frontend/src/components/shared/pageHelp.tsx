@@ -141,8 +141,11 @@ export function HomeHelp() {
       <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Today</h3>
         <p>
-          Spend against the global spend cap (with a marker for the projected total), or just
-          today&rsquo;s spend when no cap is set, the number of tasks done today and the verify pass rate (&ndash; when nothing was verified), plus your Claude 5-hour, weekly and monthly-credit usage (whichever your account has).
+          Today&rsquo;s spend (always shown, whether or not a cap is set) and, when a cap is set, the spend
+          against the global spend cap (with a marker for the projected total). &ldquo;Today&rdquo; is the UTC calendar day,
+          the same day the spend cap and the Usage page&rsquo;s daily table use, and spend counts every run that used
+          tokens, including cancelled and interrupted ones. Runs with no known price show as &ldquo;unknown&rdquo; or
+          &ldquo;+ n unpriced&rdquo; instead of $0.00. Also the number of tasks done today and the verify pass rate (&ndash; when nothing was verified), plus your Claude 5-hour, weekly and monthly-credit usage (whichever your account has).
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
@@ -171,8 +174,8 @@ export function UsageHelp() {
           Spend is tracked from this app's own run costs, per usage pool, so configs that share an
           account share one total; when they have different limits the smallest non-zero limit
           applies. The allowance resets on the configured day (UTC midnight). Amber from 80%, red
-          at 100%. Runs with unknown cost (unpriced models) count as $0 and are flagged, so treat
-          the figure as a lower bound. Once used up, new work skips that account and falls back to
+          at 100%. Runs with unknown cost (unpriced models) count as $0 and are flagged (&ldquo;+ n unpriced&rdquo;),
+          so treat the figure as a lower bound. Once used up, new work skips that account and falls back to
           the next provider; with no fallback, tasks wait with a "credit limit" reason until the reset.
           Runs already in progress finish.
         </p>
@@ -190,6 +193,16 @@ export function UsageHelp() {
       <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Cost estimates</h3>
         <p>
+          <strong>One definition of spend:</strong> every total on this page (cost, by day, by provider,
+          by repo, by task), the spend caps, the monthly credits and the Performance table count every run
+          that used tokens, whatever its ending: completed, failed, waiting, cancelled, interrupted or still
+          running. Days are UTC calendar days, the same as the spend cap. Providers are the ones each run
+          really used, so a fallback run is credited to the fallback. Runs with no recorded provider (older
+          runs, or a provider that was deleted) are in an <strong>Unattributed</strong> row so the parts add
+          up to the total. A run with no known price shows as &ldquo;unknown&rdquo; or &ldquo;+ n unpriced&rdquo;, never as
+          $0.00.
+        </p>
+        <p>
           Per-provider and per-model cost breakdowns, sourced differently per provider. The{' '}
           <code className="bg-surface-sunken rounded px-1 font-mono">claude</code> and{' '}
           <code className="bg-surface-sunken rounded px-1 font-mono">opencode</code> CLIs report their
@@ -198,8 +211,10 @@ export function UsageHelp() {
           cost figure of their own, so their tokens are priced from the table you configure on the{' '}
           <strong>Pricing</strong> page instead. The{' '}
           <code className="bg-surface-sunken rounded px-1 font-mono">qwen_code</code> CLI reports tokens
-          but no cost at all, so its runs always show $0 here. A run whose model isn't in the
-          pricing table is flagged "cost unknown" rather than silently shown as $0.
+          but no cost, so they are priced from the same table. A claude or qwen run that ended before
+          the CLI reported its final figure (cancelled, steered, timed out) keeps the tokens seen so far,
+          priced from the table. A run whose model isn't in the pricing table is flagged "cost unknown"
+          rather than silently shown as $0.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
@@ -280,6 +295,13 @@ export function PerformanceHelp() {
           duration, and average runs per task. Success rate is still useful for spotting a flaky
           or crashing config, but it's a weaker signal than the outcome-quality metrics above —
           use it alongside them, not instead of them.
+        </p>
+        <p>
+          The table counts every run that used tokens (so its rows add up to the Usage total), including
+          cancelled and interrupted runs, which are shown as their own counts. Runs of an agent config that
+          was later deleted share a “Deleted agent” row; the provider column lists every provider the
+          runs really used. <strong>P90 duration and turns leave out cancelled and interrupted runs on
+          purpose</strong>, as they stopped early.
         </p>
         <p>
           Success rate shows completed/failed/waiting-human counts. “Avg runs/task” counts{' '}
