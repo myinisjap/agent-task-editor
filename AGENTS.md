@@ -103,6 +103,8 @@ See `docs/getting-started.md` for full setup including Claude CLI auth and repo 
 
 ## Key Environment Variables
 
+Every env var the server reads must be passed through both `docker-compose.yml` and `docker-compose.release.yml` (as `${VAR:-}`), or be added to the exceptions in `scripts/check-compose-env.sh` with a reason. CI enforces this (`compose-env-drift`).
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `API_TOKEN` | _(none)_ | Bearer token auth; empty = open |

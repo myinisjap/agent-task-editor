@@ -639,6 +639,8 @@ server settings close that gap:
   **UTC calendar day**.
 - `MAX_MONTHLY_COST_USD` — the same, for the current **UTC calendar month**.
 
+With Docker Compose, set them in `.env`; the effective values are logged at startup (`global spend caps`, or `no cap set`).
+
 Both default to `0` (unset/unlimited), matching how `REPO_BASE_DIR`/
 `API_TOKEN` treat "not configured" — upgrading never silently halts an
 existing deployment. Calendar-aligned (not a rolling window) because the

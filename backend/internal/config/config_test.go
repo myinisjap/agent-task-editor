@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -788,5 +789,66 @@ func TestLoad_APITokens_ReservedPolicyNameSkipped(t *testing.T) {
 	}
 	if cfg.APITokens["alice"] != "tok1" {
 		t.Errorf("alice missing: %v", cfg.APITokens)
+	}
+}
+
+// Docker Compose passes every setting as ${VAR:-}, i.e. an empty string when
+// unset. Each must leave the default untouched.
+var composePassedVars = []string{
+	"MAX_DAILY_COST_USD", "MAX_MONTHLY_COST_USD", "MAX_WORKERS", "METRICS_TOKEN",
+	"METRICS_PUBLIC", "SHUTDOWN_DRAIN_TIMEOUT", "CHAT_MAX_SESSIONS", "CHAT_IDLE_TIMEOUT",
+	"GIT_TIMEOUT", "ISSUE_SYNC_INTERVAL", "GITHUB_SYNC_INTERVAL", "SCHEDULE_INTERVAL",
+	"LOG_RETENTION_DAYS", "LOG_RETENTION_INTERVAL", "UPDATE_CHECK_ENABLED",
+	"NOTIFY_DEBOUNCE", "WORKTREE_SWEEP_INTERVAL", "BACKUP_DIR", "BACKUP_INTERVAL",
+	"BACKUP_KEEP", "NOTIFY_WEBHOOK_URL", "NOTIFY_BASE_URL", "CORS_ORIGINS",
+}
+
+func TestLoad_EmptyEnvKeepsDefaults(t *testing.T) {
+	// Clear host/CI leakage of every var Load reads before comparing.
+	for _, n := range composePassedVars {
+		t.Setenv(n, "")
+	}
+	for _, n := range []string{"DB_PATH", "PORT", "ALLOWED_HOSTS", "API_TOKEN", "API_TOKENS",
+		"GITHUB_WEBHOOK_SECRET", "MCP_SERVER_PATH", "MCP_BOARD_TOOL_PROFILE", "MCP_BOARD_PATH",
+		"REPO_BASE_DIR", "UPLOAD_DIR", "SKILLS_DIR", "LOG_ARCHIVE_DIR", "MCP_REMOTE_ENABLED"} {
+		t.Setenv(n, "")
+	}
+	want := config.Defaults()
+	got, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("all-empty env changed config:\n got %+v\nwant %+v", got, want)
+	}
+	for _, n := range composePassedVars {
+		t.Run(n, func(t *testing.T) {
+			got, err := config.Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s=\"\" changed config", n)
+			}
+		})
+	}
+}
+
+func TestLoad_MaxDailyCostUSD5(t *testing.T) {
+	t.Setenv("MAX_DAILY_COST_USD", "5")
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxDailyCostUSD != 5 {
+		t.Errorf("got %v, want 5", cfg.MaxDailyCostUSD)
+	}
+}
+
+func TestFormatCostCap(t *testing.T) {
+	for in, want := range map[float64]string{0: "no cap set", -1: "no cap set", 5: "$5.00", 25.5: "$25.50"} {
+		if got := config.FormatCostCap(in); got != want {
+			t.Errorf("FormatCostCap(%v) = %q, want %q", in, got, want)
+		}
 	}
 }
