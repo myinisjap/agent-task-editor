@@ -112,7 +112,7 @@ export default function TaskHeader({
   // Labels a human can legally move this task to (mirrors the backend's rule;
   // see lib/humanMoves.ts), in board order.
   const moveTargets = [...labels]
-    .filter((l) => canHumanMove(transitions ?? [], task.label, l.name))
+    .filter((l) => canHumanMove(transitions ?? [], task.label, l.name, labels))
     .sort((a, b) => a.sort_order - b.sort_order)
 
   // Attachments are fetched through the authed client and rendered as blob

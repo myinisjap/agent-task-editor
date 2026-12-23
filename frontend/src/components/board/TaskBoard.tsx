@@ -27,7 +27,7 @@ import { useNeedsMeStore } from '../../stores/needsMe'
 import { useColumnSwipe } from './columnSwipe'
 import ColumnChips from './ColumnChips'
 import type { ColumnChip } from './ColumnChips'
-import { canHumanMove } from '../../lib/humanMoves'
+import { canHumanMove, isDesignApproveMove } from '../../lib/humanMoves'
 import type { DropState } from './dropState'
 import {
   computeColumnModes,
@@ -186,7 +186,7 @@ function TaskBoardInner({
   // human-move target (highlighted) or not (dimmed).
   const dropStateFor = (dropLabel: string): DropState | undefined => {
     if (dragFromLabel == null || dropLabel === dragFromLabel) return undefined
-    return canHumanMove(transitions, dragFromLabel, dropLabel) ? 'legal' : 'illegal'
+    return canHumanMove(transitions, dragFromLabel, dropLabel, labels) ? 'legal' : 'illegal'
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -223,14 +223,18 @@ function TaskBoardInner({
   function performMove(task: Task, toLabel: string) {
     // The workflow has no transition for this move: the server would reject it
     // anyway, so don't move the card optimistically — just say why.
-    if (!canHumanMove(transitions, task.label, toLabel)) {
+    if (isDesignApproveMove(labels, transitions, task.label, toLabel)) {
+      onMoveError(`Can't move "${task.title}" to "${toLabel}": approve the design from its Design tab, which creates its build tasks.`)
+      return
+    }
+    if (!canHumanMove(transitions, task.label, toLabel, labels)) {
       onMoveError(`Can't move "${task.title}" from "${task.label}" to "${toLabel}": no transition defined between these labels.`)
       return
     }
 
     const snapshot = { ...task }
     const fromLabel = task.label
-    const canUndo = canHumanMove(transitions, toLabel, fromLabel)
+    const canUndo = canHumanMove(transitions, toLabel, fromLabel, labels)
 
     // Optimistic update
     upsert({ ...task, label: toLabel })

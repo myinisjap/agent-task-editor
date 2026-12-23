@@ -377,6 +377,9 @@ func insertApprovedTasksTx(ctx context.Context, tq *gen.Queries, ac *approveCtx)
 	return ids, nil
 }
 
+// NOTE: workflow.Engine refuses this gate->success edge on purpose
+// (ErrDesignApproveRequired), so this SQL copy must stay separate from
+// Engine.transition.
 // moveDesignGateTx takes the gate's success transition inside the approve
 // transaction. It copies the CAS, history and side-effect logic of
 // workflow.Engine.transition (which opens its own tx); keep the two in sync.

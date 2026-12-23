@@ -199,7 +199,7 @@ export default function ReviewLayout({
           )}
           {holdButton('')}
           {canApprove && (
-            <Button size="sm" variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} disabled={actionPending}>
+            <Button size="sm" variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} data-design-approve={isDesignGate ? "" : undefined} disabled={actionPending}>
               {isDesignGate ? 'Approve and create tasks…' : approveLabel}
             </Button>
           )}
@@ -422,7 +422,7 @@ export default function ReviewLayout({
           )}
           {holdButton('min-h-[44px]')}
           {canApprove && (
-            <Button variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} disabled={actionPending} className="min-h-[44px]">
+            <Button variant="primary" onClick={isDesignGate ? () => setApproveOpen(true) : onApprove} data-design-approve={isDesignGate ? "" : undefined} disabled={actionPending} className="min-h-[44px]">
               {isDesignGate ? 'Approve and create tasks…' : approveLabel}
             </Button>
           )}
