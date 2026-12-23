@@ -246,7 +246,12 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	var cfgEnv map[string]string
 	if strings.TrimSpace(pc.Env) != "" {
 		if jerr := json.Unmarshal([]byte(pc.Env), &cfgEnv); jerr != nil {
-			slog.Warn("chat: provider env unreadable, ignoring", "provider_config_id", pc.ID, "err", jerr)
+			// Never start on the server's account with a config we cannot read.
+			slog.Warn("chat: provider env unreadable; refusing to start", "provider_config_id", pc.ID)
+			reason := "the provider config's env is not valid JSON; fix the provider config"
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte("\r\n\x1b[31mChat could not start: "+reason+"\x1b[0m\r\n"))
+			_ = conn.Close(ChatStartFailedCode, truncateCloseReason(reason))
+			return
 		}
 	}
 

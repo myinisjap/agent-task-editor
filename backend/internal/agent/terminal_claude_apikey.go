@@ -16,6 +16,9 @@ import (
 // customApiKeyResponses.approved holds the last 20 characters of the key in the
 // CLI's global config file.
 
+// renameFile is os.Rename; a variable so tests can simulate EBUSY.
+var renameFile = os.Rename
+
 // claudeKeyID is what claude stores to identify an approved key.
 func claudeKeyID(key string) string {
 	if len(key) > 20 {
@@ -116,5 +119,12 @@ func preapproveClaudeAPIKey(env []string, key string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := renameFile(tmp.Name(), path); err != nil {
+		// A single-file bind mount (Docker) cannot be replaced by rename (EBUSY);
+		// write the same content in place instead.
+		if werr := os.WriteFile(path, out, mode); werr != nil {
+			return fmt.Errorf("write claude config: %w", werr)
+		}
+	}
+	return nil
 }

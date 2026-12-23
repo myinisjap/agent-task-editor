@@ -28,6 +28,10 @@ func (e *envTerminal) Attach(ctx context.Context, sessionID, repoPath, provider,
 }
 
 func chatTerminalFixture(t *testing.T, term *envTerminal) *httptest.Server {
+	return chatTerminalFixtureEnv(t, term, `{"ANTHROPIC_API_KEY":"sk-secret-value"}`)
+}
+
+func chatTerminalFixtureEnv(t *testing.T, term *envTerminal, env string) *httptest.Server {
 	t.Helper()
 	router, q, _ := setupChatRouter(t, "", term)
 	ctx := context.Background()
@@ -36,7 +40,7 @@ func chatTerminalFixture(t *testing.T, term *envTerminal) *httptest.Server {
 		t.Fatal(err)
 	}
 	if _, err := q.CreateProviderConfig(ctx, gen.CreateProviderConfigParams{
-		ID: pcID, Name: "p", Provider: "claude", Model: "", Env: `{"ANTHROPIC_API_KEY":"sk-secret-value"}`,
+		ID: pcID, Name: "p", Provider: "claude", Model: "", Env: env,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,5 +92,27 @@ func TestChatTerminal_StartFailureClosesWith4001(t *testing.T) {
 	var ce websocket.CloseError
 	if !errors.As(err, &ce) || len(ce.Reason) > 123 || strings.Contains(ce.Reason+string(msg), "sk-secret-value") {
 		t.Fatalf("bad close: %+v", ce)
+	}
+}
+
+func TestChatTerminal_MalformedProviderEnvFailsWith4001(t *testing.T) {
+	term := &envTerminal{}
+	srv := chatTerminalFixtureEnv(t, term, `{"ANTHROPIC_API_KEY":"sk-secret-value`)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, msg, err := conn.Read(ctx)
+	if err != nil || !strings.Contains(string(msg), "Chat could not start") || strings.Contains(string(msg), "sk-secret") {
+		t.Fatalf("frame = %q %v", msg, err)
+	}
+	_, _, err = conn.Read(ctx)
+	if got := websocket.CloseStatus(err); got != 4001 {
+		t.Fatalf("close status = %d (%v), want 4001", got, err)
+	}
+	if term.gotEnv != nil {
+		t.Fatal("Attach must not be called with an unreadable env")
 	}
 }

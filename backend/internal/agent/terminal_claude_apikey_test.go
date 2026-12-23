@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -42,5 +43,27 @@ func TestPreapproveClaudeAPIKeyBadJSONLeftAlone(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != "{not json" {
 		t.Fatal("file modified")
+	}
+}
+
+// A single-file bind mount cannot be replaced by rename (EBUSY): fall back to
+// writing in place.
+func TestPreapproveClaudeAPIKeyRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".claude.json")
+	_ = os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o600)
+	orig := renameFile
+	renameFile = func(string, string) error { return syscall.EBUSY }
+	t.Cleanup(func() { renameFile = orig })
+	key := "sk-ant-0123456789abcdefghijklmnop"
+	if err := preapproveClaudeAPIKey([]string{"CLAUDE_CONFIG_DIR=" + dir}, key); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), key[len(key)-20:]) || !strings.Contains(string(b), `"theme"`) {
+		t.Fatalf("not written in place: %s", b)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, ".claude.json.ate-*")); len(m) != 0 {
+		t.Fatalf("temp file left: %v", m)
 	}
 }
