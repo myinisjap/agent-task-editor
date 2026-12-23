@@ -10,6 +10,8 @@
 #   ./run.sh --repo-dir ~/code start
 #   ./run.sh --all-cli             # run the backend image with Codex/Qwen/Opencode CLIs preinstalled
 #   ./run.sh --with-remote-mcp     # opt in to the remote MCP connector (needs TRAEFIK_HOST + MCP_* in .env)
+#   ./run.sh backup [file]         # consistent database snapshot to a host file (never overwrites)
+#   ./run.sh restore [--yes] <file> # checked restore with a safety copy; see docs/backup.md
 
 # Exit on error/unset var/failed pipeline.
 set -euo pipefail
@@ -251,6 +253,221 @@ migrate_legacy_container_files() {
   return 0
 }
 
+# >>> db-backup-restore (keep identical in run.sh and dev.sh)
+# `backup [file]` / `restore [--yes] <file>`: SQLite snapshot and restore of the
+# compose stack's database. All volume access goes through `$COMPOSE exec|run`
+# on the backend service, so Compose resolves the project-prefixed volume and
+# the service's DB_PATH; no volume name appears here. The SQLite work is done by
+# the image's `server db ...` subcommand (the image has no sqlite3 CLI).
+# Needs an image with /app/.features/dbtool: an older image would treat
+# `./server db ...` as "start the server" and migrate the live database.
+
+_db_backend_running() {
+  [[ -n "$($COMPOSE ps -q --status running backend 2>/dev/null)" ]]
+}
+
+# Run an sh script in the backend container, as node via exec if it is
+# running, else as root in a one-off container (no deps, no entrypoint).
+# stdin is passed through.
+_db_in_backend() {
+  if _db_backend_running; then
+    $COMPOSE exec -T --user node backend sh -c "$1"
+  else
+    $COMPOSE run --rm --no-deps -T --user root --entrypoint sh backend -c "$1"
+  fi
+}
+
+_db_require_tool() {
+  local out
+  if ! out=$(_db_in_backend 'test -f /app/.features/dbtool' </dev/null 2>&1); then
+    echo "Error: this backend image (ATE_VERSION=${ATE_VERSION:-?}) does not support backup/restore (or the backend could not be started)." >&2
+    [[ -z "$out" ]] || echo "$out" >&2
+    echo "Upgrade the image, or follow the manual steps in docs/backup.md. Nothing was changed." >&2
+    return 1
+  fi
+}
+
+_db_has_sqlite_header() {
+  [[ "$(head -c 15 "$1" 2>/dev/null)" == "SQLite format 3" ]]
+}
+
+_db_manual_rollback_help() {
+  echo "To put the previous database back by hand:" >&2
+  echo "  $COMPOSE stop backend" >&2
+  echo "  $COMPOSE run --rm --no-deps --user root --entrypoint sh backend -c 'rm -f \"\$DB_PATH\" \"\$DB_PATH-wal\" \"\$DB_PATH-shm\"; cp -a $1/. \"\$(dirname \"\$DB_PATH\")/\"'" >&2
+  echo "  $COMPOSE start backend" >&2
+}
+
+_db_wait_healthy() {
+  local timeout=${ATE_RESTORE_HEALTH_TIMEOUT:-300} poll=${ATE_RESTORE_POLL_INTERVAL:-2}
+  local waited=0 cid state health
+  while :; do
+    cid=$($COMPOSE ps -q backend 2>/dev/null | head -n1) || true
+    if [[ -n "$cid" ]]; then
+      read -r state health < <(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$cid" 2>/dev/null || true) || true
+      case "${state:-}" in exited|dead) return 1 ;; esac
+      case "${health:-}" in
+        healthy) return 0 ;;
+        unhealthy) return 1 ;;
+      esac
+    fi
+    if (( waited >= timeout )); then
+      echo "Timed out after ${timeout}s waiting for the backend to become healthy." >&2
+      return 1
+    fi
+    sleep "$poll"
+    waited=$((waited + poll))
+  done
+}
+
+_db_start_backend() {
+  if [[ -n "$($COMPOSE ps -a -q backend 2>/dev/null)" ]]; then
+    $COMPOSE start backend
+  else
+    $COMPOSE up -d --no-deps --pull never backend
+  fi
+}
+
+db_backup() {
+  local file=${1:-"./ate-backup-$(date -u +%Y%m%dT%H%M%SZ).db"} part script
+  part="$file.partial"
+  if [[ -e "$file" || -e "$part" ]]; then
+    echo "Error: $file (or $part) already exists; refusing to overwrite. Pick another name." >&2
+    return 1
+  fi
+  _db_require_tool || return 1
+  script=$(cat <<'SCRIPT'
+set -e; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+/app/server db snapshot "$t/s.db" >&2
+cat "$t/s.db"
+SCRIPT
+)
+  if ! ( set -o noclobber; _db_in_backend "$script" </dev/null > "$part" ); then
+    rm -f "$part"
+    echo "Error: backup failed; no file was written." >&2
+    return 1
+  fi
+  if [[ ! -s "$part" ]] || ! _db_has_sqlite_header "$part"; then
+    rm -f "$part"
+    echo "Error: backup produced no valid SQLite file; no file was written." >&2
+    return 1
+  fi
+  if ! mv -n "$part" "$file" || [[ -e "$part" ]]; then
+    rm -f "$part"
+    echo "Error: $file appeared while the backup ran; not overwriting it." >&2
+    return 1
+  fi
+  echo "Backup written: $file ($(wc -c < "$file" | tr -d ' ') bytes)"
+  echo "Note: uploads/skills are not included in the database snapshot; see docs/backup.md."
+}
+
+db_restore() {
+  local yes=false file="" out rc=0 safety="" ans script
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --yes|-y) yes=true; shift ;;
+      -*) echo "Error: unknown option $1" >&2; return 1 ;;
+      *) [[ -z "$file" ]] || { echo "Error: only one backup file may be given" >&2; return 1; }
+         file=$1; shift ;;
+    esac
+  done
+  [[ "${ATE_ASSUME_YES:-}" == 1 ]] && yes=true
+  if [[ -z "$file" ]]; then
+    echo "Usage: $0 restore [--yes] <backup-file>" >&2
+    return 1
+  fi
+  if [[ ! -f "$file" || ! -r "$file" ]]; then
+    echo "Error: $file is not a readable file. Nothing was changed." >&2
+    return 1
+  fi
+  if ! _db_has_sqlite_header "$file"; then
+    echo "Error: $file is not a SQLite database. Nothing was changed." >&2
+    return 1
+  fi
+  _db_require_tool || return 1
+  script=$(cat <<'SCRIPT'
+set -e; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+cat > "$t/c.db"
+/app/server db check "$t/c.db"
+SCRIPT
+)
+  if ! out=$(_db_in_backend "$script" < "$file" 2>&1); then
+    echo "Error: $file was rejected; nothing was changed:" >&2
+    echo "$out" >&2
+    return 1
+  fi
+  echo "Backup file OK: $file"
+  echo "  schema version: $(sed -n 's/^schema_version=//p' <<<"$out"), tasks: $(sed -n 's/^tasks=//p' <<<"$out")"
+
+  if [[ "$yes" != true ]]; then
+    if [[ ! -t 0 ]]; then
+      echo "Error: not running on a terminal; pass --yes (or ATE_ASSUME_YES=1) to confirm. Nothing was changed." >&2
+      return 1
+    fi
+    echo "This will stop the backend, move the current database to a safety copy"
+    echo "inside the data volume, and replace it with $file."
+    read -r -p 'Type "yes" to restore: ' ans || ans=
+    if [[ "$ans" != yes ]]; then
+      echo "Aborted; nothing was changed." >&2
+      return 1
+    fi
+  fi
+
+  if ! $COMPOSE stop backend; then
+    echo "Error: could not stop the backend; nothing was changed." >&2
+    return 1
+  fi
+
+  script=$(cat <<'SCRIPT'
+set -e; db=${DB_PATH:-/data/agent-task-editor.db}
+s="$(dirname "$db")/.ate-restore-staged.$$"
+trap 'rm -f "$s"' EXIT
+cat > "$s"
+/app/server db restore --staged "$s"
+SCRIPT
+)
+  out=$($COMPOSE run --rm --no-deps -T --user root --entrypoint sh backend -c "$script" < "$file" 2>&1) || rc=$?
+  safety=$(sed -n 's/^safety_dir=//p' <<<"$out" | head -n1)
+  if [[ $rc -ne 0 ]]; then
+    echo "Error: restore failed:" >&2
+    echo "$out" >&2
+    if grep -q 'ROLLBACK ALSO FAILED' <<<"$out" && [[ -n "$safety" ]]; then
+      _db_manual_rollback_help "$safety"
+      return 2
+    fi
+    echo "The previous database was left in place; starting the backend again." >&2
+    _db_start_backend || echo "Warning: could not start the backend: run '$COMPOSE start backend'." >&2
+    return 1
+  fi
+  echo "Safety copy of the previous database: $safety (inside the data volume)"
+
+  if _db_start_backend && _db_wait_healthy; then
+    echo "Restore complete; the backend is healthy."
+    echo "Once you are happy, delete the safety copy with:"
+    echo "  $COMPOSE run --rm --no-deps -T --user root --entrypoint sh backend -c 'rm -rf \"$safety\"'"
+    return 0
+  fi
+
+  echo "Error: the backend did not become healthy on the restored database. Last log lines:" >&2
+  $COMPOSE logs --tail 50 backend >&2 || true
+  echo "Rolling back to the previous database..." >&2
+  $COMPOSE stop backend >&2 || true
+  if [[ "$safety" =~ ^/[A-Za-z0-9_./-]+$ ]] \
+     && _db_in_backend "/app/server db rollback --safety-dir '$safety'" </dev/null >&2; then
+    _db_start_backend >&2 || true
+    if _db_wait_healthy; then
+      echo "Restore failed; the previous database has been put back (safety copy kept at $safety)." >&2
+    else
+      echo "Restore failed; the previous database was put back but the backend is still not healthy. Check '$COMPOSE logs backend'." >&2
+    fi
+    return 1
+  fi
+  echo "Error: automatic rollback failed." >&2
+  _db_manual_rollback_help "$safety"
+  return 2
+}
+# <<< db-backup-restore
+
 CMD=${1:-start}
 
 case "$CMD" in
@@ -288,11 +505,17 @@ case "$CMD" in
     # land in the mounted /home/node/.claude, not root's home.
     $COMPOSE exec --user node backend claude login
     ;;
+  backup)
+    db_backup "${@:2}" || exit $?
+    ;;
+  restore)
+    db_restore "${@:2}" || exit $?
+    ;;
   shell)
     $COMPOSE exec --user node backend sh
     ;;
   *)
-    echo "Usage: $0 [--repo-dir <path>] [--all-cli] [--with-remote-mcp] [--mcp-profile readonly|full|admin] [start|pull|stop|restart|logs|login|shell]"
+    echo "Usage: $0 [--repo-dir <path>] [--all-cli] [--with-remote-mcp] [--mcp-profile readonly|full|admin] [start|pull|stop|restart|logs|login|shell|backup [file]|restore [--yes] <file>]"
     exit 1
     ;;
 esac

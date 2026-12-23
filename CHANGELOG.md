@@ -29,6 +29,10 @@ triggers the "Release" workflow the same way.
 
 - **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
 
+### Added
+
+- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
+
 ### Fixed
 
 - **Deleting a chat no longer silently discards its work.** The Chat page now asks before deleting. `DELETE /chat/sessions/{id}` refuses with `409` (changing nothing) when the worktree has uncommitted or untracked changes or commits found on no other branch, or when the check itself fails; the dialog lists what would be lost, and `?force=true` deletes anyway. The chat's `ate-…` branch is always kept and named. Stopping or deleting a chat now also kills the CLI's child processes (its whole process group), such as dev servers. Delete errors are shown instead of swallowed.
@@ -41,6 +45,8 @@ triggers the "Release" workflow the same way.
 - **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
 
 ### Fixed
+
+- **The documented database restore no longer corrupts or silently mis-restores the database.** `docs/backup.md` now removes stale `-wal`/`-shm` (replayed over the restored file after a crash), uses Compose to find the project-prefixed volume instead of creating an empty `db_data`, no longer uses `sqlite3` (not in the image), tells installer users to pass `-f docker-compose.release.yml`, and says uploads/skills are not in snapshots. The entrypoint now always fixes the owner of the database file and its `-wal`/`-shm`, even when `/data` already matches (a restored root-owned file gave "readonly database").
 
 - **Reopening an OpenCode chat now resumes that chat's own session.** It picks the newest session whose directory is the chat's worktree, instead of `--continue`, which could load another chat's or a task's session from the same repo. With no matching session, or if the lookup fails, the chat starts fresh. Claude chats now start with a per-chat session id, so an unused Claude chat no longer loops on "No conversation found to continue" and a used one resumes its own conversation.
 

@@ -75,6 +75,30 @@ chown_if_needed() {
 # /home/node/.cache covers uv's cache (UV_CACHE_DIR=.cache/uv); /home/node/.local
 # covers mise's data dir (MISE_DATA_DIR=.local/share/mise) — see docs/runtime.md.
 chown_if_needed /data /data/uploads /data/skills /app /home/node/go /home/node/.cache /home/node/.local
+
+# The database file and its -wal/-shm are checked individually, not via the
+# directory-level check above: a file restored into an already-correctly-owned
+# /data (e.g. copied in as root) is skipped by chown_if_needed and then the
+# server fails with "attempt to write a readonly database". Three stat calls,
+# no recursion. The parent dir must be node-owned too so SQLite can create
+# -wal/-shm there.
+# >>> chown_db_files
+chown_db_files() {
+  db=${DB_PATH:-/data/agent-task-editor.db}
+  case "$db" in ''|:memory:|file:*) return 0 ;; esac
+  d=$(dirname "$db")
+  if [ -d "$d" ]; then
+    owner=$(stat -c '%u:%g' "$d" 2>/dev/null) || owner=
+    [ -z "$owner" ] || [ "$owner" = "${PUID}:${PGID}" ] || chown node:node "$d" 2>/dev/null || true
+  fi
+  for f in "$db" "$db-wal" "$db-shm"; do
+    [ -e "$f" ] || continue
+    owner=$(stat -c '%u:%g' "$f" 2>/dev/null) || continue
+    [ "$owner" = "${PUID}:${PGID}" ] || chown node:node "$f" 2>/dev/null || true
+  done
+}
+# <<< chown_db_files
+chown_db_files
 # QWEN_HOME dir is auto-created root-owned by the settings.json bind mount; qwen
 # writes siblings (output-language.md, logs) there, so it must be node-writable.
 chown node:node /home/node/qwen-home 2>/dev/null || true
