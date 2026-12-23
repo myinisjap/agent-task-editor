@@ -65,6 +65,7 @@ export function useSceneTasks(): { tasks: Task[] | undefined; rateLimitedUntil: 
           queue(event.payload.task_id)
           clear(event.payload.task_id)
           break
+        case 'task.needs_human':
         case 'task.agent_done':
           queue(event.payload.task_id)
           break

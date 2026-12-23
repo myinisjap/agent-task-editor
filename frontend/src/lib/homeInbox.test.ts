@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Workflow } from '../api/client'
 import type { InboxEntry, InboxSections } from './inbox'
-import { entryHref, entryTitle, formatCompactAge, formatElapsed, homeStations, isStale, labelStations, nonEmptySections, oldestSince, sectionTitle } from './homeInbox'
+import { entryHref, entryTitle, formatCompactAge, formatElapsed, homeStations, isStale, labelStations, nonEmptySections, oldestSince, sectionTitle, stationReading } from './homeInbox'
 
 const t = (id: string, title: string) => ({ id, title })
 const needs = { kind: 'needs_me', item: { task_id: 'a', task_title: 'Needs', since: '2026-01-01T00:00:00Z', reason: 'human_gate' } } as unknown as InboxEntry
@@ -84,5 +84,25 @@ describe('homeStations', () => {
     expect(st).toHaveLength(3)
     expect(st.filter((s) => s.isGate).map((s) => s.key)).toEqual(['waitingHuman'])
     expect(st.find((s) => s.key === 'waitingHuman')?.count).toBeGreaterThan(0)
+  })
+})
+
+describe('running split', () => {
+  const lbl = (name: string, sort_order: number, extra = {}) => ({ id: name, workflow_id: 'wf', name, color: '#000', sort_order, agent_ignore: 0, is_terminal: 0, ...extra })
+  const wf = {
+    id: 'wf', name: 'wf', description: '', created_at: '', updated_at: '',
+    labels: [lbl('todo', 0, { agent_ignore: 1 }), lbl('build', 1), lbl('gate', 2), lbl('ship', 3, { is_terminal: 1 })],
+    transitions: [{ from_label: 'build', to_label: 'gate', trigger_type: 'agent' }],
+  } as unknown as Workflow
+  it('homeStations: grouped agent working carries running', () => {
+    const s = homeStations(wf, { build: 8 }, { build: { running: 2, waiting_human: 1 } })
+    expect(s.find((x) => x.key === 'agentWorking')).toMatchObject({ count: 7, running: 2 })
+    expect(stationReading(s.find((x) => x.key === 'agentWorking')!)).toMatchObject({ headline: 2, note: '5 waiting' })
+  })
+  it('labelStations: agent stages carry running and read as total + running', () => {
+    const s = labelStations(wf, { build: 8 }, { build: { running: 2, waiting_human: 1 } })
+    expect(s.find((x) => x.key === 'build')).toMatchObject({ count: 8, running: 2 })
+    expect(s.find((x) => x.key === 'gate')!.running).toBeUndefined()
+    expect(stationReading(s.find((x) => x.key === 'build')!)).toMatchObject({ headline: 8, note: '2 running' })
   })
 })

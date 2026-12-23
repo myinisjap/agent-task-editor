@@ -11645,6 +11645,17 @@ export interface components {
                     [key: string]: number;
                 };
             };
+            /** @description Per workflow id -> label name, the non-archived tasks whose active agent run is running or waiting_human. Pending, blocked, paused and held tasks are the label total minus these. Only workflows and labels with at least one such task appear. */
+            workflow_label_run_counts: {
+                [key: string]: {
+                    [key: string]: {
+                        running: number;
+                        waiting_human: number;
+                    };
+                };
+            };
+            /** @description The global MAX_WORKERS worker-pool size (per-repo caps are in repo_concurrency). */
+            max_workers: number;
             active_agents: {
                 run_id: string;
                 task_id: string;

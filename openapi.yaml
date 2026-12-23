@@ -2953,6 +2953,26 @@ components:
           additionalProperties:
             type: object
             additionalProperties: { type: integer }
+        workflow_label_run_counts:
+          type: object
+          description: >
+            Per workflow id -> label name, the non-archived tasks whose active
+            agent run is running or waiting_human. Pending, blocked, paused and
+            held tasks are the label total minus these. Only workflows and
+            labels with at least one such task appear.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              properties:
+                running: { type: integer }
+                waiting_human: { type: integer }
+              required: [running, waiting_human]
+        max_workers:
+          type: integer
+          description: >
+            The global MAX_WORKERS worker-pool size (per-repo caps are in
+            repo_concurrency).
         active_agents:
           type: array
           items:
@@ -3243,6 +3263,8 @@ components:
       required:
         - label_counts
         - workflow_label_counts
+        - workflow_label_run_counts
+        - max_workers
         - active_agents
         - intervention_queue
         - cost_total

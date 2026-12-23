@@ -1337,11 +1337,13 @@ Optional receiver for GitHub webhook deliveries, so PR state refreshes immediate
 ## Dashboard
 
 ### `GET /dashboard`
-Returns aggregated statistics:
+Returns aggregated statistics. `max_workers` is the global worker-pool size (`MAX_WORKERS`; per-repo caps are in `repo_concurrency`). `workflow_label_run_counts` gives, per workflow id and label, the non-archived tasks whose active run is `running` or `waiting_human` (only labels with at least one appear; `{}` when none). Pending, blocked, paused and held tasks are the label total in `workflow_label_counts` minus these. Home's "Agent working" is the running count; each running task uses one worker (review passes run inside that one run).
 
 ```json
 {
   "label_counts": { "plan": 5, "work": 3 },
+  "workflow_label_run_counts": { "<workflow id>": { "work": { "running": 2, "waiting_human": 1 } } },
+  "max_workers": 4,
   "active_agents": [
     { "run_id": "...", "task_id": "...", "task_title": "...", "agent_name": "...", "started_at": "..." }
   ],

@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { Workflow } from '../api/client'
 import { stationsFor } from './factoryStations'
+import type { RunCounts } from './taskBuckets'
 import { machineSvg, itemSvg, safeColor, FACTORY_DEFS } from './factoryMachines'
 import './factoryLine.css'
 
@@ -56,13 +57,15 @@ function beltPath(d: string, w: number, stroke: string, cls?: string): SVGPathEl
 export default function FactoryLine({
   workflow,
   labelCounts,
+  runCounts,
 }: {
   workflow: Workflow
   labelCounts: Record<string, number>
+  runCounts?: RunCounts
 }) {
-  const stations = useMemo(() => stationsFor(workflow, labelCounts), [workflow, labelCounts])
+  const stations = useMemo(() => stationsFor(workflow, labelCounts, runCounts), [workflow, labelCounts, runCounts])
   // Signature keeps the routing effect from re-running on unrelated renders.
-  const sig = stations.map((s) => `${s.key}:${s.count}:${s.action}:${s.color}`).join('|')
+  const sig = stations.map((s) => `${s.key}:${s.count}:${s.running ?? ''}:${s.action}:${s.color}`).join('|')
 
   const hostRef = useRef<HTMLDivElement>(null)
   const lineRef = useRef<HTMLDivElement>(null)
@@ -189,15 +192,22 @@ export default function FactoryLine({
       <div ref={hostRef} className="fl-host">
         <div ref={lineRef} className="fl-line">
           {stations.map((st) => {
-            const over = st.count - CAP
+            // Agent stations never word the stage total as "working": the
+            // grouped station headlines running agents (+ waiting), stage
+            // stations keep their total (+ how many are running).
+            const grouped = st.key === 'agentWorking' && st.running !== undefined
+            const head = grouped ? st.running! : Math.min(st.count, CAP)
+            const over = grouped ? 0 : st.count - CAP
+            const note = grouped ? (st.count - st.running! > 0 ? `${st.count - st.running!} waiting` : '') : st.running !== undefined ? `${st.running} running` : ''
             return (
               <div key={st.key} className="fl-station" style={{ ['--sc' as string]: safeColor(st.color) } as React.CSSProperties}>
                 <div className="fl-top" />
                 <div className="fl-head">
                   <span className="fl-name">{st.name}</span>
                   <span className="fl-count">
-                    {Math.min(st.count, CAP)}
+                    {head}
                     {over > 0 && <span className="fl-over">+{over}</span>}
+                    {note && <span className="fl-over" data-testid="fl-note">{note}</span>}
                   </span>
                 </div>
                 <div className="fl-machine" dangerouslySetInnerHTML={{ __html: machineSvg(st.action, st.color) }} />

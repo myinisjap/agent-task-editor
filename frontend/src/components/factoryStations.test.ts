@@ -123,3 +123,24 @@ describe('safeColor / markup safety', () => {
     expect(svg).toContain(FACTORY_FALLBACK_COLOR)
   })
 })
+
+describe('stationsFor running split', () => {
+  const custom = workflow(
+    [label({ name: 'todo', agent_ignore: 1 }), label({ name: 'build', sort_order: 1 }), label({ name: 'gate', sort_order: 2 }), label({ name: 'ship', sort_order: 3, is_terminal: 1 })],
+    [{ id: 'x', workflow_id: 'wf', from_label: 'build', to_label: 'gate', trigger_type: 'agent' } as Workflow['transitions'][number]],
+  )
+  it('grouped: working = running, the rest waiting, asking counted as waiting on human', () => {
+    const s = stationsFor(custom, { build: 8, gate: 1 }, { build: { running: 2, waiting_human: 1 } })
+    expect(s.find((x) => x.key === 'agentWorking')).toMatchObject({ count: 7, running: 2 })
+    expect(s.find((x) => x.key === 'waitingHuman')!.count).toBe(2)
+  })
+  it('stage-by-stage: total stays, running is set on agent stages only', () => {
+    const wf = workflow(
+      DEFAULT_NAMES.map((name, i) => label({ name, sort_order: i })),
+      [{ id: 'x', workflow_id: 'wf', from_label: 'work', to_label: 'testing', trigger_type: 'agent' } as Workflow['transitions'][number]],
+    )
+    const s = stationsFor(wf, { work: 7 }, { work: { running: 2, waiting_human: 1 } })
+    expect(s.find((x) => x.name === 'Work')).toMatchObject({ count: 7, running: 2 })
+    expect(s.find((x) => x.name === 'Review')!.running).toBeUndefined()
+  })
+})

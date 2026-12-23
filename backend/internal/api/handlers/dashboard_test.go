@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -1202,5 +1203,95 @@ func TestDashboardGet_Today_ExcludesArchived(t *testing.T) {
 	e.exec(`UPDATE tasks SET archived = 1 WHERE id = ?`, archived)
 	if got := e.get(todayNow).Today.DoneCount; got != 1 {
 		t.Errorf("done_count = %d, want 1", got)
+	}
+}
+
+// TestDashboardGet_RunCountsAndMaxWorkers verifies max_workers and the
+// per-(workflow,label) active-run counts: only running / waiting_human active
+// runs count; pending, blocked, paused, archived and superseded runs do not.
+func TestDashboardGet_RunCountsAndMaxWorkers(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	ctx := context.Background()
+
+	wfs, err := q.ListWorkflows(ctx)
+	if err != nil || len(wfs) == 0 {
+		t.Fatalf("list workflows: %v", err)
+	}
+	wfID := wfs[0].ID
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "repo", Path: t.TempDir(), WorkflowID: &wfID}); err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+	const label = "work"
+	mk := func(status string, active bool) gen.Task {
+		task, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wfID, RepoID: repoID, Label: label})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status == "" {
+			return task
+		}
+		run, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: uuid.NewString(), TaskID: task.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != "pending" {
+			if _, err := q.UpdateAgentRunStatus(ctx, gen.UpdateAgentRunStatusParams{Status: status, ID: run.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if active {
+			if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{CurrentAgentRunID: &run.ID, ActiveAgentRunID: &run.ID, ID: task.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return task
+	}
+	mk("pending", true)
+	mk("running", true)
+	mk("waiting_human", true)
+	mk("", false)              // blocked / paused / held: no run
+	mk("waiting_human", false) // superseded historical run
+	arch := mk("running", true)
+	if _, err := q.SetTaskArchived(ctx, gen.SetTaskArchivedParams{Archived: 1, ID: arch.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	h := handlers.NewDashboardHandler(q, 5, nil)
+	w := httptest.NewRecorder()
+	h.Get(w, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		MaxWorkers int                       `json:"max_workers"`
+		Totals     map[string]map[string]int `json:"workflow_label_counts"`
+		Runs       map[string]map[string]struct {
+			Running      int `json:"running"`
+			WaitingHuman int `json:"waiting_human"`
+		} `json:"workflow_label_run_counts"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.MaxWorkers != 5 {
+		t.Errorf("max_workers = %d, want 5", body.MaxWorkers)
+	}
+	if got := body.Runs[wfID][label]; got.Running != 1 || got.WaitingHuman != 1 {
+		t.Errorf("run counts = %+v, want running 1 waiting_human 1", got)
+	}
+	if got := body.Totals[wfID][label]; got != 5 {
+		t.Errorf("total = %d, want 5 non-archived", got)
+	}
+}
+
+func TestDashboardGet_RunCountsEmptyIsObject(t *testing.T) {
+	db := openTestDB(t)
+	h := handlers.NewDashboardHandler(gen.New(db.SQL()), 3, nil)
+	w := httptest.NewRecorder()
+	h.Get(w, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if !strings.Contains(w.Body.String(), `"workflow_label_run_counts":{}`) {
+		t.Errorf("want empty object, body: %s", w.Body.String())
 	}
 }
