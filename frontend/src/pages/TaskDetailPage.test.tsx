@@ -662,7 +662,7 @@ describe('TaskDetailPage review layout', () => {
     vi.mocked(api.tasks.approve).mockResolvedValue(task({ label: 'done' }))
     renderGate(task({ label: 'review' }), reviewWorkflow())
     await user.click(await screen.findByRole('button', { name: 'Approve and open PR' }))
-    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1'))
+    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String)))
   })
 
   it('Request changes needs a note, then calls the reject endpoint', async () => {
@@ -676,7 +676,7 @@ describe('TaskDetailPage review layout', () => {
     await user.type(screen.getByPlaceholderText(/Rejection note/), 'note')
     expect(submit).toBeEnabled()
     await user.click(submit)
-    await waitFor(() => expect(api.tasks.reject).toHaveBeenCalledWith('task-1', 'note'))
+    await waitFor(() => expect(api.tasks.reject).toHaveBeenCalledWith('task-1', 'note', undefined, expect.any(String)))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Send back with changes' })).not.toBeInTheDocument())
   })
 
@@ -748,7 +748,7 @@ describe('TaskDetailPage review layout', () => {
     await user.click(within(bar).getByRole('button', { name: 'Request changes' }))
     await user.type(within(bar).getByPlaceholderText(/Rejection note/), 'note')
     await user.click(within(bar).getByRole('button', { name: 'Send back with changes' }))
-    await waitFor(() => expect(api.tasks.reject).toHaveBeenCalledWith('task-1', 'note'))
+    await waitFor(() => expect(api.tasks.reject).toHaveBeenCalledWith('task-1', 'note', undefined, expect.any(String)))
   })
 
   it('phone: Approve in the action bar calls the approve endpoint', async () => {
@@ -758,7 +758,7 @@ describe('TaskDetailPage review layout', () => {
     renderGate(task({ label: 'review' }), reviewWorkflow())
     const bar = await screen.findByTestId('review-action-bar')
     await user.click(within(bar).getByRole('button', { name: 'Approve and open PR' }))
-    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1'))
+    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String)))
   })
 
   it('phone: waiting_human still uses the tabbed layout with task actions', async () => {

@@ -1861,6 +1861,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         note?: string;
+                        /** @description Optional. Refuse with 409 if the task is no longer on this label. */
+                        expected_label?: string;
                     };
                 };
             };
@@ -1880,7 +1882,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before approving. */
+                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before approving. Also returned when `expected_label` was given and the task is no longer on it (nothing changed). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1919,6 +1921,8 @@ export interface paths {
                     "application/json": {
                         note?: string;
                         to_label?: string;
+                        /** @description Optional. Refuse with 409 if the task is no longer on this label. */
+                        expected_label?: string;
                     };
                 };
             };
@@ -1931,7 +1935,7 @@ export interface paths {
                         "application/json": components["schemas"]["Task"];
                     };
                 };
-                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before rejecting. */
+                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before rejecting. Also returned when `expected_label` was given and the task is no longer on it (nothing changed). */
                 409: {
                     headers: {
                         [name: string]: unknown;

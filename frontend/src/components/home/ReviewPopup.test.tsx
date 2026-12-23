@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ReviewPopup from './ReviewPopup'
 import { useNeedsMeStore } from '../../stores/needsMe'
 import { useInboxStore, useInboxSections } from '../../stores/inbox'
 import { useHealthStore } from '../../stores/health'
 import { useToastStore } from '../../stores/toast'
-import { flattenInbox } from '../../lib/inbox'
+import { entryKey, flattenInbox, type InboxEntry } from '../../lib/inbox'
+import { __resetInboxKeyGuards, SELECTION_GRACE_MS, TYPING_GRACE_MS } from '../../lib/inboxKeys'
 
 const m = { previews: vi.fn(), suggestions: vi.fn(), hold: vi.fn(), undo: vi.fn(), needsMe: vi.fn(), approve: vi.fn(), reject: vi.fn(), list: vi.fn(), health: vi.fn(), reply: vi.fn() }
 vi.mock('../../api/client', async () => {
@@ -59,10 +60,15 @@ function Harness({ initial, onClose, wf }: { initial: string; onClose?: () => vo
   const flat = flattenInbox(sections)
   const [key, setKey] = useState<string | undefined>(initial)
   const loc = useLocation()
+  // Mirrors useReviewSelection: stay on an entry that disappeared.
+  const vanished = key !== undefined && !flat.some((x) => entryKey(x) === key)
+  const lastEntry = useRef<InboxEntry | undefined>(undefined)
+  const cur = flat.find((x) => entryKey(x) === key)
+  useEffect(() => { if (cur) lastEntry.current = cur })
   return (
     <>
       <div data-testid="loc">{loc.pathname}</div>
-      <ReviewPopup flat={flat} selectedKey={key} onMove={setKey} onClose={onClose ?? (() => undefined)} workflows={[wf ?? workflow] as never} />
+      <ReviewPopup flat={flat} selectedKey={key} onMove={setKey} onClose={onClose ?? (() => undefined)} workflows={[wf ?? workflow] as never} vanished={vanished} vanishedEntry={lastEntry.current} nextKey={flat[0] ? entryKey(flat[0]) : undefined} />
     </>
   )
 }
@@ -80,6 +86,7 @@ const load = async () => {
 }
 
 beforeEach(() => {
+  __resetInboxKeyGuards()
   Object.values(m).forEach((f) => f.mockReset())
   m.needsMe.mockResolvedValue([gate('t1', 'Ship it'), gate('t2', 'Second')])
   m.list.mockResolvedValue({ items: [], nextCursor: null })
@@ -131,7 +138,7 @@ describe('ReviewPopup', () => {
     renderPopup()
     m.needsMe.mockResolvedValue([gate('t2', 'Second')])
     await userEvent.keyboard('a')
-    expect(m.approve).toHaveBeenCalledWith('t1')
+    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
     await waitFor(() => expect(title()).toBe('Second'))
   })
 
@@ -161,7 +168,7 @@ describe('ReviewPopup', () => {
     expect(send).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Request changes note'), '  tighten it ')
     await userEvent.click(send)
-    expect(m.reject).toHaveBeenCalledWith('t1', 'tighten it')
+    expect(m.reject).toHaveBeenCalledWith('t1', 'tighten it', undefined, 'review')
   })
 
   it('r on an answer item focuses the reply box, and reply sends', async () => {
@@ -202,6 +209,82 @@ describe('ReviewPopup', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByTestId('detail')).toHaveTextContent('/tasks/t1?tab=design')
+  })
+
+  describe('resolved elsewhere', () => {
+    const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
+
+    it('stays on the vanished item, keeps typed text, and a stray "a" approves nothing; Next moves on', async () => {
+      await load()
+      m.approve.mockResolvedValue({})
+      renderPopup()
+      await userEvent.keyboard('r')
+      const ta = await screen.findByLabelText('Request changes note')
+      await userEvent.type(ta, 'please change X')
+      // Alpha is approved elsewhere while typing.
+      m.needsMe.mockResolvedValue([gate('t2', 'Second')])
+      await act(async () => { await useNeedsMeStore.getState().refresh() })
+      const panel = await screen.findByTestId('review-resolved-elsewhere')
+      expect(panel).toHaveTextContent('resolved elsewhere')
+      expect(screen.getByLabelText('Your unsent text')).toHaveValue('please change X')
+      expect(screen.getByLabelText('Your unsent text')).toHaveAttribute('readonly')
+      expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+      await userEvent.keyboard('a')
+      await userEvent.keyboard('r')
+      expect(m.approve).not.toHaveBeenCalled()
+      expect(m.reject).not.toHaveBeenCalled()
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+      await waitFor(() => expect(title()).toBe('Second'))
+    })
+
+    it('ignores "a" right after the selection changes, then approves with the expected label', async () => {
+      await load()
+      m.approve.mockResolvedValue({})
+      renderPopup()
+      await userEvent.keyboard('j')
+      await waitFor(() => expect(title()).toBe('Second'))
+      await userEvent.keyboard('a')
+      expect(m.approve).not.toHaveBeenCalled()
+      await sleep(SELECTION_GRACE_MS + 50)
+      await userEvent.keyboard('a')
+      expect(m.approve).toHaveBeenCalledWith('t2', undefined, 'review')
+    })
+
+    it('ignores "a" shortly after typing in a text field', async () => {
+      await load()
+      renderPopup()
+      await userEvent.keyboard('r')
+      await userEvent.type(await screen.findByLabelText('Request changes note'), 'x')
+      ;(document.activeElement as HTMLElement).blur()
+      await userEvent.keyboard('a')
+      expect(m.approve).not.toHaveBeenCalled()
+      expect(TYPING_GRACE_MS).toBeGreaterThan(0)
+    })
+
+    it('shows a server 409 message when approve is stale', async () => {
+      await load()
+      m.approve.mockRejectedValue(new Error('task is no longer on "review"; nothing was approved.'))
+      renderPopup()
+      await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('nothing was approved')
+      expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
+    })
+
+    it('a reply typed on a vanished question is kept and never sent to another task', async () => {
+      m.needsMe.mockResolvedValue([answer, gate('t2', 'Second')])
+      await load()
+      renderPopup('t3')
+      await userEvent.keyboard('r')
+      await userEvent.type(screen.getByLabelText('Reply to agent'), 'Postgres')
+      m.needsMe.mockResolvedValue([gate('t2', 'Second')])
+      await act(async () => { await useNeedsMeStore.getState().refresh() })
+      expect(await screen.findByTestId('review-resolved-elsewhere')).toBeInTheDocument()
+      expect(screen.getByLabelText('Your unsent text')).toHaveValue('Postgres')
+      await userEvent.keyboard('r')
+      await userEvent.keyboard('a')
+      expect(m.reply).not.toHaveBeenCalled()
+      expect(m.approve).not.toHaveBeenCalled()
+    })
   })
 
   it('shows All clear after the last item and closes after ~1.5s', async () => {

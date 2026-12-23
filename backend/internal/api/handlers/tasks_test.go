@@ -4303,3 +4303,90 @@ func TestTasks_FinalizingRunIsLive(t *testing.T) {
 		t.Errorf("cancel = %d, want 202", code)
 	}
 }
+
+func postStaleJSON(t *testing.T, r http.Handler, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, jsonBody(t, body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func TestTasks_Approve_StaleExpectedLabel_409(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	taskID := uuid.NewString()
+	if _, err := q.CreateTask(context.Background(), gen.CreateTaskParams{
+		ID: taskID, Title: "Review me", WorkflowID: wfID, RepoID: repoID, Label: "review",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	w := postStaleJSON(t, r, "/tasks/"+taskID+"/approve", map[string]string{"expected_label": "review-plan"})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), "review-plan") || !strings.Contains(w.Body.String(), "review") {
+		t.Errorf("message should name both labels: %s", w.Body)
+	}
+	got, _ := q.GetTask(context.Background(), taskID)
+	if got.Label != "review" {
+		t.Errorf("task moved to %q", got.Label)
+	}
+}
+
+func TestTasks_Approve_DoubleApprovePassesOneGate(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	taskID := uuid.NewString()
+	if _, err := q.CreateTask(context.Background(), gen.CreateTaskParams{
+		ID: taskID, Title: "Review me", WorkflowID: wfID, RepoID: repoID, Label: "review",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	body := map[string]string{"expected_label": "review"}
+	if w := postStaleJSON(t, r, "/tasks/"+taskID+"/approve", body); w.Code != http.StatusOK {
+		t.Fatalf("first approve: %d %s", w.Code, w.Body)
+	}
+	if w := postStaleJSON(t, r, "/tasks/"+taskID+"/approve", body); w.Code != http.StatusConflict {
+		t.Fatalf("second approve: expected 409, got %d %s", w.Code, w.Body)
+	}
+	got, _ := q.GetTask(context.Background(), taskID)
+	if got.Label != "done" {
+		t.Errorf("expected done, got %q", got.Label)
+	}
+}
+
+func TestTasks_Reject_StaleExpectedLabel_409(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	taskID := uuid.NewString()
+	if _, err := q.CreateTask(context.Background(), gen.CreateTaskParams{
+		ID: taskID, Title: "Review me", WorkflowID: wfID, RepoID: repoID, Label: "review",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	w := postStaleJSON(t, r, "/tasks/"+taskID+"/reject", map[string]string{"note": "x", "expected_label": "review-plan"})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body)
+	}
+	got, _ := q.GetTask(context.Background(), taskID)
+	if got.Label != "review" {
+		t.Errorf("task moved to %q", got.Label)
+	}
+}
+
+func TestTasks_Reject_ExpectedLabelMatches_OK(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	taskID := uuid.NewString()
+	if _, err := q.CreateTask(context.Background(), gen.CreateTaskParams{
+		ID: taskID, Title: "Review me", WorkflowID: wfID, RepoID: repoID, Label: "review",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	w := postStaleJSON(t, r, "/tasks/"+taskID+"/reject", map[string]string{"note": "x", "expected_label": "review"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body)
+	}
+	got, _ := q.GetTask(context.Background(), taskID)
+	if got.Label != "work" {
+		t.Errorf("expected work, got %q", got.Label)
+	}
+}

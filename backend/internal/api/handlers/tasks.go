@@ -628,7 +628,8 @@ func (h *TasksHandler) rejectTransitionWhileRunLive(ctx context.Context, w http.
 
 func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Note string `json:"note"`
+		Note          string `json:"note"`
+		ExpectedLabel string `json:"expected_label"`
 	}
 	_ = decode(r, &body) // optional body
 
@@ -646,9 +647,14 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	_, err := h.engine.Approve(r.Context(), taskID, workflow.ApproveOptions{
 		Actor: middleware.ActorFromContext(r.Context()),
 		Note:  body.Note,
+		// Optional: refuse (409) when the task already moved off the gate the caller saw.
+		ExpectedFrom: body.ExpectedLabel,
 	})
 	switch {
 	case err == nil:
+	case errors.Is(err, workflow.ErrStale) && body.ExpectedLabel != "":
+		h.staleLabelErr(r.Context(), w, taskID, body.ExpectedLabel, "approved")
+		return
 	case errors.Is(err, workflow.ErrTaskNotFound):
 		Err(w, http.StatusNotFound, "task not found")
 		return
@@ -682,8 +688,9 @@ func (h *TasksHandler) humanPathTarget(ctx context.Context, task gen.Task, path 
 
 func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Note    string `json:"note"`
-		ToLabel string `json:"to_label"`
+		Note          string `json:"note"`
+		ToLabel       string `json:"to_label"`
+		ExpectedLabel string `json:"expected_label"`
 	}
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -695,6 +702,13 @@ func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
 	task, err := h.q.GetTask(r.Context(), taskID)
 	if err != nil {
 		Err(w, http.StatusNotFound, "task not found")
+		return
+	}
+
+	// Stale check first: never resolve the target or save feedback against a
+	// label the caller did not see.
+	if body.ExpectedLabel != "" && task.Label != body.ExpectedLabel {
+		staleLabelMsg(w, body.ExpectedLabel, task.Label, "sent back")
 		return
 	}
 
@@ -728,7 +742,13 @@ func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := h.engine.Transition(r.Context(), taskID, toLabel, workflow.TriggerHuman, middleware.ActorFromContext(r.Context()), body.Note); err != nil {
+	// The CAS makes the expected-label check atomic. A narrow window remains where
+	// feedback was saved and the CAS then fails; that feedback is harmless.
+	if err := h.engine.TransitionExpecting(r.Context(), taskID, toLabel, workflow.TriggerHuman, middleware.ActorFromContext(r.Context()), body.Note, body.ExpectedLabel); err != nil {
+		if errors.Is(err, workflow.ErrStale) && body.ExpectedLabel != "" {
+			h.staleLabelErr(r.Context(), w, taskID, body.ExpectedLabel, "sent back")
+			return
+		}
 		handleTransitionError(w, err)
 		return
 	}
@@ -738,6 +758,22 @@ func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, toTaskResponse(updated))
+}
+
+func staleLabelMsg(w http.ResponseWriter, expected, current, did string) {
+	if current == "" {
+		Err(w, http.StatusConflict, fmt.Sprintf("task is no longer on %q; nothing was %s. Refresh and review it again.", expected, did))
+		return
+	}
+	Err(w, http.StatusConflict, fmt.Sprintf("task is no longer on %q (now on %q); nothing was %s. Refresh and review it again.", expected, current, did))
+}
+
+func (h *TasksHandler) staleLabelErr(ctx context.Context, w http.ResponseWriter, taskID, expected, did string) {
+	current := ""
+	if t, err := h.q.GetTask(ctx, taskID); err == nil {
+		current = t.Label
+	}
+	staleLabelMsg(w, expected, current, did)
 }
 
 func (h *TasksHandler) UpdateNotes(w http.ResponseWriter, r *http.Request) {

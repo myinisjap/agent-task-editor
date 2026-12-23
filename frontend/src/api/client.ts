@@ -332,10 +332,10 @@ export const api = {
     // history as a "Forced move".
     forceMoveLabel: (id: string, to_label: string, note?: string) =>
       request<Task>(`/tasks/${id}/label`, { method: 'PATCH', body: JSON.stringify({ to_label, note, force: true }) }),
-    approve: (id: string, note?: string) =>
-      request<Task>(`/tasks/${id}/approve`, { method: 'POST', body: JSON.stringify({ note }) }),
-   reject: (id: string, note: string, to_label?: string) =>
-       request<Task>(`/tasks/${id}/reject`, { method: 'POST', body: JSON.stringify({ note, to_label }) }),
+    approve: (id: string, note?: string, expectedLabel?: string) =>
+      request<Task>(`/tasks/${id}/approve`, { method: 'POST', body: JSON.stringify({ note, expected_label: expectedLabel }) }),
+   reject: (id: string, note: string, to_label?: string, expectedLabel?: string) =>
+       request<Task>(`/tasks/${id}/reject`, { method: 'POST', body: JSON.stringify({ note, to_label, expected_label: expectedLabel }) }),
      updateNotes: (id: string, notes: string, append = false) =>
        request<Task>(`/tasks/${id}/notes`, { method: 'PATCH', body: JSON.stringify({ notes, append }) }),
      rerun: (id: string) => request<void>(`/tasks/${id}/rerun`, { method: 'POST' }),
