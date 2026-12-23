@@ -85,7 +85,7 @@ Choose a revision and a "Compare with" revision at the top. Files are grouped
 into Docs, Mockups and Other with changed/new/unchanged dots. Markdown has
 Rendered and Source views plus a Changes mode. Mockups render in a sandboxed
 frame with Desktop (1280), Tablet (820) and Phone (390) widths, zoom-to-fit and
-open-in-new-tab; images show inline. The proposed tasks table is read-only.
+open-in-new-tab; images show inline. Scripts in mockups do not run in the viewer (the embedded frame inherits the app's CSP, `script-src 'self'`); mockups should be static HTML/CSS. The proposed tasks table is read-only.
 
 ### Approving a design
 

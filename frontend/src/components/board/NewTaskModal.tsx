@@ -3,7 +3,7 @@ import Icon from '../ui/Icon'
 import { useEffect, useRef, useState } from 'react'
 import { errMessage } from '../../lib/errMessage'
 import { defaultWorkflow } from '../../lib/defaultWorkflow'
-import { api } from '../../api/client'
+import { api, MAX_IMAGE_MB, MAX_REQUEST_MB, TOO_LARGE_MESSAGE } from '../../api/client'
 import type { PossibleDuplicate, Repo, Task, TaskTemplate, Workflow } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import { PRIORITY_LEVELS } from '../../lib/priority'
@@ -249,6 +249,10 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
     for (let i = 0; i < files.length; i++) {
       const f = files[i]
       if (!f.type.startsWith('image/')) continue
+      if (f.size > MAX_IMAGE_MB * 1024 * 1024) {
+        setError(TOO_LARGE_MESSAGE)
+        continue
+      }
       newFiles.push(f)
       newPreviews.push(URL.createObjectURL(f))
     }
@@ -288,7 +292,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
       upsert(task)
       onClose()
     } catch (e) {
-      setError(String(e))
+      setError(e instanceof Error ? e.message : String(e))
       setSubmitting(false)
     }
   }
@@ -553,7 +557,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
               Click or drag &amp; drop images here
             </p>
             <p className="text-xs text-slate-700 mt-0.5">
-              PNG, JPG, GIF, WebP — max 10 MB each; larger than 2000x2000px is resized automatically
+              PNG, JPG, GIF, WebP — max {MAX_IMAGE_MB} MB each ({MAX_REQUEST_MB} MB per task); larger than 2000x2000px is resized automatically
             </p>
           </div>
           <input
