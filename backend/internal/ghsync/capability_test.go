@@ -119,14 +119,24 @@ func TestSweep_ChecksUnauthorizedOrRateLimited_StopsRepo(t *testing.T) {
 			s, q, repoID, tasks, calls := capSetup(t)
 			s.getFailedChecks = func(context.Context, repoInfo, int) ([]forge.Check, error) { return nil, e }
 			s.sweep(context.Background())
-			if gitState(t, q, tasks["t1"].ID) == "pr_merged" {
-				t.Error("older task must not be updated")
+			// created_at is second-resolution, so the visit order of the tied
+			// tasks is arbitrary. The first visited task fails in checks; the
+			// repo then stops, so exactly one basic lookup runs and at most
+			// one task (the first visited) is updated.
+			if total := (*calls)["t1"] + (*calls)["t2"] + (*calls)["t3"]; total != 1 {
+				t.Errorf("head calls = %d, want 1", total)
+			}
+			merged := 0
+			for _, tk := range tasks {
+				if gitState(t, q, tk.ID) == "pr_merged" {
+					merged++
+				}
+			}
+			if merged > 1 {
+				t.Errorf("%d tasks updated, want at most the first visited one", merged)
 			}
 			if !s.backoffActive(repoID, time.Now()) {
 				t.Error("repo should be backed off")
-			}
-			if total := (*calls)["t1"] + (*calls)["t2"] + (*calls)["t3"]; total != 1 {
-				t.Errorf("head calls = %d, want 1", total)
 			}
 		})
 	}
