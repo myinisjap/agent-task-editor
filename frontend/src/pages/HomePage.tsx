@@ -26,6 +26,11 @@ import ReviewPopup from '../components/home/ReviewPopup'
 import ShouldHaveAskedDialog from '../components/shared/ShouldHaveAskedDialog'
 import type { PolicyApprovalItem } from '../api/client'
 import { useInboxActions } from '../lib/useInboxActions'
+import type { RunCounts } from '../components/taskBuckets'
+
+const NO_RUN_COUNTS: RunCounts = {}
+const WORKERS_TITLE =
+  'Agent runs in progress across all workflows / the global worker limit (MAX_WORKERS). Each task’s run uses one slot; review passes run inside that one run. Per-repo caps are listed under Running now.'
 
 export default function HomePage() {
   const { dash, error: dashError, refresh: refreshDash } = useDashboard()
@@ -94,15 +99,17 @@ export default function HomePage() {
     wasOpen.current = isOpen
   }, [isOpen])
 
-  // MAX_WORKERS isn't in GET /dashboard; the best available figure is the
-  // largest repo_concurrency limit (a repo's cap, else the global MAX_WORKERS).
-  // TODO: a `max_workers` dashboard field would make this exact.
-  const limits = dash?.repo_concurrency.map((r) => r.limit) ?? []
-  const maxWorkers = limits.length > 0 ? Math.max(...limits) : undefined
+  // Global worker-pool size (MAX_WORKERS) from GET /dashboard; per-repo caps are in repo_concurrency.
+  const maxWorkers = dash?.max_workers
+  const wfId = workflow?.id
+  const runCounts = useMemo(
+    () => (dash && wfId ? (dash.workflow_label_run_counts?.[wfId] ?? NO_RUN_COUNTS) : undefined),
+    [dash, wfId],
+  )
   const counts = dash && workflow ? (dash.workflow_label_counts?.[workflow.id] ?? dash.label_counts) : undefined
   const budget = dash?.global_cost_budget
 
-  const scene = workflow && counts ? <SceneBand workflow={workflow} labelCounts={counts} /> : null
+  const scene = workflow && counts ? <SceneBand workflow={workflow} labelCounts={counts} runCounts={runCounts} /> : null
   const needsYou = <NeedsYouPanel sections={sections} onSelect={onSelect} workflows={workflows} onHold={(e) => void actions.hold(e)} onUndo={(e) => void actions.undoApproval(e)} onShouldHaveAsked={(e) => e.kind === 'policy_approval' && setShaApproval(e.approval)} isBusy={actions.isBusy} highlight={flashing} limit={isPhone ? 2 : undefined} />
   const running = dash ? (
     <RunningNowPanel
@@ -127,7 +134,7 @@ export default function HomePage() {
         <div className="flex items-center gap-3 min-w-0">
           <DispatchPill paused={paused} budgetTripped={budget?.tripped} budgetReason={budget?.tripped_reason} known={!!dash && healthLoaded} />
           {dash && (
-            <span data-testid="workers" className="text-xs text-fg-muted whitespace-nowrap">
+            <span data-testid="workers" title={WORKERS_TITLE} className="text-xs text-fg-muted whitespace-nowrap">
               Workers {dash.active_agents.length}{maxWorkers !== undefined ? ` / ${maxWorkers}` : ''}
             </span>
           )}

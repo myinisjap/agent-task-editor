@@ -4,14 +4,14 @@
 import type { Task, Workflow } from '../api/client'
 import { isHumanGateLabel } from '../lib/humanGate'
 import { blockReasonLabel } from '../lib/blockReason'
-import { bucketize } from './taskBuckets'
+import { bucketize, bucketCounts, agentStageNames, type RunCounts } from './taskBuckets'
 import { DEFAULT_ACTIONS, BUCKET_ACTIONS } from './pixelSprites'
 import { isBusy, shippedBoxes, type Station, type SceneTask } from './officeScene'
 
 export type { SceneTask, SceneTaskType } from './officeScene'
 export { isBusy, shippedBoxes }
+export type { RunCounts }
 
-const sum = (names: string[], counts: Record<string, number>) => names.reduce((s, n) => s + (counts[n] ?? 0), 0)
 
 export type StationOpts = { rateLimitedUntil?: Record<string, string>; now?: number }
 
@@ -54,21 +54,23 @@ function cmpTasks(a: SceneTask, b: SceneTask): number {
  * represents (task mode); without, it's the count-only fallback.
  */
 export function officeStationsFor(
-  workflow: Workflow, labelCounts: Record<string, number>, tasks?: Task[], opts: StationOpts = {},
+  workflow: Workflow, labelCounts: Record<string, number>, tasks?: Task[], opts: StationOpts = {}, runCounts: RunCounts = {},
 ): Station[] {
-  const stations = baseStations(workflow, labelCounts)
+  const stations = baseStations(workflow, labelCounts, runCounts)
   if (!tasks) return stations
   const buckets = bucketize(workflow)
   const orderOf = new Map(workflow.labels.map((l) => [l.name, l.sort_order]))
-  const keyOf = (label: string): string | undefined => {
+  const keyOf = (label: string, runStatus?: string): string | undefined => {
     if (!buckets) return workflow.labels.find((l) => l.name === label)?.id
+    // An agent-stage task whose run asked a question is waiting on a human.
+    if (runStatus === 'waiting_human' && buckets.agentWorking.includes(label)) return 'waitingHuman'
     for (const k of ['notReady', 'agentWorking', 'waitingHuman'] as const) if (buckets[k].includes(label)) return k
     return undefined
   }
   const by = new Map<string, SceneTask[]>(stations.map((s) => [s.key, []]))
   for (const t of tasks) {
     if (t.workflow_id !== workflow.id || t.archived) continue
-    const key = keyOf(t.label)
+    const key = keyOf(t.label, t.active_run_status)
     const list = key ? by.get(key) : undefined
     if (list) list.push(toSceneTask(t, orderOf.get(t.label) ?? 0, opts))
   }
@@ -89,16 +91,19 @@ export function sceneTaskStatus(
   return 'queued'
 }
 
-function baseStations(workflow: Workflow, labelCounts: Record<string, number>): Station[] {
+function baseStations(workflow: Workflow, labelCounts: Record<string, number>, runCounts: RunCounts): Station[] {
   const buckets = bucketize(workflow)
   if (buckets) {
+    const c = bucketCounts(buckets, labelCounts, runCounts)
     return [
-      { key: 'notReady', name: 'Not ready', color: '#94a3b8', action: BUCKET_ACTIONS.notReady, count: sum(buckets.notReady, labelCounts) },
-      { key: 'agentWorking', name: 'Agent working', color: '#6366F1', action: BUCKET_ACTIONS.agentWorking, count: sum(buckets.agentWorking, labelCounts) },
+      { key: 'notReady', name: 'Not ready', color: '#94a3b8', action: BUCKET_ACTIONS.notReady, count: c.notReady },
+      // count = every task in the agent stages (sprites/layout); running = the ones with a running agent.
+      { key: 'agentWorking', name: 'Agent working', color: '#6366F1', action: BUCKET_ACTIONS.agentWorking, count: c.agentWorking + c.agentWaiting, running: c.agentWorking },
       // The "waiting on human" bucket is a human gate by definition.
-      { key: 'waitingHuman', name: 'Waiting on human', color: '#EC4899', action: BUCKET_ACTIONS.waitingHuman, count: sum(buckets.waitingHuman, labelCounts), gate: true },
+      { key: 'waitingHuman', name: 'Waiting on human', color: '#EC4899', action: BUCKET_ACTIONS.waitingHuman, count: c.waitingHuman, gate: true },
     ]
   }
+  const agentStages = agentStageNames(workflow)
   return [...workflow.labels]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((label) => ({
@@ -107,6 +112,8 @@ function baseStations(workflow: Workflow, labelCounts: Record<string, number>): 
       color: label.color,
       action: DEFAULT_ACTIONS[label.name] ?? 'idle',
       count: labelCounts[label.name] ?? 0,
+      // Stage total stays `count`; `running` is the subset with a running agent.
+      running: agentStages.has(label.name) ? (runCounts[label.name]?.running ?? 0) : undefined,
       // There is no `is_human_gate` field; isHumanGateLabel is the equivalent.
       // It also returns true for agent_ignore labels (backlog / not_ready), but
       // a parked backlog is not "waiting on a human" (matches /needs-me, which

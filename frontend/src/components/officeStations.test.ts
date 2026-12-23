@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { officeStationsFor, sceneTaskStatus, shippedBoxes, type SceneTask } from './officeStations'
+import { officeStationsFor, sceneTaskStatus, shippedBoxes, isBusy, type SceneTask } from './officeStations'
 import type { Task, Workflow } from '../api/client'
 
 function label(overrides: Partial<Workflow['labels'][number]>): Workflow['labels'][number] {
@@ -123,5 +123,44 @@ describe('sceneTaskStatus / shippedBoxes', () => {
   })
   it('grows the shipped pile from 0 to 5', () => {
     expect([0, 1, 2, 3, 6, 10, 15, 99].map(shippedBoxes)).toEqual([0, 1, 1, 2, 3, 4, 5, 5])
+  })
+})
+
+describe('officeStationsFor running split', () => {
+  const task = (id: string, lbl: string, extra: Partial<Task> = {}): Task =>
+    ({ id, title: `T ${id}`, type: 'feature', label: lbl, workflow_id: 'wf', ...extra }) as Task
+  const by = (st: ReturnType<typeof officeStationsFor>) => Object.fromEntries(st.map((s) => [s.name, s]))
+  const custom = workflow(
+    [label({ name: 'todo', agent_ignore: 1 }), label({ name: 'build', sort_order: 1 }), label({ name: 'ship', sort_order: 2, is_terminal: 1 })],
+    [tr('build', 'ship', 'agent')],
+  )
+  const counts = { build: 7 }
+  const runs = { build: { running: 2, waiting_human: 1 } }
+
+  it('grouped: Agent working counts running only; asking moves to waiting on human', () => {
+    const st = by(officeStationsFor(custom, counts, undefined, {}, runs))
+    expect(st['Agent working']).toMatchObject({ running: 2, count: 6 })
+    expect(st['Waiting on human'].count).toBe(1)
+  })
+  it('task mode: a waiting_human task is a waiting-on-human worker; pending is not busy', () => {
+    const st = by(officeStationsFor(custom, counts, [
+      task('r', 'build', { active_run_status: 'running' }),
+      task('p', 'build', { active_run_status: 'pending' }),
+      task('q', 'build', { active_run_status: 'waiting_human' }),
+      task('arch', 'build', { active_run_status: 'running', archived: true }),
+    ], {}, runs))
+    expect(st['Agent working'].tasks!.map((t) => t.id)).toEqual(['r', 'p'])
+    expect(st['Waiting on human'].tasks!.map((t) => t.id)).toEqual(['q'])
+    expect(isBusy(st['Agent working'].tasks![0])).toBe(true)
+    expect(isBusy(st['Agent working'].tasks![1])).toBe(false)
+  })
+  it('stage-by-stage: the stage keeps its total and carries running', () => {
+    const wf = workflow(
+      NAMES.map((name, i) => label({ name, sort_order: i, agent_ignore: name === 'not_ready' ? 1 : 0, is_terminal: name === 'done' ? 1 : 0 })),
+      [tr('work', 'testing', 'agent')],
+    )
+    const st = by(officeStationsFor(wf, { work: 7 }, undefined, {}, { work: { running: 2, waiting_human: 1 } }))
+    expect(st.work).toMatchObject({ count: 7, running: 2 })
+    expect(st.review.running).toBeUndefined()
   })
 })

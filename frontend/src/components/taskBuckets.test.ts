@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bucketize } from './taskBuckets'
+import { bucketize, bucketCounts, agentStageNames } from './taskBuckets'
 import {
   composeFrame,
   actionFrameCount,
@@ -272,5 +272,27 @@ describe('composeFrame', () => {
     expect(area[1]).toBeLessThan(area[0])
     expect(area[2]).toBeLessThan(area[1])
     expect(SHADOW_ALPHA[2]).toBeLessThan(SHADOW_ALPHA[0])
+  })
+})
+
+describe('bucketCounts', () => {
+  const wf = workflow(
+    [label({ name: 'todo', agent_ignore: 1 }), label({ name: 'build' }), label({ name: 'gate' }), label({ name: 'ship', is_terminal: 1 })],
+    [{ id: 'x', workflow_id: 'wf', from_label: 'build', to_label: 'gate', trigger_type: 'agent' } as Workflow['transitions'][number]],
+  )
+  // 8 tasks in build: 2 running, 1 asking, 5 others (pending, blocked, paused, held, queued).
+  const labelCounts = { todo: 3, build: 8, gate: 4 }
+  const runCounts = { build: { running: 2, waiting_human: 1 } }
+
+  it('counts only running as working, asking as waiting on human, and keeps the totals', () => {
+    const c = bucketCounts(bucketize(wf)!, labelCounts, runCounts)
+    expect(c).toEqual({ notReady: 3, agentWorking: 2, agentWaiting: 5, waitingHuman: 5 })
+    expect(c.notReady + c.agentWorking + c.agentWaiting + c.waitingHuman).toBe(15)
+  })
+  it('without run counts every agent task is waiting', () => {
+    expect(bucketCounts(bucketize(wf)!, labelCounts)).toMatchObject({ agentWorking: 0, agentWaiting: 8, waitingHuman: 4 })
+  })
+  it('lists agent stages, excluding agent_ignore', () => {
+    expect([...agentStageNames(wf)]).toEqual(['build'])
   })
 })

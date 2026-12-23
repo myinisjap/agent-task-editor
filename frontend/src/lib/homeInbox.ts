@@ -1,7 +1,7 @@
 // Pure helpers for the Home control room: inbox row text, compact ages and
 // the station list (with human-gate flags) behind the scene legend/strip.
 import type { PolicyApprovalItem, Workflow } from '../api/client'
-import { bucketize } from '../components/taskBuckets'
+import { bucketize, agentStageNames, type RunCounts } from '../components/taskBuckets'
 import { stationsFor } from '../components/factoryStations'
 import { entryKey, entrySince, isCountedSection, orderedSectionKeys, reviewHref, SECTION_META, type InboxEntry, type InboxSections } from './inbox'
 import { isHumanGateLabel } from './humanGate'
@@ -92,10 +92,20 @@ export function formatElapsed(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-export type HomeStation = { key: string; name: string; color: string; count: number; isGate: boolean }
+export type HomeStation = {
+  key: string
+  name: string
+  color: string
+  /** Tasks at the station (stage total; grouped "Agent working" = running + waiting). */
+  count: number
+  isGate: boolean
+  /** Agent stations: how many of `count` have a running agent run. */
+  running?: number
+}
 
 /** One station per workflow label (pipeline strip), flagged by the human-gate rule. */
-export function labelStations(workflow: Workflow, counts: Record<string, number>): HomeStation[] {
+export function labelStations(workflow: Workflow, counts: Record<string, number>, runCounts: RunCounts = {}): HomeStation[] {
+  const agentStages = agentStageNames(workflow)
   return [...workflow.labels]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((l) => ({
@@ -104,6 +114,7 @@ export function labelStations(workflow: Workflow, counts: Record<string, number>
       color: l.color,
       count: counts[l.name] ?? 0,
       isGate: isHumanGateLabel(workflow, l.name),
+      running: agentStages.has(l.name) ? (runCounts[l.name]?.running ?? 0) : undefined,
     }))
 }
 
@@ -112,16 +123,36 @@ export function labelStations(workflow: Workflow, counts: Record<string, number>
  * custom workflows collapse to three buckets, of which "Waiting on human" is
  * the gate.
  */
-export function homeStations(workflow: Workflow, counts: Record<string, number>): HomeStation[] {
+export function homeStations(workflow: Workflow, counts: Record<string, number>, runCounts: RunCounts = {}): HomeStation[] {
   const idToName = new Map(workflow.labels.map((l) => [l.id, l.name]))
   const bucketed = bucketize(workflow) !== null
-  return stationsFor(workflow, counts).map((s) => ({
+  return stationsFor(workflow, counts, runCounts).map((s) => ({
     key: s.key,
     name: s.name,
     color: s.color,
     count: s.count,
+    running: s.running,
     isGate: bucketed ? s.key === 'waitingHuman' : isHumanGateLabel(workflow, idToName.get(s.key) ?? ''),
   }))
+}
+
+/**
+ * How a station's numbers read. The grouped "Agent working" station headlines
+ * only the running agents with the rest as "N waiting"; a stage in a
+ * stage-by-stage workflow headlines its total with "N running".
+ */
+export function stationReading(s: Pick<HomeStation, 'key' | 'count' | 'running'>): { headline: number; note?: string; noteKind?: 'waiting' | 'running'; title?: string } {
+  if (s.running === undefined) return { headline: s.count }
+  if (s.key === 'agentWorking') {
+    const waiting = s.count - s.running
+    return {
+      headline: s.running,
+      note: waiting > 0 ? `${waiting} waiting` : undefined,
+      noteKind: 'waiting',
+      title: `${s.running} with an agent running now. ${waiting} waiting: queued, starting, blocked, paused or held back.`,
+    }
+  }
+  return { headline: s.count, note: `${s.running} running`, noteKind: 'running', title: `${s.count} in this stage; ${s.running} with a running agent.` }
 }
 
 /** Confirm copy for undoing a policy approval; shared by the Home panel and the popup. */

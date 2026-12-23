@@ -5,7 +5,8 @@ import TaskFactory from '../TaskFactory'
 import FactoryLine from '../FactoryLine'
 import { Button, cx } from '../ui'
 import { useMediaQuery } from '../../lib/useMediaQuery'
-import { homeStations } from '../../lib/homeInbox'
+import { homeStations, stationReading } from '../../lib/homeInbox'
+import type { RunCounts } from '../taskBuckets'
 import PipelineStrip from './PipelineStrip'
 import { useSceneTasks } from './useSceneTasks'
 
@@ -50,9 +51,11 @@ function readExpanded(compact: boolean): boolean {
 type Props = {
   workflow: Workflow
   labelCounts: Record<string, number>
+  /** Per-label running / waiting_human task counts (server totals). */
+  runCounts?: RunCounts
 }
 
-export default function SceneBand({ workflow, labelCounts }: Props) {
+export default function SceneBand({ workflow, labelCounts, runCounts }: Props) {
   const compact = useMediaQuery(COMPACT_QUERY)
   const navigate = useNavigate()
   // Real tasks (kept live over the WebSocket) so the Office/Robots scene shows
@@ -73,7 +76,7 @@ export default function SceneBand({ workflow, labelCounts }: Props) {
     setMode(next)
     try { localStorage.setItem(MODE_KEY, next) } catch { /* ignore */ }
   }
-  const stations = homeStations(workflow, labelCounts)
+  const stations = homeStations(workflow, labelCounts, runCounts)
 
   return (
     <section aria-label="Scene" className="mb-4 min-w-0">
@@ -110,11 +113,12 @@ export default function SceneBand({ workflow, labelCounts }: Props) {
       {expanded ? (
         <div className="min-w-0 overflow-hidden">
           {mode === 'factory' ? (
-            <FactoryLine workflow={workflow} labelCounts={labelCounts} />
+            <FactoryLine workflow={workflow} labelCounts={labelCounts} runCounts={runCounts} />
           ) : (
             <TaskFactory
               workflow={workflow}
               labelCounts={labelCounts}
+              runCounts={runCounts}
               robots={mode === 'robots'}
               tasks={tasks}
               rateLimitedUntil={rateLimitedUntil}
@@ -123,6 +127,29 @@ export default function SceneBand({ workflow, labelCounts }: Props) {
             />
           )}
           <ul data-testid="station-legend" className="flex flex-wrap gap-2 mt-3 min-w-0">
+            {stations.map((s) => {
+              const r = stationReading(s)
+              return (
+              <li
+                key={s.key}
+                title={r.title}
+                data-gate={s.isGate && s.count > 0 ? 'true' : undefined}
+                className={cx(
+                  'flex items-center gap-2 min-w-0 rounded-lg border px-3 py-1.5',
+                  s.isGate && s.count > 0 ? 'border-gate bg-gate-soft text-gate' : 'border-border bg-surface-raised text-fg',
+                )}
+              >
+                <span aria-hidden className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
+                <span className="text-base truncate">{s.name}</span>
+                <span className="text-3xl xl:text-4xl leading-none tabular-nums font-semibold font-mono">{r.headline}</span>
+                {r.note && (
+                  <span data-testid={r.noteKind === 'waiting' ? 'station-waiting' : 'station-running'} className="text-sm text-fg-subtle whitespace-nowrap">
+                    · {r.note}
+                  </span>
+                )}
+              </li>
+              )
+            })}
             {stations.map((s) => (
               <li
                 key={s.key}
@@ -140,7 +167,7 @@ export default function SceneBand({ workflow, labelCounts }: Props) {
           </ul>
         </div>
       ) : (
-        <PipelineStrip workflow={workflow} labelCounts={labelCounts} />
+        <PipelineStrip workflow={workflow} labelCounts={labelCounts} runCounts={runCounts} />
       )}
     </section>
   )

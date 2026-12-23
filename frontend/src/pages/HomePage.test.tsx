@@ -41,7 +41,7 @@ beforeEach(() => {
   localStorage.clear()
   dashError = null
   refreshDash.mockReset()
-  dashValue = { label_counts: { review: 2 }, workflow_label_counts: {}, active_agents: [], repo_concurrency: [], cost_by_day: [] }
+  dashValue = { label_counts: { review: 2 }, workflow_label_counts: {}, workflow_label_run_counts: {}, active_agents: [], repo_concurrency: [], cost_by_day: [] }
   const old = new Date(Date.now() - 2 * 3600_000).toISOString()
   const item = { task_id: 'a', task_title: 'Approve A', repo_id: 'r', workflow_id: 'w', label: 'l', reason: 'human_gate', since: old }
   useNeedsMeStore.setState({ items: [item], byTask: {}, loaded: true, refresh: async () => {} } as never)
@@ -62,6 +62,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const renderPage = () => render(<MemoryRouter><HomePage /></MemoryRouter>)
+const legendItem = (name: string) => {
+  const li = within(screen.getByTestId('station-legend')).getAllByRole('listitem').find((el) => el.textContent?.startsWith(name))
+  if (!li) throw new Error('no legend item ' + name)
+  return li
+}
 
 describe('HomePage', () => {
   it('with a failing dashboard shows the error + Retry, still renders Needs you, and a neutral dispatch pill', () => {
@@ -125,12 +130,61 @@ describe('HomePage', () => {
 
   it('pads with free slots when a worker limit is known', () => {
     dashValue.active_agents = [agent(1)]
+    dashValue.max_workers = 3
     dashValue.repo_concurrency = [{ repo_id: 'r', repo_name: 'repo', in_use: 1, limit: 3 }]
     renderPage()
     expect(screen.getAllByTestId('running-row')).toHaveLength(1)
     expect(screen.getAllByTestId('free-slot')).toHaveLength(2)
     expect(screen.getByTestId('workers')).toHaveTextContent('Workers 1 / 3')
     expect(screen.getByText(/^1:0[56]$/)).toBeInTheDocument()
+  })
+
+  it('uses max_workers, not the per-repo limits, as the worker limit', () => {
+    dashValue.active_agents = [agent(1)]
+    dashValue.max_workers = 8
+    dashValue.repo_concurrency = [
+      { repo_id: 'a', repo_name: 'a', in_use: 1, limit: 2 },
+      { repo_id: 'b', repo_name: 'b', in_use: 0, limit: 3 },
+    ]
+    renderPage()
+    expect(screen.getByTestId('workers')).toHaveTextContent('Workers 1 / 8')
+  })
+
+  it('shows the worker limit even when no repo has runs', () => {
+    dashValue.max_workers = 4
+    renderPage()
+    expect(screen.getByTestId('workers')).toHaveTextContent('Workers 0 / 4')
+  })
+
+  it('legend: grouped workflow counts only running agents as working', () => {
+    const lbl = (name: string, extra = {}) => ({ id: name, workflow_id: 'g', name, color: '#123456', sort_order: 0, agent_ignore: 0, is_terminal: 0, ...extra })
+    useWorkflowStore.setState({
+      workflows: [{
+        id: 'g', name: 'g', description: '', created_at: '', updated_at: '',
+        labels: [lbl('backlog', { agent_ignore: 1 }), lbl('build'), lbl('ship'), lbl('qa'), lbl('fin', { is_terminal: 1 })],
+        transitions: [{ from_label: 'build', to_label: 'qa', trigger_type: 'agent', path: 'success' }],
+      }],
+      selectedId: 'g',
+    } as never)
+    dashValue.workflow_label_counts = { g: { build: 8 } }
+    dashValue.workflow_label_run_counts = { g: { build: { running: 2, waiting_human: 1 } } }
+    renderPage()
+    const item = legendItem('Agent working')
+    expect(item).toHaveTextContent('Agent working2')
+    expect(within(item).getByTestId('station-waiting')).toHaveTextContent('5 waiting')
+    expect(legendItem('Waiting on human')).toHaveTextContent('Waiting on human1')
+  })
+
+  it('legend: stage-by-stage workflow shows total plus running', () => {
+    dashValue.workflow_label_counts = { w: { work: 7 } }
+    dashValue.workflow_label_run_counts = { w: { work: { running: 2, waiting_human: 0 } } }
+    useWorkflowStore.setState({
+      workflows: [{ ...workflow, transitions: [{ from_label: 'work', to_label: 'testing', trigger_type: 'agent', path: 'success' }] }],
+    } as never)
+    renderPage()
+    const item = legendItem('Work')
+    expect(item).toHaveTextContent('Work7')
+    expect(within(item).getByTestId('station-running')).toHaveTextContent('2 running')
   })
 
   it('shows only running rows when no limit is known', () => {

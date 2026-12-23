@@ -98,18 +98,24 @@ type dashboardResponse struct {
 	// WorkflowLabelCounts is the same non-archived count broken out per
 	// workflow id, so clients can avoid mixing workflows that share label names.
 	WorkflowLabelCounts map[string]map[string]int `json:"workflow_label_counts"`
-	ActiveAgents        []activeAgentRow          `json:"active_agents"`
-	InterventionQueue   []interventionRow         `json:"intervention_queue"`
-	CostTotal           costTotals                `json:"cost_total"`
-	CostByProvider      []providerCostRow         `json:"cost_by_provider"`
-	AgentConfigStats    []agentConfigStatRow      `json:"agent_config_stats"`
-	CostByDay           []costByDayRow            `json:"cost_by_day"`
-	CostByTask          []taskCostRow             `json:"cost_by_task"`
-	CostByRepo          []repoCostRow             `json:"cost_by_repo"`
-	ClaudeUsage         claudeUsageResponse       `json:"claude_usage"`
-	RepoConcurrency     []repoConcurrencyRow      `json:"repo_concurrency"`
-	GlobalCostBudget    *globalCostBudgetView     `json:"global_cost_budget,omitempty"`
-	Today               todayStats                `json:"today"`
+	// WorkflowLabelRunCounts breaks non-archived tasks that have a running or
+	// waiting_human active run down per workflow id and label. Other tasks in
+	// a label (pending, blocked, paused, held) are total minus these.
+	WorkflowLabelRunCounts map[string]map[string]labelRunCounts `json:"workflow_label_run_counts"`
+	// MaxWorkers is the global MAX_WORKERS worker-pool size.
+	MaxWorkers        int                   `json:"max_workers"`
+	ActiveAgents      []activeAgentRow      `json:"active_agents"`
+	InterventionQueue []interventionRow     `json:"intervention_queue"`
+	CostTotal         costTotals            `json:"cost_total"`
+	CostByProvider    []providerCostRow     `json:"cost_by_provider"`
+	AgentConfigStats  []agentConfigStatRow  `json:"agent_config_stats"`
+	CostByDay         []costByDayRow        `json:"cost_by_day"`
+	CostByTask        []taskCostRow         `json:"cost_by_task"`
+	CostByRepo        []repoCostRow         `json:"cost_by_repo"`
+	ClaudeUsage       claudeUsageResponse   `json:"claude_usage"`
+	RepoConcurrency   []repoConcurrencyRow  `json:"repo_concurrency"`
+	GlobalCostBudget  *globalCostBudgetView `json:"global_cost_budget,omitempty"`
+	Today             todayStats            `json:"today"`
 }
 
 // repoCostRow is a per-repo token/cost rollup (see SumUsageByRepo), the
@@ -300,6 +306,26 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		wfCounts[lc.WorkflowID][lc.Label] = int(lc.Count)
 	}
 
+	runStatusCounts, err := h.q.CountActiveRunStatusByWorkflowLabel(ctx)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	wfRunCounts := make(map[string]map[string]labelRunCounts)
+	for _, rc := range runStatusCounts {
+		if wfRunCounts[rc.WorkflowID] == nil {
+			wfRunCounts[rc.WorkflowID] = make(map[string]labelRunCounts)
+		}
+		c := wfRunCounts[rc.WorkflowID][rc.Label]
+		switch rc.Status {
+		case "running":
+			c.Running = int(rc.Count)
+		case "waiting_human":
+			c.WaitingHuman = int(rc.Count)
+		}
+		wfRunCounts[rc.WorkflowID][rc.Label] = c
+	}
+
 	activeRuns, err := h.q.ListActiveAgentRuns(ctx)
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -462,11 +488,13 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSON(w, http.StatusOK, dashboardResponse{
-		Today:               today,
-		LabelCounts:         counts,
-		WorkflowLabelCounts: wfCounts,
-		ActiveAgents:        activeRows,
-		InterventionQueue:   interventionRows,
+		Today:                  today,
+		LabelCounts:            counts,
+		WorkflowLabelCounts:    wfCounts,
+		WorkflowLabelRunCounts: wfRunCounts,
+		MaxWorkers:             h.maxWorkers,
+		ActiveAgents:           activeRows,
+		InterventionQueue:      interventionRows,
 		CostTotal: costTotals{
 			InputTokens:  usageTotal.InputTokens,
 			OutputTokens: usageTotal.OutputTokens,
@@ -873,4 +901,9 @@ func (h *DashboardHandler) claudeUsage(ctx context.Context) claudeUsageResponse 
 	h.usageMu.Unlock()
 
 	return result
+}
+
+type labelRunCounts struct {
+	Running      int `json:"running"`
+	WaitingHuman int `json:"waiting_human"`
 }
