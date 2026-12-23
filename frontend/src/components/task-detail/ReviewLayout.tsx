@@ -17,6 +17,7 @@ import { isReviewSource } from '../../lib/prReview'
 import DesignTab from '../design/DesignTab'
 import DesignApprovePanel from '../design/DesignApprovePanel'
 import { DesignCriticCard, DesignRevisionRunsCard, useDesignRevisions } from '../design/DesignReviewRail'
+import AutoMergeBadge from '../shared/AutoMergeBadge'
 
 type MainTab = 'plan' | 'diff' | 'logs' | 'details' | 'design'
 
@@ -130,7 +131,7 @@ export default function ReviewLayout({
   )
 
   const phone = variant === 'phone'
-  const stateChip = autoApproving ? (
+  const baseChip = autoApproving ? (
     <Badge tone="success" data-testid="review-state-chip">
       Auto-approving <AutonomyCountdown dueAt={autoApproving.dueAt} />
     </Badge>
@@ -138,6 +139,12 @@ export default function ReviewLayout({
     <Badge tone="warning" data-testid="review-state-chip">
       Waiting for your review
     </Badge>
+  )
+  const stateChip = (
+    <>
+      {baseChip}
+      <AutoMergeBadge autoMerge={task.auto_merge} />
+    </>
   )
   const holdButton = (cls: string) => (autoApproving && onHold ? (
     <Button size="sm" variant="secondary" onClick={onHold} className={cls}>Hold</Button>
