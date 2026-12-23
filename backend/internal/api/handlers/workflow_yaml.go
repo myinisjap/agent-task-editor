@@ -388,6 +388,7 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	recheckPendingAutonomy("")
 
 	resp, err := h.buildResponse(r, wf)
 	if err != nil {

@@ -34,6 +34,11 @@ UPDATE autonomy_decisions
 SET outcome = ?1, note = COALESCE(?2, note), outcome_at = ?3, outcome_actor = ?4
 WHERE id = ?5;
 
+-- name: CancelPendingAutonomy :execrows
+UPDATE autonomy_decisions
+SET outcome = ?1, note = ?2, outcome_at = ?3, outcome_actor = 'policy'
+WHERE id = ?4 AND outcome = 'pending';
+
 -- name: HoldPendingAutonomy :execrows
 UPDATE autonomy_decisions
 SET outcome = 'held', outcome_at = ?1, outcome_actor = ?2

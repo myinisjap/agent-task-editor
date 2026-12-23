@@ -154,6 +154,7 @@ func (h *AutonomyProposalsHandler) Accept(w http.ResponseWriter, r *http.Request
 		h.decisionErr(w, err)
 		return
 	}
+	recheckPendingAutonomy("")
 	JSON(w, http.StatusCreated, map[string]any{"proposal": toRuleProposalResponse(p), "rule": toAskRuleResponse(rule)})
 }
 
