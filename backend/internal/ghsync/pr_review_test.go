@@ -124,7 +124,7 @@ func TestIngestPRFeedback_ChangesRequestedReview_AppendsFeedback(t *testing.T) {
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
@@ -138,7 +138,7 @@ func TestIngestPRFeedback_ChangesRequestedReview_AppendsFeedback(t *testing.T) {
 	}
 
 	// Re-sweep with the same reviews: no duplicate feedback should be appended.
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 	run2, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestIngestPRFeedback_FailedChecks_AppendsFeedback(t *testing.T) {
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestIngestPRFeedback_FailedChecks_AppendsFeedback(t *testing.T) {
 	}
 
 	// Re-sweep with the same failing check on the same commit: no duplicate append.
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 	run2, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestIngestPRFeedback_InlineComments_DedupedAcrossSweeps(t *testing.T) {
 	task := newTestTask(t, q, repoID, wfID, label, "feature-branch", "", "pushed", "")
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	comments, err := q.ListOpenTaskReviewComments(ctx, task.ID)
 	if err != nil {
@@ -223,7 +223,7 @@ func TestIngestPRFeedback_InlineComments_DedupedAcrossSweeps(t *testing.T) {
 	}
 
 	// Re-sweep: the same comment ID should not be inserted again.
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 	comments2, err := q.ListOpenTaskReviewComments(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestIngestReviewComments_SkipsUntrustedAuthor(t *testing.T) {
 	task := newTestTask(t, q, repoID, wfID, label, "feature-branch", "", "pushed", "")
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	comments, err := q.ListOpenTaskReviewComments(ctx, task.ID)
 	if err != nil {
@@ -301,7 +301,7 @@ func TestIngestReviews_SkipsUntrustedAuthor(t *testing.T) {
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
@@ -356,7 +356,7 @@ func TestIngestPRFeedback_NoAutoTransitionOnUntrustedOnlyFeedback(t *testing.T) 
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -430,7 +430,7 @@ func TestIngestPRFeedback_HeadSHAChange_DoesNotReplayOldReviews(t *testing.T) {
 		return forge.PRHead{Number: 1, HeadSHA: headSHA, State: "pr_open", URL: "https://github.com/acme/widgets/pull/1", UpdatedAt: updatedAt}
 	}
 
-	s.ingestPRFeedback(ctx, task, repo, head())
+	_ = s.ingestPRFeedback(ctx, task, repo, head())
 	run1, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
 		t.Fatal(err)
@@ -447,7 +447,7 @@ func TestIngestPRFeedback_HeadSHAChange_DoesNotReplayOldReviews(t *testing.T) {
 	// (r1, same SubmittedAt as before).
 	headSHA = "sha2"
 	updatedAt = "2024-01-02T00:00:00Z"
-	s.ingestPRFeedback(ctx, task, repo, head())
+	_ = s.ingestPRFeedback(ctx, task, repo, head())
 
 	run2, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 	if err != nil {
@@ -502,7 +502,7 @@ func TestIngestPRFeedback_AutoTransition_EnabledOnRepo(t *testing.T) {
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -547,7 +547,7 @@ func TestIngestPRFeedback_AutoTransition_DisabledOnRepo_NoOp(t *testing.T) {
 	task = seedRunForTask(t, q, task.ID)
 	repo := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}
 
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -590,14 +590,14 @@ func TestIngestPRFeedback_UnchangedPR_SkipsReviewsCommentsFetch(t *testing.T) {
 	head := forge.PRHead{Number: 1, HeadSHA: "sha1", State: "pr_open", URL: "https://github.com/acme/widgets/pull/1", UpdatedAt: "2024-01-01T00:00:00Z"}
 
 	// First sweep: nothing has been ingested yet, so the gate fetches.
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 	if reviewCalls != 1 || commentCalls != 1 || checkCalls != 1 {
 		t.Fatalf("expected 1 call each on first sweep, got reviews=%d comments=%d checks=%d", reviewCalls, commentCalls, checkCalls)
 	}
 
 	// Second sweep: same head, same UpdatedAt (checkPollFloor hasn't
 	// elapsed) — nothing should be fetched again.
-	s.ingestPRFeedback(ctx, task, repo, head)
+	_ = s.ingestPRFeedback(ctx, task, repo, head)
 	if reviewCalls != 1 || commentCalls != 1 || checkCalls != 1 {
 		t.Fatalf("expected still 1 call each on second (unchanged) sweep, got reviews=%d comments=%d checks=%d", reviewCalls, commentCalls, checkCalls)
 	}
@@ -652,7 +652,7 @@ func TestIngestReviewComments_SkipsOwnReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.ingestReviewComments(ctx, task, repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}, 1, slog.Default())
+	_, _ = s.ingestReviewComments(ctx, task, repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID)}, 1, slog.Default())
 
 	all, err := q.ListTaskReviewComments(ctx, task.ID)
 	if err != nil {
@@ -676,14 +676,14 @@ func TestIngestFailedChecks_ClearsFingerprintWhenGreen(t *testing.T) {
 	s, _, _ := newTestSyncerFull(t, nil, nil, nil, getChecks, false)
 	state := &gen.TaskPrReviewState{}
 	log := slog.Default()
-	if ok, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, log); !ok || len(parts) == 0 {
-		t.Fatalf("first failing sweep: ok=%v parts=%v", ok, parts)
+	if parts, err := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, log); err != nil || len(parts) == 0 {
+		t.Fatalf("first failing sweep: err=%v parts=%v", err, parts)
 	}
 	if state.LastFailedCheckSha == nil || *state.LastFailedCheckSha != "sha1|ci" {
 		t.Fatalf("fingerprint = %v, want sha1|ci", state.LastFailedCheckSha)
 	}
 	failing = false
-	if ok, _ := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, log); !ok {
+	if _, err := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, log); err != nil {
 		t.Fatal("green sweep not ok")
 	}
 	if state.LastFailedCheckSha != nil {
@@ -709,7 +709,7 @@ func TestIngestFailedChecks_WithDetail(t *testing.T) {
 		return forge.CheckDetail{FailedSteps: []string{"Run tests"}, LogExcerpt: "--- FAIL: TestFoo"}, nil
 	})
 	state := &gen.TaskPrReviewState{}
-	_, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	parts, _ := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
 	if len(parts) != 1 {
 		t.Fatalf("parts = %v", parts)
 	}
@@ -719,7 +719,7 @@ func TestIngestFailedChecks_WithDetail(t *testing.T) {
 		}
 	}
 	// Dedupe: second sweep neither surfaces nor fetches.
-	_, parts = s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	parts, _ = s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
 	if len(parts) != 0 || calls != 1 {
 		t.Fatalf("second sweep parts=%v calls=%d", parts, calls)
 	}
@@ -731,10 +731,10 @@ func TestIngestFailedChecks_DetailErrorFallsBack(t *testing.T) {
 		return forge.CheckDetail{}, errors.New("403")
 	})
 	state := &gen.TaskPrReviewState{}
-	ok, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	parts, err := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
 	want := "GitHub Actions — failed checks on the current commit:\n- build (fail): https://x/job/1"
-	if !ok || len(parts) != 1 || parts[0] != want {
-		t.Fatalf("ok=%v parts=%q", ok, parts)
+	if err != nil || len(parts) != 1 || parts[0] != want {
+		t.Fatalf("err=%v parts=%q", err, parts)
 	}
 	if state.LastFailedCheckSha == nil || *state.LastFailedCheckSha != "sha1|build" {
 		t.Fatalf("fingerprint = %v", state.LastFailedCheckSha)
@@ -754,7 +754,7 @@ func TestIngestFailedChecks_TotalCapAndCancelled(t *testing.T) {
 		return forge.CheckDetail{LogExcerpt: strings.Repeat("x", n)}, nil
 	})
 	state := &gen.TaskPrReviewState{}
-	_, parts := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
+	parts, _ := s.ingestFailedChecks(context.Background(), gen.Task{}, repoInfo{}, 1, "sha1", state, slog.Default())
 	if strings.Join(fetched, ",") != "a,b" {
 		t.Fatalf("fetched %v (budgets %v); want a,b only", fetched, budgets)
 	}

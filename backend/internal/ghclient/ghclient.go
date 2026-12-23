@@ -231,6 +231,18 @@ type apiError struct {
 	Body   string
 	Method string
 	Path   string
+
+	rateLimited bool
+	retryAt     time.Time
+}
+
+func (e *apiError) HTTPStatus() int    { return e.Status }
+func (e *apiError) RateLimited() bool  { return e.rateLimited }
+func (e *apiError) RetryAt() time.Time { return e.retryAt }
+
+func newAPIError(resp *http.Response, body []byte, method, path string) *apiError {
+	limited, at := forge.RateLimitInfo(resp.StatusCode, resp.Header, body, time.Now())
+	return &apiError{Status: resp.StatusCode, Body: string(body), Method: method, Path: path, rateLimited: limited, retryAt: at}
 }
 
 func (e *apiError) Error() string {
@@ -282,7 +294,7 @@ func apiDo(ctx context.Context, method, path string, payload any) ([]byte, strin
 		return nil, "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", &apiError{Status: resp.StatusCode, Body: string(body), Method: method, Path: path}
+		return nil, "", newAPIError(resp, body, method, path)
 	}
 	return body, nextLink(resp.Header.Get("Link")), nil
 }
@@ -308,7 +320,7 @@ func apiGetText(ctx context.Context, path string, keepTail int) ([]byte, error) 
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &apiError{Status: resp.StatusCode, Body: string(b), Method: http.MethodGet, Path: path}
+		return nil, newAPIError(resp, b, http.MethodGet, path)
 	}
 	var tail []byte
 	buf := make([]byte, 64*1024)
@@ -424,6 +436,9 @@ func listPRsForBranch(ctx context.Context, repoName, branch string) (*rawPR, err
 	q.Set("per_page", "1")
 	body, _, err := apiDo(ctx, http.MethodGet, repoPath(repoName)+"/pulls?"+q.Encode(), nil)
 	if err != nil {
+		if isStatus(err, http.StatusNotFound) {
+			return nil, fmt.Errorf("%w: %w", forge.ErrRepoNotFound, err)
+		}
 		return nil, err
 	}
 	var prs []rawPR

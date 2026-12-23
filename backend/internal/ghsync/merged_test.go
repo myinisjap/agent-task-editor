@@ -78,7 +78,7 @@ func TestSyncTask_MergedMovesWaitingTaskToTerminalLabel(t *testing.T) {
 	setActiveRun(t, q, task.ID, "waiting_human")
 	task, _ = q.GetTask(ctx, task.ID)
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
 
 	got, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestSyncTask_MergedLeavesTaskWithLiveRun(t *testing.T) {
 	runID := setActiveRun(t, q, task.ID, "running")
 	task, _ = q.GetTask(ctx, task.ID)
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
 
 	got, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -131,7 +131,7 @@ func TestSyncTask_MergedWithoutEngineLeavesLabel(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, t.TempDir(), ghURL())
 	task := newTestTask(t, q, repoID, wfID, "work", "", "", "pr_open", "")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets"})
 
 	if got, _ := q.GetTask(ctx, task.ID); got.Label != "work" {
 		t.Errorf("label = %q, want work", got.Label)
@@ -202,7 +202,7 @@ func TestSyncTask_MergedDuringLiveRun_DefersCleanupThenRetries(t *testing.T) {
 	runID := setActiveRun(t, q, task.ID, "running")
 	task, _ = q.GetTask(ctx, task.ID)
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	got, _ := q.GetTask(ctx, task.ID)
 	if got.GitState != "pr_merged" {
@@ -250,7 +250,7 @@ func TestSyncTask_MergedDirtyWorktree_Deferred(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	if _, err := os.Stat(wtPath); err != nil {
 		t.Errorf("dirty worktree must survive: %v", err)
@@ -267,7 +267,7 @@ func TestSyncTask_MergedUnpushedCommitAfterHead_Deferred(t *testing.T) {
 	sha = commitInWorktree(t, wtPath, "work.txt")
 	commitInWorktree(t, wtPath, "after-merge.txt")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	if _, err := os.Stat(wtPath); err != nil {
 		t.Errorf("worktree with unpushed commit must survive: %v", err)
@@ -284,7 +284,7 @@ func TestSyncTask_MergedSquashStyle_CleanedUpImmediately(t *testing.T) {
 	// Tip == PR head, commits not reachable from base (squash merge).
 	sha = commitInWorktree(t, wtPath, "work.txt")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
 		t.Errorf("worktree should be removed, stat err = %v", err)

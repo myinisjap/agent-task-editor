@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -90,6 +91,10 @@ type Syncer struct {
 	// directly, bypassing New.
 	backoffMu sync.Mutex
 	backoff   map[string]*repoBackoff
+	// taskBackoff is the per-task analogue: a task whose own PR lookup keeps
+	// failing (while its repo is healthy) waits out a growing delay without
+	// delaying its neighbours. Guarded by backoffMu; nil-safe.
+	taskBackoff map[string]*repoBackoff
 
 	// syncMu serializes syncTask between the polling sweep and
 	// webhook-triggered refreshes so they never process one task concurrently.
@@ -118,13 +123,14 @@ type Syncer struct {
 // a given repo's remote, not just GitHub.
 func New(db *sql.DB, hub Publisher, interval time.Duration, engine *workflow.Engine) *Syncer {
 	return &Syncer{
-		q:        gen.New(db),
-		hub:      hub,
-		interval: interval,
-		wb:       writeback.New(gen.New(db)),
-		engine:   engine,
-		debounce: webhookDebounce,
-		backoff:  map[string]*repoBackoff{},
+		q:           gen.New(db),
+		hub:         hub,
+		interval:    interval,
+		wb:          writeback.New(gen.New(db)),
+		engine:      engine,
+		debounce:    webhookDebounce,
+		backoff:     map[string]*repoBackoff{},
+		taskBackoff: map[string]*repoBackoff{},
 		getPRHead: func(ctx context.Context, repo repoInfo, branch string) (forge.PRHead, error) {
 			return repo.forge.PRHead(ctx, repo.ghName, branch)
 		},
@@ -196,58 +202,100 @@ func (s *Syncer) sweep(ctx context.Context) {
 	}
 
 	// Build a per-repo cache of resolved repo info to avoid repeated DB queries.
-	repoCache := map[string]repoInfo{} // repoID -> repoInfo (ghName == "" => no registered forge recognises this repo's remote)
+	// Group tasks by repo, keeping first-seen repo order and the per-repo
+	// newest-first order from the query.
+	var repoOrder []string
+	byRepo := map[string][]gen.Task{}
+	eligible := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		eligible[task.ID] = true
+		if _, seen := byRepo[task.RepoID]; !seen {
+			repoOrder = append(repoOrder, task.RepoID)
+		}
+		byRepo[task.RepoID] = append(byRepo[task.RepoID], task)
+	}
+	s.pruneTaskBackoff(eligible)
 
 	now := time.Now()
-	// recordedThisSweep dedupes backoff bookkeeping to at most one
-	// success/failure recorded per repo per sweep, no matter how many of the
-	// repo's tasks are visited — otherwise a repo with N eligible tasks would
-	// rack up N failures (and hit the backoff cap) from a single bad sweep.
-	// Sweep-scoped on purpose: it must not survive past this one sweep call.
-	recordedThisSweep := map[string]bool{}
-	backedOffRepos := map[string]bool{}
-
+	backedOffRepos := 0
 	checked := 0
 	skippedBackoff := 0
-	for _, task := range tasks {
-		// Resolve the repo's forge name/implementation and local path (cached).
-		info, ok := repoCache[task.RepoID]
-		if !ok {
-			info = s.resolveRepoInfo(ctx, task.RepoID)
-			repoCache[task.RepoID] = info
-		}
+	skippedTaskBackoff := 0
+
+	for _, repoID := range repoOrder {
+		repoTasks := byRepo[repoID]
+		info := s.resolveRepoInfo(ctx, repoID)
 		if info.ghName == "" {
 			continue // no registered forge recognises this repo's remote
 		}
 
-		if s.backoffActive(task.RepoID, now) {
-			skippedBackoff++
-			if !backedOffRepos[task.RepoID] {
-				backedOffRepos[task.RepoID] = true
-				failures, remaining := s.backoffStatus(task.RepoID, now)
-				log.Info("ghsync: repo in error backoff, skipping this sweep",
-					"repo_id", task.RepoID, "consecutive_failures", failures, "retry_in", remaining)
-			}
+		// The repo's back-off is decided once, before any of its tasks run, so
+		// a failure inside this sweep can never hide the repo's other tasks.
+		if s.backoffActive(repoID, now) {
+			backedOffRepos++
+			skippedBackoff += len(repoTasks)
+			failures, remaining := s.backoffStatus(repoID, now)
+			log.Info("ghsync: repo in error backoff, skipping this sweep",
+				"repo_id", repoID, "consecutive_failures", failures, "retry_in", remaining)
 			continue
 		}
 
-		checked++
-		s.syncMu.Lock()
-		ok = s.syncTask(ctx, task, info)
-		s.syncMu.Unlock()
-		if !recordedThisSweep[task.RepoID] {
-			recordedThisSweep[task.RepoID] = true
-			if ok {
-				s.recordForgeSuccess(task.RepoID)
-			} else {
-				s.recordForgeFailure(task.RepoID, now)
+		attempted, succeeded := 0, 0
+		var repoErr error
+		var repoKind forge.RepoWideKind
+		var repoRetryAt time.Time
+		var repoErrTask gen.Task
+		for _, task := range repoTasks {
+			if ctx.Err() != nil {
+				return // shutdown: record nothing
 			}
+			if s.taskBackoffActive(task.ID, now) {
+				skippedTaskBackoff++
+				continue
+			}
+			attempted++
+			checked++
+			s.syncMu.Lock()
+			err := s.syncTask(ctx, task, info)
+			s.syncMu.Unlock()
+			if err == nil {
+				succeeded++
+				s.clearTaskBackoff(task.ID)
+				continue
+			}
+			if ctx.Err() != nil {
+				return // cancelled mid-call: not a forge failure
+			}
+			if kind, retryAt := forge.ClassifyRepoWide(err); kind != "" {
+				repoErr, repoKind, repoRetryAt, repoErrTask = err, kind, retryAt, task
+				break // repo-wide: stop this repo only
+			}
+			s.recordTaskFailure(task.ID, now)
+			n, wait := s.taskBackoffStatus(task.ID, now)
+			log.Warn("ghsync: PR check failed for task",
+				"repo_id", repoID, "task_id", task.ID, "branch", task.Branch, "pr", task.PrUrl,
+				"reason", err, "consecutive_failures", n, "retry_in", wait)
+		}
+
+		// One result per repo.
+		switch {
+		case repoErr != nil:
+			s.recordRepoFailure(repoID, now, repoRetryAt)
+			_, wait := s.backoffStatus(repoID, now)
+			log.Warn("ghsync: repo-wide forge error, stopping repo for this sweep",
+				"repo_id", repoID, "task_id", repoErrTask.ID, "pr", repoErrTask.PrUrl,
+				"kind", repoKind, "reason", repoErr, "retry_in", wait)
+		case attempted > 0 && succeeded == 0:
+			s.recordRepoFailure(repoID, now, time.Time{})
+		case succeeded > 0:
+			s.recordForgeSuccess(repoID)
 		}
 	}
 
-	metrics.GhsyncReposBackedOff.Set(float64(len(backedOffRepos)))
+	metrics.GhsyncReposBackedOff.Set(float64(backedOffRepos))
 	s.retryMergeCleanups(ctx)
-	log.Info("ghsync: sweep done", "total_tasks", len(tasks), "checked", checked, "skipped_backoff", skippedBackoff)
+	log.Info("ghsync: sweep done", "total_tasks", len(tasks), "checked", checked,
+		"skipped_backoff", skippedBackoff, "skipped_task_backoff", skippedTaskBackoff)
 }
 
 // repoInfo holds the resolved details for a task's repo needed during a sweep.
@@ -296,29 +344,31 @@ func (s *Syncer) resolveRepoInfo(ctx context.Context, repoID string) repoInfo {
 // was two near-identical calls (getPR + getPRHead); see the getPRHead field's
 // doc comment.
 //
-// Returns ok=false if the getPRHead call itself failed or any forge call
-// inside ingestPRFeedback failed, so the caller (sweep) can feed per-repo
-// consecutive-error backoff (see backoff.go); ok=true (including when
-// ingestPRFeedback was never called, e.g. prNumber == 0) otherwise.
-func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) (ok bool) {
+// Returns the first forge error (wrapped with the failing operation) if the
+// getPRHead call or any forge call inside ingestPRFeedback / auto-merge
+// failed, so the caller can classify it and feed back-off bookkeeping (see
+// backoff.go); nil otherwise. The remaining steps still run after a
+// feedback/auto-merge error. The caller logs the error; syncTask does not.
+func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) error {
 	log := slog.With("component", "ghsync", "task_id", task.ID)
 	head, err := s.getPRHead(ctx, repo, task.Branch)
 	if err != nil {
-		log.Warn("ghsync: get PR head", "branch", task.Branch, "err", err)
-		return false
+		return fmt.Errorf("get PR head (branch %s): %w", task.Branch, err)
 	}
-	ok = true
+	var firstErr error
 
 	if head.Number != 0 {
-		if !s.ingestPRFeedback(ctx, task, repo, head) {
-			ok = false
+		if err := s.ingestPRFeedback(ctx, task, repo, head); err != nil {
+			firstErr = err
 		}
 	}
 
 	if head.Number != 0 && head.State == "pr_open" {
-		decision, amOK := s.reconcileAutoMerge(ctx, task, repo, head)
-		if !amOK {
-			ok = false
+		decision, amErr := s.reconcileAutoMerge(ctx, task, repo, head)
+		if amErr != nil {
+			if firstErr == nil {
+				firstErr = amErr
+			}
 		} else {
 			s.routeTerminalPRToFixer(ctx, task, repo, head, decision)
 		}
@@ -326,7 +376,7 @@ func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) (ok
 
 	state := head.State
 	if state == task.GitState {
-		return ok // no git-state change — nothing further to do
+		return firstErr // no git-state change — nothing further to do
 	}
 
 	// Persist the new state, and the PR URL when the live query surfaced one.
@@ -343,7 +393,7 @@ func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) (ok
 	})
 	if err != nil {
 		log.Warn("ghsync: update git state", "err", err)
-		return ok
+		return firstErr
 	}
 
 	log.Info("ghsync: git state updated", "old_state", task.GitState, "new_state", state)
@@ -393,7 +443,7 @@ func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) (ok
 		s.tryMergedCleanup(ctx, task.ID, repo.path, head.HeadSHA)
 		s.finishMergedTask(ctx, updated, log)
 	}
-	return ok
+	return firstErr
 }
 
 // funcSource adapts the Syncer's overridable forge getters to automerge.Source.
@@ -414,17 +464,17 @@ func (f funcSource) PRReviews(ctx context.Context, n int) ([]forge.Review, error
 // whose PR is open and, when eligible, queues the merge through the workflow
 // engine's side-effect outbox. It runs on every PR refresh (polling sweep and
 // webhook alike), never in a loop of its own. A no-op for repos with
-// auto_merge_mode off. Returns false if a forge call failed (for backoff).
-func (s *Syncer) reconcileAutoMerge(ctx context.Context, task gen.Task, repo repoInfo, head forge.PRHead) (automerge.Decision, bool) {
+// auto_merge_mode off. Returns an error if a forge call failed (for backoff).
+func (s *Syncer) reconcileAutoMerge(ctx context.Context, task gen.Task, repo repoInfo, head forge.PRHead) (automerge.Decision, error) {
 	if s.q == nil || s.getChecks == nil || s.getReviews == nil {
-		return automerge.Decision{}, true
+		return automerge.Decision{}, nil
 	}
 	if automerge.Mode(repo.repo) != automerge.ModeWhenGreen {
 		// Off: drop any stale verdict left from when it was on.
 		if _, err := s.q.DeleteTaskAutoMerge(ctx, task.ID); err != nil {
 			slog.Warn("ghsync: clear auto-merge state", "task_id", task.ID, "err", err)
 		}
-		return automerge.Decision{}, true
+		return automerge.Decision{}, nil
 	}
 	var enq automerge.Enqueuer
 	if s.engine != nil {
@@ -436,10 +486,9 @@ func (s *Syncer) reconcileAutoMerge(ctx context.Context, task gen.Task, repo rep
 	}
 	decision, err := automerge.Reconcile(ctx, s.q, enq, s.hub, funcSource{s: s, repo: repo}, repo.forge, task, repo.repo, head)
 	if err != nil {
-		slog.Warn("ghsync: auto-merge evaluation failed", "task_id", task.ID, "err", err)
-		return automerge.Decision{}, false
+		return automerge.Decision{}, fmt.Errorf("auto-merge evaluation: %w", err)
 	}
-	return decision, true
+	return decision, nil
 }
 
 // tryMergedCleanup removes a merged task's worktree (if any is still

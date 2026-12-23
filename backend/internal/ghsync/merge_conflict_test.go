@@ -85,7 +85,7 @@ func (f *conflictFixture) sweep(t *testing.T, prState string) {
 	f.task = task
 	head := *f.head
 	head.State = prState
-	f.s.ingestPRFeedback(ctx, task, f.repo, head)
+	_ = f.s.ingestPRFeedback(ctx, task, f.repo, head)
 }
 
 // feedback returns the current agent run's accumulated feedback text.

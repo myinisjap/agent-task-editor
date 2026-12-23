@@ -152,7 +152,7 @@ func TestSyncer_DispatchesToResolvedForge_NotHardcodedToGitHub(t *testing.T) {
 		t.Fatalf("expected repoInfo.forge to be the registered fake forge, got %#v", repo.forge)
 	}
 
-	s.syncTask(context.Background(), task, repo)
+	_ = s.syncTask(context.Background(), task, repo)
 
 	if len(fake.calls) == 0 {
 		t.Fatal("expected the fake forge's methods to be called by syncTask, but none were")
@@ -235,7 +235,7 @@ func TestIngestReviewComments_TagsSourceWithResolvedForgeName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getPRHead: %v", err)
 	}
-	s.ingestPRFeedback(context.Background(), task, repo, head)
+	_ = s.ingestPRFeedback(context.Background(), task, repo, head)
 
 	comments, err := q.ListOpenTaskReviewComments(context.Background(), task.ID)
 	if err != nil {
