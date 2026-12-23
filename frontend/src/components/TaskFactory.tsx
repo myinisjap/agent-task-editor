@@ -24,12 +24,14 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { Task, Workflow } from '../api/client'
 import { wsClient } from '../api/ws'
 import { OfficeScene } from './officeScene'
+import type { RunCounts } from './taskBuckets'
 import { officeStationsFor, sceneTaskStatus } from './officeStations'
 import { loadOfficeSheets } from './officeSheets'
 
 export default function TaskFactory({
   workflow,
   labelCounts,
+  runCounts,
   robots = false,
   zoom = 'auto',
   tasks,
@@ -39,6 +41,8 @@ export default function TaskFactory({
 }: {
   workflow: Workflow
   labelCounts: Record<string, number>
+  // Per-label running / waiting_human counts (server totals). Absent = no run split.
+  runCounts?: RunCounts
   robots?: boolean
   zoom?: number | 'auto'
   // Real tasks (task mode: one worker per task). Absent = count-only scene.
@@ -60,13 +64,13 @@ export default function TaskFactory({
   // Rebuild station layout whenever the workflow or counts change. Signature
   // string keeps this cheap and avoids re-running on unrelated renders.
   const stations = useMemo(
-    () => officeStationsFor(workflow, labelCounts, tasks, { rateLimitedUntil, now }),
-    [workflow, labelCounts, tasks, rateLimitedUntil, now],
+    () => officeStationsFor(workflow, labelCounts, tasks, { rateLimitedUntil, now }, runCounts),
+    [workflow, labelCounts, runCounts, tasks, rateLimitedUntil, now],
   )
   // layoutSig drives the loop/resize effect; taskSig adds the per-task fields
   // and only re-syncs the scene (never restarts the RAF loop).
   const layoutSig = stations
-    .map((s) => `${s.key}:${s.count}:${s.action}:${s.color}:${s.gate ? 1 : 0}:${s.terminal ? 1 : 0}`)
+    .map((s) => `${s.key}:${s.count}:${s.running ?? ''}:${s.action}:${s.color}:${s.gate ? 1 : 0}:${s.terminal ? 1 : 0}`)
     .join('|')
   const taskSig =
     layoutSig +

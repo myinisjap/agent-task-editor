@@ -123,6 +123,52 @@ func (q *Queries) ClearTaskMergeCleanupPending(ctx context.Context, taskID strin
 	return err
 }
 
+const countActiveRunStatusByWorkflowLabel = `-- name: CountActiveRunStatusByWorkflowLabel :many
+SELECT t.workflow_id, t.label, r.status, COUNT(*) AS count
+FROM tasks t
+JOIN agent_runs r ON r.id = t.active_agent_run_id
+WHERE t.archived = 0 AND r.status IN ('running', 'waiting_human')
+GROUP BY t.workflow_id, t.label, r.status
+`
+
+type CountActiveRunStatusByWorkflowLabelRow struct {
+	WorkflowID string `json:"workflow_id"`
+	Label      string `json:"label"`
+	Status     string `json:"status"`
+	Count      int64  `json:"count"`
+}
+
+// Per-(workflow, label, active-run status) counts of non-archived tasks whose
+// active run lock points at a running or waiting_human run, for Home's
+// "Agent working" (running only) and "Waiting on human" split.
+func (q *Queries) CountActiveRunStatusByWorkflowLabel(ctx context.Context) ([]CountActiveRunStatusByWorkflowLabelRow, error) {
+	rows, err := q.db.QueryContext(ctx, countActiveRunStatusByWorkflowLabel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountActiveRunStatusByWorkflowLabelRow
+	for rows.Next() {
+		var i CountActiveRunStatusByWorkflowLabelRow
+		if err := rows.Scan(
+			&i.WorkflowID,
+			&i.Label,
+			&i.Status,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countActiveRunsByRepo = `-- name: CountActiveRunsByRepo :many
 SELECT t.repo_id, COUNT(*) AS in_use
 FROM tasks t

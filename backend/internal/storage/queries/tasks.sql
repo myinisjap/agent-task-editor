@@ -11,6 +11,16 @@ FROM tasks
 WHERE archived = 0
 GROUP BY workflow_id, label;
 
+-- name: CountActiveRunStatusByWorkflowLabel :many
+-- Per-(workflow, label, active-run status) counts of non-archived tasks whose
+-- active run lock points at a running or waiting_human run, for Home's
+-- "Agent working" (running only) and "Waiting on human" split.
+SELECT t.workflow_id, t.label, r.status, COUNT(*) AS count
+FROM tasks t
+JOIN agent_runs r ON r.id = t.active_agent_run_id
+WHERE t.archived = 0 AND r.status IN ('running', 'waiting_human')
+GROUP BY t.workflow_id, t.label, r.status;
+
 -- name: ListTaskTitlesByIDs :many
 -- Titles for a specific set of task ids, e.g. resolving the top-N-by-cost
 -- table on the dashboard without pulling every column of every task row.

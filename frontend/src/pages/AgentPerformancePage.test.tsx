@@ -35,6 +35,8 @@ const dashboard: Dashboard = {
   today: { done_count: 0, verify_total: 0, verify_passed: 0, runs_started: 0 },
   label_counts: {},
   workflow_label_counts: {},
+  workflow_label_run_counts: {},
+  max_workers: 4,
   active_agents: [],
   intervention_queue: [],
   cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },

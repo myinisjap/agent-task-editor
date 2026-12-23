@@ -67,8 +67,8 @@ export type SceneTask = {
   priority?: number
 }
 
-/** A task that takes the work slot: its run is starting or running. */
-export const isBusy = (t: SceneTask) => t.runStatus === 'running' || t.runStatus === 'pending'
+/** A task that takes the work slot: its run is running (pending = still starting, not working yet). */
+export const isBusy = (t: SceneTask) => t.runStatus === 'running'
 
 const SHIP_STEPS = [1, 3, 6, 10, 15]
 /** Boxes in the shipped pile: 0 for none, then 1..5 as the done count grows. */
@@ -84,6 +84,7 @@ export type Station = {
   color: string
   action: Action
   count: number
+  running?: number // agent stations: how many of `count` have a running agent run
   gate?: boolean // human gate: the crew waves for attention instead of working
   tasks?: SceneTask[] // the real tasks at this station (task mode); absent = count-only
   terminal?: boolean // done station (task mode): arrivals celebrate and leave
@@ -2117,13 +2118,22 @@ function drawSign(
   const label = st.name.toUpperCase()
   ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif'
   const labelW = ctx.measureText(label).width
-  const count = String(st.count)
+  // Agent stations show how many agents are actually running, never the whole
+  // stage as "working": grouped view headlines `running` with "N waiting";
+  // stage view keeps the stage total with "N running".
+  const grouped = st.key === 'agentWorking' && st.running !== undefined
+  const count = String(grouped ? st.running : st.count)
   ctx.font = '800 13px ui-sans-serif, system-ui, sans-serif'
   const countW = ctx.measureText(count).width
   const overflow = st.count - CAP
-  const extra = overflow > 0 ? `+${overflow}` : ''
+  let extra = ''
+  if (grouped) extra = st.count - st.running! > 0 ? `${st.count - st.running!} waiting` : ''
+  else if (st.running !== undefined) extra = `${st.running} running`
+  else if (overflow > 0) extra = `+${overflow}`
+  ctx.font = '700 8px ui-sans-serif, system-ui, sans-serif'
+  const extraW = extra ? ctx.measureText(extra).width + 4 : 0
 
-  const w = Math.max(52, labelW + 16, countW + 26)
+  const w = Math.max(52, labelW + 16, countW + 26, countW + 2 * extraW + 8)
   const h = 24
   const x = Math.round(ws.x + ws.w / 2 - w / 2)
   const y = Math.round(ws.y - h - 4)

@@ -36,6 +36,45 @@ export function bucketize(workflow: Workflow): Buckets | null {
   return { notReady, agentWorking, waitingHuman }
 }
 
+/** Per-label counts of tasks whose active run is running / waiting_human. */
+export type RunCounts = Record<string, { running: number; waiting_human: number }>
+
+export type BucketCounts = {
+  notReady: number
+  /** Agent-stage tasks whose run is running right now. */
+  agentWorking: number
+  /** Agent-stage tasks that are not running (queued, starting, blocked, paused, held). */
+  agentWaiting: number
+  /** Human-gate tasks plus agent-stage tasks whose run asked a question. */
+  waitingHuman: number
+}
+
+/**
+ * The one counting rule for grouped workflows: "Agent working" is running runs
+ * only; the rest of the agent stages is waiting; asking tasks are waiting on a
+ * human. Totals are preserved (no task disappears).
+ */
+export function bucketCounts(b: Buckets, labelCounts: Record<string, number>, runCounts: RunCounts = {}): BucketCounts {
+  const sum = (names: string[], f: (n: string) => number) => names.reduce((s, n) => s + f(n), 0)
+  const total = (n: string) => labelCounts[n] ?? 0
+  const running = sum(b.agentWorking, (n) => runCounts[n]?.running ?? 0)
+  const asking = sum(b.agentWorking, (n) => runCounts[n]?.waiting_human ?? 0)
+  return {
+    notReady: sum(b.notReady, total),
+    agentWorking: running,
+    agentWaiting: Math.max(0, sum(b.agentWorking, total) - running - asking),
+    waitingHuman: sum(b.waitingHuman, total) + asking,
+  }
+}
+
+/** Labels that are agent stages (an agent/both transition leaves them, not agent_ignore). */
+export function agentStageNames(workflow: Workflow): Set<string> {
+  const from = new Set(
+    workflow.transitions.filter((t) => t.trigger_type === 'agent' || t.trigger_type === 'both').map((t) => t.from_label),
+  )
+  return new Set(workflow.labels.filter((l) => l.agent_ignore !== 1 && from.has(l.name)).map((l) => l.name))
+}
+
 // ponytail: assert-based self-check for the only non-trivial logic here;
 // full coverage lives in the colocated taskBuckets.test.ts.
 function selfCheck() {

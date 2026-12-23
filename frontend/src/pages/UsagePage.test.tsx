@@ -46,6 +46,8 @@ describe('UsagePage global spend ceiling', () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
       workflow_label_counts: {},
+      workflow_label_run_counts: {},
+      max_workers: 4,
       active_agents: [],
       intervention_queue: [],
       cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
@@ -82,6 +84,8 @@ describe('UsagePage global spend ceiling', () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
       workflow_label_counts: {},
+      workflow_label_run_counts: {},
+      max_workers: 4,
       active_agents: [],
       intervention_queue: [],
       cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
@@ -113,6 +117,8 @@ describe('UsagePage global spend ceiling', () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
       workflow_label_counts: {},
+      workflow_label_run_counts: {},
+      max_workers: 4,
       active_agents: [],
       intervention_queue: [],
       cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
@@ -135,6 +141,8 @@ describe('UsagePage global spend ceiling', () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
       workflow_label_counts: {},
+      workflow_label_run_counts: {},
+      max_workers: 4,
       active_agents: [],
       intervention_queue: [],
       cost_total: { input_tokens: 100, output_tokens: 50, cost_usd: 1.5 },
@@ -159,6 +167,8 @@ describe('UsagePage global spend ceiling', () => {
     dashboardGetMock.mockResolvedValue({
       label_counts: {},
       workflow_label_counts: {},
+      workflow_label_run_counts: {},
+      max_workers: 4,
       active_agents: [],
       intervention_queue: [],
       cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
@@ -183,6 +193,8 @@ describe('UsagePage Claude usage windows', () => {
   const base = {
     label_counts: {},
     workflow_label_counts: {},
+    workflow_label_run_counts: {},
+    max_workers: 4,
     active_agents: [],
     intervention_queue: [],
     cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
@@ -261,6 +273,8 @@ describe('UsagePage monthly credits', () => {
   const emptyDash = {
     label_counts: {},
     workflow_label_counts: {},
+    workflow_label_run_counts: {},
+    max_workers: 4,
     active_agents: [],
     intervention_queue: [],
     cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },

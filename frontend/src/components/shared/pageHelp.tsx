@@ -98,7 +98,9 @@ export function HomeHelp() {
           The control room: a live picture of the active workflow, what is waiting on you, what
           the agents are doing and what today is costing. The pill at the top shows whether
           dispatch is running or paused (a paused provider or a tripped spend cap), and how many
-          worker slots are in use.
+          worker slots are in use. &ldquo;Workers n / m&rdquo; is the agent runs running now across
+          all workflows over the global worker limit (MAX_WORKERS). Each running task uses one
+          worker; review passes run inside that one run, so they do not use more.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
@@ -108,6 +110,14 @@ export function HomeHelp() {
           Factory line. Stations that are human gates are highlighted in pink while tasks wait
           there. On short or narrow screens the scene starts collapsed into a slim pipeline
           strip; the toggle expands it again and remembers your choice.
+        </p>
+        <p>
+          &ldquo;Agent working&rdquo; counts only tasks whose agent run is running now; the other
+          tasks in agent stages (queued, starting, blocked, paused or held back) are shown as
+          &ldquo;N waiting&rdquo;. A task whose agent asked a question counts as waiting on human.
+          In a workflow shown stage by stage, a stage shows its total plus how many are running.
+          Characters work at a desk only while their run is running, so &ldquo;Agent working&rdquo;
+          for the shown workflow is at most the Workers n.
         </p>
       </section>
       <section className="flex flex-col gap-1.5">
