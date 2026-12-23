@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +125,10 @@ func TestToAgentConfig_CommandFilters(t *testing.T) {
 			CommandDenylist:  `["rm -rf *"]`,
 		}
 		pc := gen.ProviderConfig{ID: "pc-a", Env: "{}"}
-		got := toAgentConfig(g, pc)
+		got, err := toAgentConfig(g, pc)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		wantAllow := []string{"git *", "npm test"}
 		if len(got.CommandAllowlist) != len(wantAllow) {
 			t.Fatalf("CommandAllowlist = %+v, want %+v", got.CommandAllowlist, wantAllow)
@@ -146,7 +151,10 @@ func TestToAgentConfig_CommandFilters(t *testing.T) {
 			CommandDenylist:  "[]",
 		}
 		pc := gen.ProviderConfig{ID: "pc-a", Env: "{}"}
-		got := toAgentConfig(g, pc)
+		got, err := toAgentConfig(g, pc)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		if len(got.CommandAllowlist) != 0 {
 			t.Fatalf("expected empty CommandAllowlist, got %+v", got.CommandAllowlist)
 		}
@@ -155,19 +163,24 @@ func TestToAgentConfig_CommandFilters(t *testing.T) {
 		}
 	})
 
-	t.Run("malformed JSON falls back to nil, not an error", func(t *testing.T) {
-		g := gen.AgentConfig{
-			ID:               "a",
-			CommandAllowlist: "not json",
-			CommandDenylist:  "",
+	t.Run("malformed command lists fail closed", func(t *testing.T) {
+		for _, g := range []gen.AgentConfig{
+			{ID: "a", Name: "Coder", CommandAllowlist: "not json", CommandDenylist: "[]"},
+			{ID: "a", Name: "Coder", CommandAllowlist: "[]", CommandDenylist: `["curl *",]`},
+		} {
+			_, err := toAgentConfig(g, gen.ProviderConfig{ID: "pc-a", Env: "{}"})
+			var bad *InvalidCommandListError
+			if !errors.As(err, &bad) || !strings.Contains(err.Error(), "Coder") {
+				t.Fatalf("want InvalidCommandListError naming agent, got %v", err)
+			}
 		}
-		pc := gen.ProviderConfig{ID: "pc-a", Env: "{}"}
-		got := toAgentConfig(g, pc)
-		if got.CommandAllowlist != nil {
-			t.Fatalf("expected nil CommandAllowlist on malformed JSON, got %+v", got.CommandAllowlist)
-		}
-		if got.CommandDenylist != nil {
-			t.Fatalf("expected nil CommandDenylist on empty string, got %+v", got.CommandDenylist)
+	})
+
+	t.Run("broken plugins/servers/env stay lenient", func(t *testing.T) {
+		g := gen.AgentConfig{ID: "a", EnabledPlugins: "x", EnabledMcpServers: "{", CommandAllowlist: "[]", CommandDenylist: ""}
+		got, err := toAgentConfig(g, gen.ProviderConfig{ID: "pc-a", Env: "nope"})
+		if err != nil || got.EnabledPlugins != nil || got.EnabledMCPServers != nil {
+			t.Fatalf("got %+v, %v", got, err)
 		}
 	})
 }

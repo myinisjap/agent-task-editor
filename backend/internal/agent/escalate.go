@@ -31,6 +31,9 @@ const (
 	ReasonCostUnknown EscalationReason = "cost_unknown"
 	// ReasonProviderMissing: the agent config's provider is disabled/unknown.
 	ReasonProviderMissing EscalationReason = "provider_missing"
+	// ReasonConfigInvalid: a stored agent setting that guards runs (command
+	// allowlist/denylist) is unreadable, so the run was not started.
+	ReasonConfigInvalid EscalationReason = "config_invalid"
 	// ReasonRuntimePrep: installing the repo's pinned toolchains failed.
 	ReasonRuntimePrep EscalationReason = "runtime_prep"
 	// ReasonVerifyError: the repo/label verify command could not be run.

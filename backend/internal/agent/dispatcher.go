@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -968,6 +969,24 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	}
 	agentCfg, resumeSessionID, err := d.resolveAgentConfig(ctx, t, matched, pcID, opts.ladderRung)
 	if err != nil {
+		var badList *InvalidCommandListError
+		if errors.As(err, &badList) {
+			// Fail closed: a stored allow/denylist we can't read must not
+			// silently become "no restrictions". Park the task on a phantom
+			// run exactly like the missing-provider path below (lock held so
+			// the sweep doesn't hot-loop) until a human fixes the list.
+			if perr := d.persistRunRow(ctx, t, matched, pcID, runID, nil, opts.ladderRung, opts.experiment); perr != nil {
+				return "", perr
+			}
+			log.Error("dispatcher: agent command list unreadable", "agent", badList.AgentName, "field", badList.Field, "err", badList.Err)
+			if eerr := d.lifecycle().escalate(ctx, escalation{
+				TaskID: t.ID, RunID: runID, Reason: ReasonConfigInvalid, Message: badList.Error(),
+				Lock: lockRestoreCurrent, CurrentRunID: t.CurrentAgentRunID,
+			}); eerr != nil {
+				log.Warn("dispatcher: config-invalid escalation", "err", eerr)
+			}
+			return "", fmt.Errorf("%w: %s", ErrAgentConfigInvalid, badList.Error())
+		}
 		return "", err
 	}
 	resumeSessionCostUSD := d.sessionCostBaseline(ctx, t.ID, resumeSessionID)
@@ -1362,7 +1381,10 @@ func (d *Dispatcher) resolveAgentConfig(ctx context.Context, t gen.Task, matched
 	if err != nil {
 		return AgentConfig{}, "", fmt.Errorf("get provider config: %w", err)
 	}
-	agentCfg := toAgentConfig(matched, pc)
+	agentCfg, err := toAgentConfig(matched, pc)
+	if err != nil {
+		return AgentConfig{}, "", err
+	}
 	if ladderRung != nil {
 		agentCfg.Effort = rungEffort(matched, ParseLadder(matched.EscalationLadder), *ladderRung)
 	}
@@ -1715,20 +1737,41 @@ func derefStr(s *string) string {
 	return *s
 }
 
-func toAgentConfig(cfg gen.AgentConfig, pc gen.ProviderConfig) AgentConfig {
+// toAgentConfig builds the runner config. Command allow/denylists fail closed:
+// an unreadable stored list returns *InvalidCommandListError rather than
+// running with no restrictions. Provider env, plugins and MCP servers stay
+// lenient (a broken value only means fewer plugins/servers or missing env, not
+// a weakened safeguard) but are logged.
+func toAgentConfig(cfg gen.AgentConfig, pc gen.ProviderConfig) (AgentConfig, error) {
 	var env map[string]string
-	_ = json.Unmarshal([]byte(pc.Env), &env)
+	if strings.TrimSpace(pc.Env) != "" {
+		if err := json.Unmarshal([]byte(pc.Env), &env); err != nil {
+			slog.Warn("dispatcher: provider env unreadable, ignoring", "provider_config_id", pc.ID, "provider_config", pc.Name, "err", err)
+		}
+	}
 	if env == nil {
 		env = map[string]string{}
 	}
+	warnList := func(field, raw string, dst *[]string) {
+		if strings.TrimSpace(raw) == "" {
+			return
+		}
+		if err := json.Unmarshal([]byte(raw), dst); err != nil {
+			slog.Warn("dispatcher: agent config field unreadable, ignoring", "agent", cfg.Name, "agent_id", cfg.ID, "field", field, "err", err)
+		}
+	}
 	var enabledPlugins []string
-	_ = json.Unmarshal([]byte(cfg.EnabledPlugins), &enabledPlugins)
+	warnList("enabled_plugins", cfg.EnabledPlugins, &enabledPlugins)
 	var enabledMCPServers []string
-	_ = json.Unmarshal([]byte(cfg.EnabledMcpServers), &enabledMCPServers)
-	var commandAllowlist []string
-	_ = json.Unmarshal([]byte(cfg.CommandAllowlist), &commandAllowlist)
-	var commandDenylist []string
-	_ = json.Unmarshal([]byte(cfg.CommandDenylist), &commandDenylist)
+	warnList("enabled_mcp_servers", cfg.EnabledMcpServers, &enabledMCPServers)
+	commandAllowlist, err := ParseCommandList(cfg.CommandAllowlist)
+	if err != nil {
+		return AgentConfig{}, &InvalidCommandListError{AgentName: cfg.Name, AgentID: cfg.ID, Field: "command_allowlist", Raw: cfg.CommandAllowlist, Err: err}
+	}
+	commandDenylist, err := ParseCommandList(cfg.CommandDenylist)
+	if err != nil {
+		return AgentConfig{}, &InvalidCommandListError{AgentName: cfg.Name, AgentID: cfg.ID, Field: "command_denylist", Raw: cfg.CommandDenylist, Err: err}
+	}
 	return AgentConfig{
 		ID:                       cfg.ID,
 		Name:                     cfg.Name,
@@ -1756,7 +1799,7 @@ func toAgentConfig(cfg gen.AgentConfig, pc gen.ProviderConfig) AgentConfig {
 		EnabledMCPServers:        enabledMCPServers,
 		CommandAllowlist:         commandAllowlist,
 		CommandDenylist:          commandDenylist,
-	}
+	}, nil
 }
 
 // lifecycle returns the run-lifecycle helper that owns escalation (see

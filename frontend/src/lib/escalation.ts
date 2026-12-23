@@ -31,6 +31,7 @@ const WORDING: Record<EscalationReason, Wording> = {
   cost_budget: { explanation: "The run stopped because it reached the agent's cost budget.", nextStep: 'Raise the budget on the agent, then retry.' },
   cost_unknown: { explanation: 'The agent has a cost budget but there is no pricing for its model.', nextStep: 'Add pricing for the model, then retry.' },
   provider_missing: { explanation: "The agent's provider is disabled or no longer exists.", nextStep: 'Enable or fix the provider, then retry.' },
+  config_invalid: { explanation: "An agent setting (a command allowlist or denylist) can't be read, so the run was not started.", nextStep: 'Fix the list on the Agents page, then retry.' },
   runtime_prep: { explanation: "Installing the repo's toolchain failed before the agent started.", nextStep: "Check the repo's runtime settings, then retry." },
   verify_error: { explanation: "The repo's verify command couldn't start (this is not a test failure).", nextStep: 'Fix the verify command on the repo, then retry.' },
   max_turns: { explanation: 'The agent used all its allowed turns before finishing.', nextStep: 'Raise max turns or split the task, then retry.' },
@@ -68,6 +69,12 @@ const BASE: Record<EscalationReason, Omit<EscalationInfo, 'explanation' | 'nextS
     label: 'Agent provider is disabled or unknown',
     action: 'fix',
     fix: { to: '/settings/providers', text: 'Open providers' },
+  },
+  config_invalid: {
+    short: 'Agent config invalid',
+    label: 'Agent command list is unreadable',
+    action: 'fix',
+    fix: { to: '/pipeline/agents', text: 'Open agents' },
   },
   runtime_prep: {
     short: 'Toolchain failed',

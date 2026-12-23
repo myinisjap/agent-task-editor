@@ -110,7 +110,16 @@ func (s ConfigSnapshot) ApplyTo(cfg gen.AgentConfig) gen.AgentConfig {
 	cfg.MaxSubtasks = s.MaxSubtasks
 	cfg.EnabledPlugins = string(JSONTextOrEmptyArray(string(s.EnabledPlugins)))
 	cfg.EnabledMcpServers = string(JSONTextOrEmptyArray(string(s.EnabledMcpServers)))
-	cfg.CommandAllowlist = string(JSONTextOrEmptyArray(string(s.CommandAllowlist)))
-	cfg.CommandDenylist = string(JSONTextOrEmptyArray(string(s.CommandDenylist)))
+	// Command lists are NOT coerced: a bad value must reach toAgentConfig and
+	// fail closed rather than silently become "no list".
+	cfg.CommandAllowlist = rawListOrEmptyArray(s.CommandAllowlist)
+	cfg.CommandDenylist = rawListOrEmptyArray(s.CommandDenylist)
 	return cfg
+}
+
+func rawListOrEmptyArray(raw json.RawMessage) string {
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return "[]"
+	}
+	return string(raw)
 }

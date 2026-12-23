@@ -279,8 +279,9 @@ func (h *AgentsHandler) StartExperiment(w http.ResponseWriter, r *http.Request) 
 	snap.EscalationLadder = json.RawMessage(ladderJSON)
 	snap.EnabledPlugins = jsonTextOrEmptyArray(string(snap.EnabledPlugins))
 	snap.EnabledMcpServers = jsonTextOrEmptyArray(string(snap.EnabledMcpServers))
-	snap.CommandAllowlist = jsonTextOrEmptyArray(string(snap.CommandAllowlist))
-	snap.CommandDenylist = jsonTextOrEmptyArray(string(snap.CommandDenylist))
+	// validateSnapshot already rejected unreadable lists.
+	snap.CommandAllowlist, _ = snapshotCommandList("command_allowlist", snap.CommandAllowlist)
+	snap.CommandDenylist, _ = snapshotCommandList("command_denylist", snap.CommandDenylist)
 	if !behaviourChanged(existing, snap.ApplyTo(existing)) {
 		Err(w, http.StatusBadRequest, "candidate is identical to the current config")
 		return

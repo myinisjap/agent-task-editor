@@ -168,6 +168,12 @@ func (h *AgentsHandler) validateSnapshot(r *http.Request, snap agentConfigSnapsh
 	if !validAgentConfigPermissionMode[snap.PermissionMode] {
 		return "", "", fmt.Sprintf("invalid permission_mode %q", snap.PermissionMode)
 	}
+	if _, m := snapshotCommandList("command_allowlist", snap.CommandAllowlist); m != "" {
+		return "", "", m
+	}
+	if _, m := snapshotCommandList("command_denylist", snap.CommandDenylist); m != "" {
+		return "", "", m
+	}
 	var fallbackIDs []string
 	_ = json.Unmarshal(jsonTextOrEmptyArray(string(snap.FallbackProviderConfigIDs)), &fallbackIDs)
 	fallbacksJSON, msg = h.validateFallbacks(r, snap.ProviderConfigID, fallbackIDs)
@@ -196,6 +202,9 @@ func (h *AgentsHandler) applySnapshot(ctx context.Context, existing gen.AgentCon
 		}
 		return 0
 	}
+	// validateSnapshot already rejected unreadable lists; canonicalise here.
+	allowlist, _ := snapshotCommandList("command_allowlist", snap.CommandAllowlist)
+	denylist, _ := snapshotCommandList("command_denylist", snap.CommandDenylist)
 	cfg, err := tq.UpdateAgentConfig(ctx, gen.UpdateAgentConfigParams{
 		Name: existing.Name, ProviderConfigID: snap.ProviderConfigID,
 		SystemPrompt: snap.SystemPrompt, Labels: existing.Labels,
@@ -203,8 +212,8 @@ func (h *AgentsHandler) applySnapshot(ctx context.Context, existing gen.AgentCon
 		Enabled:           existing.Enabled,
 		EnabledPlugins:    string(jsonTextOrEmptyArray(string(snap.EnabledPlugins))),
 		EnabledMcpServers: string(jsonTextOrEmptyArray(string(snap.EnabledMcpServers))),
-		CommandAllowlist:  string(jsonTextOrEmptyArray(string(snap.CommandAllowlist))),
-		CommandDenylist:   string(jsonTextOrEmptyArray(string(snap.CommandDenylist))),
+		CommandAllowlist:  string(allowlist),
+		CommandDenylist:   string(denylist),
 		MaxRetries:        snap.MaxRetries, RetryBackoffSecs: snap.RetryBackoffSecs,
 		ResumeSessions:  b2i(snap.ResumeSessions),
 		SubtasksEnabled: b2i(snap.SubtasksEnabled), MaxSubtasks: snap.MaxSubtasks,
@@ -292,4 +301,15 @@ func (h *AgentsHandler) RestoreVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, h.safeConfig(r, cfg))
+}
+
+// snapshotCommandList validates a snapshot's command list and returns its
+// canonical JSON array. Unlike jsonTextOrEmptyArray it never turns an
+// unreadable value into "no list": msg names the field and the problem.
+func snapshotCommandList(field string, raw json.RawMessage) (json.RawMessage, string) {
+	list, err := agent.ParseCommandList(string(raw))
+	if err != nil {
+		return nil, field + ": " + err.Error()
+	}
+	return json.RawMessage(agent.CanonicalCommandList(list)), ""
 }

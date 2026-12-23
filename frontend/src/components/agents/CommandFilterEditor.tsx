@@ -1,10 +1,41 @@
 import Field from './Field'
 import { getCapability } from '../../lib/providerCapabilities'
 
-export default function CommandFilterEditor({ provider, allowlist, denylist, onAllowlistChange, onDenylistChange }: {
+export interface BrokenList {
+  raw: string
+  error: string
+}
+
+function BrokenBanner({ field, broken, onCopy }: { field: string; broken: BrokenList; onCopy: () => void }) {
+  return (
+    <div role="alert" className="mb-2 rounded border border-red-800/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+      <p>
+        The stored {field} can't be read, so runs of this agent are blocked until you fix it: {broken.error}
+      </p>
+      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-red-200/90">{broken.raw}</pre>
+      <button type="button" className="mt-1 underline" onClick={onCopy}>
+        Copy into editor
+      </button>
+    </div>
+  )
+}
+
+// Allow/denylists are edited as one pattern per line (values are the raw text,
+// not JSON); the page converts to/from the stored JSON array.
+export default function CommandFilterEditor({
+  provider,
+  allowlist,
+  denylist,
+  allowlistBroken,
+  denylistBroken,
+  onAllowlistChange,
+  onDenylistChange,
+}: {
   provider: string
   allowlist: string
   denylist: string
+  allowlistBroken?: BrokenList
+  denylistBroken?: BrokenList
   onAllowlistChange: (v: string) => void
   onDenylistChange: (v: string) => void
 }) {
@@ -19,31 +50,39 @@ export default function CommandFilterEditor({ provider, allowlist, denylist, onA
         an interpreter or a script. Don't rely on them to contain an untrusted or prompt-injected agent.
       </p>
 
-      <Field label="Command allowlist (JSON array of glob patterns)" className="sm:col-span-2">
+      <Field label="Command allowlist (one pattern per line)" className="sm:col-span-2">
+        {allowlistBroken && (
+          <BrokenBanner field="command_allowlist" broken={allowlistBroken} onCopy={() => onAllowlistChange(allowlistBroken.raw)} />
+        )}
         <textarea
           value={allowlist}
+          aria-label="Command allowlist"
           onChange={(e) => onAllowlistChange(e.target.value)}
-          rows={2}
-          className="input resize-none font-mono text-xs"
-          placeholder='["git *", "npm test", "go *"]'
+          rows={4}
+          className="input resize-y font-mono text-xs"
+          placeholder={'git *\nnpm test\ngo *'}
         />
         <p className="mt-1 text-xs text-slate-500">
-          If non-empty, only run_bash/Bash commands matching a pattern here are allowed. "*" is a wildcard.
-          Best-effort string matching; an agent can bypass it.{' '}
+          Leave empty for no list. If non-empty, only run_bash/Bash commands matching a pattern here are allowed.
+          "*" is a wildcard. Best-effort string matching; an agent can bypass it.{' '}
           {allowlistCap.support !== 'full' && allowlistCap.note}
         </p>
       </Field>
 
-      <Field label="Command denylist (JSON array of glob patterns)" className="sm:col-span-2">
+      <Field label="Command denylist (one pattern per line)" className="sm:col-span-2">
+        {denylistBroken && (
+          <BrokenBanner field="command_denylist" broken={denylistBroken} onCopy={() => onDenylistChange(denylistBroken.raw)} />
+        )}
         <textarea
           value={denylist}
+          aria-label="Command denylist"
           onChange={(e) => onDenylistChange(e.target.value)}
-          rows={2}
-          className="input resize-none font-mono text-xs"
-          placeholder='["rm -rf *", "curl *", "sudo *"]'
+          rows={4}
+          className="input resize-y font-mono text-xs"
+          placeholder={'rm -rf *\ncurl *\nsudo *'}
         />
         <p className="mt-1 text-xs text-slate-500">
-          Commands matching any pattern here are always denied, checked before the allowlist.{' '}
+          Leave empty for no list. Commands matching any pattern here are always denied, checked before the allowlist.{' '}
           {denylistCap.support !== 'full' && denylistCap.note}
         </p>
       </Field>

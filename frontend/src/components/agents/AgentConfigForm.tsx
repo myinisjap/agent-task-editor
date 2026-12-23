@@ -5,15 +5,23 @@ import { Link } from 'react-router-dom'
 import type { AgentConfig, ClaudeOptions, ProviderConfig, Skill } from '../../api/client'
 import Field from './Field'
 import PluginMcpPicker from './PluginMcpPicker'
-import CommandFilterEditor from './CommandFilterEditor'
+import CommandFilterEditor, { type BrokenList } from './CommandFilterEditor'
 import LabelPicker from './LabelPicker'
 import AgentHistoryPanel from './AgentHistoryPanel'
 import AgentExperimentPanel from './AgentExperimentPanel'
 import SkillPicker from '../skills/SkillPicker'
 import { getCapability } from '../../lib/providerCapabilities'
 import { providerListGaps } from '../../lib/providerListGaps'
+import { textToPatterns } from '../../lib/commandList'
 
-export type FormState = Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'enabled' | 'provider_config' | 'current_version' | 'running_experiment'>
+// command_allowlist / command_denylist hold the editor line text (one pattern per
+// line), not stored JSON; the page converts on load and save.
+export type FormState = Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'enabled' | 'provider_config' | 'current_version' | 'running_experiment'> & {
+  /** Stored lists that couldn't be read (shown with the raw text until fixed). */
+  command_lists_broken?: { allowlist?: BrokenList; denylist?: BrokenList }
+  /** Lists the user has edited since load; an untouched broken list isn't re-sent. */
+  command_lists_touched?: { allowlist?: boolean; denylist?: boolean }
+}
 
 export default function AgentConfigForm({
   selected,
@@ -398,7 +406,7 @@ export default function AgentConfigForm({
             {form.permission_mode === 'bypassPermissions' && (
               <p className="mt-1 text-xs text-warning">
                 <Icon icon={TriangleAlert} size="sm" className="inline -mt-0.5 mr-1" />This mode skips approval prompts entirely for this agent&apos;s runs.
-                {(() => { try { return JSON.parse(form.command_denylist ?? '[]').length > 0 } catch { return false } })() && (
+                {textToPatterns(form.command_denylist).length > 0 && (
                   <> Your command_denylist is still enforced under this mode (verified empirically) — it is not bypassed.</>
                 )}
               </p>
@@ -578,10 +586,12 @@ export default function AgentConfigForm({
 
         <CommandFilterEditor
           provider={providerStr}
-          allowlist={form.command_allowlist ?? '[]'}
-          denylist={form.command_denylist ?? '[]'}
-          onAllowlistChange={(v) => setForm((f) => ({ ...f, command_allowlist: v }))}
-          onDenylistChange={(v) => setForm((f) => ({ ...f, command_denylist: v }))}
+          allowlist={form.command_allowlist ?? ''}
+          denylist={form.command_denylist ?? ''}
+          allowlistBroken={form.command_lists_broken?.allowlist}
+          denylistBroken={form.command_lists_broken?.denylist}
+          onAllowlistChange={(v) => setForm((f) => ({ ...f, command_allowlist: v, command_lists_touched: { ...f.command_lists_touched, allowlist: true } }))}
+          onDenylistChange={(v) => setForm((f) => ({ ...f, command_denylist: v, command_lists_touched: { ...f.command_lists_touched, denylist: true } }))}
         />
       </div>
 

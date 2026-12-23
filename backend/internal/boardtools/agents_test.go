@@ -28,7 +28,7 @@ func TestAgentTools(t *testing.T) {
 	}
 
 	n := len(*calls)
-	text, isErr = c.Call(tools, "update_agent", json.RawMessage(`{"agent_id":"a1","labels":["work","review"],"priority":2,"note":"why","command_allowlist":"[]","enabled_plugins":"x"}`))
+	text, isErr = c.Call(tools, "update_agent", json.RawMessage(`{"agent_id":"a1","labels":["work","review"],"priority":2,"note":"why","command_allowlist":"[]","command_denylist":"[\"a\",]","enabled_plugins":"x"}`))
 	if isErr || !strings.Contains(text, "Agent updated") || strings.Contains(text, "secret") {
 		t.Fatalf("update_agent: %q", text)
 	}
@@ -41,18 +41,18 @@ func TestAgentTools(t *testing.T) {
 		b["system_prompt"] != "be good" || b["max_tokens"] != float64(4096) || b["timeout_secs"] != float64(900) || b["max_turns"] != float64(30) {
 		t.Errorf("update_agent body = %v", b)
 	}
-	for _, k := range []string{"command_allowlist", "enabled_plugins", "enabled", "agent_id"} {
+	for _, k := range []string{"command_allowlist", "command_denylist", "enabled_plugins", "enabled", "agent_id"} {
 		if _, ok := b[k]; ok {
 			t.Errorf("update_agent forwarded %s", k)
 		}
 	}
 
-	text, isErr = c.Call(tools, "create_agent", json.RawMessage(`{"name":"Coder","provider_config_id":"p1","labels":["work"],"command_denylist":"x"}`))
+	text, isErr = c.Call(tools, "create_agent", json.RawMessage(`{"name":"Coder","provider_config_id":"p1","labels":["work"],"command_denylist":"x","command_allowlist":"y"}`))
 	if isErr || !strings.Contains(text, "Agent created") {
 		t.Fatalf("create_agent: %q", text)
 	}
 	post := (*calls)[len(*calls)-1]
-	if post.method != http.MethodPost || post.body["labels"] != `["work"]` || post.body["command_denylist"] != nil {
+	if post.method != http.MethodPost || post.body["labels"] != `["work"]` || post.body["command_denylist"] != nil || post.body["command_allowlist"] != nil {
 		t.Errorf("create_agent sent %+v", post)
 	}
 
