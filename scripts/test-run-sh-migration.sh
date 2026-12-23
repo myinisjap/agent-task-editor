@@ -18,7 +18,7 @@ echo "$*" | head -n1 >> "$LOG"
 if [ "$1" = cp ]; then
   src=${2#*:/app/}; dest=$3
   if [ "${STUB_CP_FAIL:-0}" = 1 ]; then echo "Error response from daemon: permission denied" >&2; exit 1; fi
-  if [ -e "$STUB_SRC/$src" ]; then cp -r "$STUB_SRC/$src" "$dest"; exit 0; fi
+  if [ -e "$STUB_SRC/$src" ]; then cp -a "$STUB_SRC/$src" "$dest"; exit 0; fi
   echo "Error response from daemon: Could not find the file /app/$src in container" >&2; exit 1
 fi
 [ "$1" = compose ] || exit 0
