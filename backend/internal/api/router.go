@@ -78,7 +78,10 @@ type RouterDeps struct {
 	BackupDir      string
 	LogArchiveDir  string
 	BackupInterval time.Duration
-	BackupKeep     int
+	// BackupScheduler is the automatic backup scheduler (nil when BACKUP_DIR is
+	// unset — leave it a true nil interface, not a typed-nil pointer).
+	BackupScheduler handlers.BackupScheduler
+	BackupKeep      int
 
 	Version         string
 	CheckForUpdates bool
@@ -218,6 +221,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 	healthH.SetAuthInfo(deps.BearerToken != "" || len(deps.NamedTokens) > 0, deps.ListenAddr)
 	backupH := handlers.NewBackupHandler(db)
 	backupSettingsH := handlers.NewBackupSettingsHandler(q)
+	if deps.BackupScheduler != nil {
+		backupSettingsH.SetNotifier(deps.BackupScheduler)
+		healthH.SetBackupStatus(deps.BackupScheduler)
+	}
 	logRetentionSettingsH := handlers.NewLogRetentionSettingsHandler(q, deps.LogArchiveDir)
 	costWarningSettingsH := handlers.NewCostWarningSettingsHandler(q)
 	agentGitHubSettingsH := handlers.NewAgentGitHubSettingsHandler(q)

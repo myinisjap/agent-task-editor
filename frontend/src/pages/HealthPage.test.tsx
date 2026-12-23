@@ -26,6 +26,7 @@ vi.mock('../api/client', async () => {
     api: {
       health: {
         providers: vi.fn().mockResolvedValue({ checks: [] }),
+        resumeProvider: vi.fn().mockResolvedValue({ resumed: true }),
       },
       providerLogin: { stop: vi.fn().mockResolvedValue(undefined) },
       backup: {

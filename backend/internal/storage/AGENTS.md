@@ -8,6 +8,7 @@ SQLite database layer: connection management, schema migrations, sqlc-generated 
 |---|---|
 | `db.go` | Opens SQLite connection with WAL mode; runs migrations |
 | `premigrate.go` | Pre-migration `VACUUM INTO` snapshot next to the DB file when migrations are pending (keeps 3; aborts startup on failure unless `SKIP_PREMIGRATE_SNAPSHOT=true`; skipped for `:memory:`/`file:` DSNs) |
+| `queries/backup_status.sql` | last success/failure of the automatic backup scheduler (singleton `backup_status` table) |
 | `queries/designs.sql` | (in `queries/`) design revisions, artifacts, proposed tasks, approvals, references |
 | `seed.go` | Seeds the default workflow on first startup |
 | `migrations/` | SQL migration files (`NNN_name.up.sql` / `NNN_name.down.sql`) |
@@ -75,6 +76,7 @@ Long or paginated queries use positional `?N` params, not `@named` (ADR 0020). A
 **Other**
 - `provider_configs` is referenced by `agent_configs` and `chat_sessions` via `provider_config_id`; delete is blocked (409) while referenced. `ListInUseProviders` backs `GET /health/providers` (ADR 0018).
 - `backup_settings` is a singleton (`CHECK (id = 1)`) edited via `PUT /api/v1/backup/settings` (`interval_seconds >= 600`, `keep >= 1`) — ADR 0031.
+- `backup_status` is a singleton (`CHECK (id = 1)`) written by the backup scheduler (`internal/backup`): last success/failure time and a sanitised error, read on start so Health can flag a failing/overdue backup across restarts.
 - `agent_runs.session_id` + `GetLatestTaskSession` back `claude --resume` (ADR 0028).
 
 > **Keep `queries/*.sql` strictly ASCII.** One multi-byte character (an em dash in a comment is enough) silently corrupts the generated SQL for the queries that follow it in that file; it surfaces only at runtime as `near "…": syntax error` (ADR 0020). Prefer a new per-table file over appending to `tasks.sql`. Check:

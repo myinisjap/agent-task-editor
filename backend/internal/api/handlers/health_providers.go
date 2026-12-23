@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
+	"github.com/myinisjap/agent-task-editor/backend/internal/backup"
 	"github.com/myinisjap/agent-task-editor/backend/internal/health"
 	"github.com/myinisjap/agent-task-editor/backend/internal/runtimeci"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
@@ -66,6 +68,10 @@ type HealthHandler struct {
 	// pauses supplies the provider circuit breaker state; same optional
 	// capability pattern as globalCost. May be nil.
 	pauses ProviderPauseController
+	// usageLimits supplies accounts held at their usage limit; optional.
+	usageLimits UsageLimitReporter
+	// backupStatus supplies the backup scheduler status; optional.
+	backupStatus BackupStatusReporter
 	// authConfigured/listenAddr feed the api_auth check; set via SetAuthInfo.
 	authConfigured bool
 	listenAddr     string
@@ -105,6 +111,9 @@ func NewHealthHandler(q *gen.Queries, db *storage.DB, mcpBinary, repoBaseDir, ba
 	}
 	if gc, ok := dispatcher.(GlobalCostReporter); ok {
 		h.globalCost = gc
+	}
+	if ul, ok := dispatcher.(UsageLimitReporter); ok {
+		h.usageLimits = ul
 	}
 	if pc, ok := dispatcher.(ProviderPauseController); ok {
 		h.pauses = pc
@@ -157,6 +166,15 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 
 	runtimeCI := h.runtimeCIRows(r.Context())
 
+	var backupStatus *health.BackupStatus
+	if h.backupStatus != nil && h.backupDir != "" {
+		st := h.backupStatus.Status()
+		backupStatus = &health.BackupStatus{
+			LastSuccess: st.LastSuccess, LastFailure: st.LastFailure, LastError: st.LastError,
+			Started: st.Started, NextDue: st.NextDue,
+		}
+	}
+
 	checks := health.Checks(health.Input{
 		MCPBinary:       h.mcpBinary,
 		RepoBaseDir:     h.repoBaseDir,
@@ -164,6 +182,7 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 		BackupDir:       h.backupDir,
 		BackupInterval:  backupInterval,
 		BackupKeep:      backupKeep,
+		BackupStatus:    backupStatus,
 		DBSizeBytes:     dbSize,
 		AgentLogsCount:  logCount,
 		Version:         h.version,
@@ -188,7 +207,26 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 	if h.pauses != nil {
 		paused = h.pauses.PausedProviders()
 	}
+	overlayPauses(checks, paused)
 	resp["paused_providers"] = paused
+
+	// Accounts held at a usage/credit limit; always an array.
+	usage := []agent.UsageLimitHold{}
+	if h.usageLimits != nil {
+		if holds, err := h.usageLimits.UsageLimitHolds(r.Context()); err == nil && holds != nil {
+			usage = holds
+		}
+	}
+	resp["usage_limits"] = usage
+
+	// Providers used by enabled agents, so the UI can tell "all work stopped"
+	// from "some work held up".
+	inUse := make([]string, 0, len(providers))
+	for p := range providers {
+		inUse = append(inUse, p)
+	}
+	sort.Strings(inUse)
+	resp["in_use_providers"] = inUse
 
 	JSON(w, http.StatusOK, resp)
 }
@@ -241,4 +279,46 @@ func (h *HealthHandler) runtimeCIRows(ctx context.Context) []health.RepoRuntimeC
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// UsageLimitReporter lists the usage pools dispatch is holding off on
+// (provider usage limit or monthly credit limit). *agent.Dispatcher satisfies it.
+type UsageLimitReporter interface {
+	UsageLimitHolds(ctx context.Context) ([]agent.UsageLimitHold, error)
+}
+
+// BackupStatusReporter exposes the automatic backup scheduler's recent
+// history (in memory, so cheap per request). *backup.Scheduler satisfies it.
+type BackupStatusReporter interface {
+	Status() backup.Status
+}
+
+// SetBackupStatus wires the backup scheduler's status into the auto_backup
+// row. Pass nil (not a typed-nil pointer) when the scheduler is disabled.
+func (h *HealthHandler) SetBackupStatus(r BackupStatusReporter) { h.backupStatus = r }
+
+// overlayPauses marks the readiness row of every paused provider as an error
+// carrying the pause reason, so the row cannot read "Ready" while dispatch to
+// that provider is stopped. Done here (not in health.Checks) because the
+// pause's auto-lift probes health.ProviderReady, which must keep reflecting
+// the provider's real readiness.
+func overlayPauses(checks []health.Check, paused []agent.PausedProvider) {
+	for _, p := range paused {
+		id, ok := health.CheckIDForProvider(p.Provider)
+		if !ok {
+			continue
+		}
+		for i := range checks {
+			if checks[i].ID != id {
+				continue
+			}
+			detail := "Paused: " + p.Reason
+			if !p.PausedAt.IsZero() {
+				detail += " — dispatch stopped since " + p.PausedAt.Local().Format("Jan 2 15:04")
+			}
+			checks[i].Status = health.StatusError
+			checks[i].Detail = detail
+			checks[i].Hint = "Sign in again (or add an API key), then press Resume."
+		}
+	}
 }

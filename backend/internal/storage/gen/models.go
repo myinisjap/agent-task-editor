@@ -248,6 +248,14 @@ type BackupSetting struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+type BackupStatus struct {
+	ID            int64      `json:"id"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	LastFailureAt *time.Time `json:"last_failure_at"`
+	LastError     string     `json:"last_error"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
 type ChatSession struct {
 	ID                string    `json:"id"`
 	RepoID            string    `json:"repo_id"`
