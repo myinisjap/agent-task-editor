@@ -180,7 +180,7 @@ func TestReconcile_RecordsStateAndEnqueuesOnce(t *testing.T) {
 	ff := &fakeForge{checks: []forge.Check{{Name: "ci", Bucket: "pending"}}}
 	src := automerge.ForgeSource{Forge: ff, RepoName: "o/r"}
 
-	d, err := automerge.Reconcile(ctx, q, engine, nil, src, task, repo, openHead())
+	d, err := automerge.Reconcile(ctx, q, engine, nil, src, nil, task, repo, openHead())
 	if err != nil || d.Eligible || d.Reason != automerge.ReasonChecksPending {
 		t.Fatalf("d=%+v err=%v", d, err)
 	}
@@ -194,7 +194,7 @@ func TestReconcile_RecordsStateAndEnqueuesOnce(t *testing.T) {
 
 	ff.checks = green()
 	for i := 0; i < 2; i++ { // idempotent
-		if d, err = automerge.Reconcile(ctx, q, engine, nil, src, task, repo, openHead()); err != nil || !d.Eligible {
+		if d, err = automerge.Reconcile(ctx, q, engine, nil, src, nil, task, repo, openHead()); err != nil || !d.Eligible {
 			t.Fatalf("d=%+v err=%v", d, err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestReconcile_RecordsStateAndEnqueuesOnce(t *testing.T) {
 
 	// Turning the policy off clears the verdict.
 	repo.AutoMergeMode = "off"
-	if d, _ = automerge.Reconcile(ctx, q, engine, nil, src, task, repo, openHead()); d.Applies {
+	if d, _ = automerge.Reconcile(ctx, q, engine, nil, src, nil, task, repo, openHead()); d.Applies {
 		t.Fatal("off must not apply")
 	}
 	if _, err := q.GetTaskAutoMerge(ctx, task.ID); err == nil {
@@ -227,7 +227,7 @@ func TestReconcile_BlockedByLiveRun(t *testing.T) {
 	}
 	task, _ = q.GetTask(ctx, task.ID)
 	ff := &fakeForge{checks: green()}
-	d, err := automerge.Reconcile(ctx, q, nil, nil, automerge.ForgeSource{Forge: ff, RepoName: "o/r"}, task, repo, openHead())
+	d, err := automerge.Reconcile(ctx, q, nil, nil, automerge.ForgeSource{Forge: ff, RepoName: "o/r"}, nil, task, repo, openHead())
 	if err != nil || d.Reason != automerge.ReasonActiveRun {
 		t.Fatalf("d=%+v err=%v", d, err)
 	}
@@ -309,5 +309,57 @@ func TestMerge_RefusalSurfacesAsFailedSideEffect(t *testing.T) {
 	engine.DrainSideEffects(ctx)
 	if n, _, _ := outbox(t, db, task.ID); n != 0 || len(ff.merges) != 2 {
 		t.Fatalf("after retry: rows=%d merges=%d", n, len(ff.merges))
+	}
+}
+
+// unsupportedForge is a fakeForge that reports itself as not supported (Gitea).
+type unsupportedForge struct{ *fakeForge }
+
+func (unsupportedForge) Name() string              { return "gitea" }
+func (unsupportedForge) UnsupportedReason() string { return "Gitea is not supported yet" }
+
+func TestPrecheck_ForgeUnsupported(t *testing.T) {
+	in := baseInput()
+	in.ForgeUnsupported = "Gitea is not supported yet"
+	d := automerge.Precheck(in)
+	if !d.Applies || d.Eligible || d.Reason != automerge.ReasonForgeUnsupported ||
+		d.Message != "Auto-merge is not available: Gitea is not supported yet" {
+		t.Fatalf("d=%+v", d)
+	}
+}
+
+func TestReconcile_UnsupportedForgeDoesNotEnqueue(t *testing.T) {
+	db, q, task, repo := setup(t)
+	ctx := context.Background()
+	engine := workflow.New(db.SQL(), nil)
+	ff := &fakeForge{checks: green()}
+	d, err := automerge.Reconcile(ctx, q, engine, nil, automerge.ForgeSource{Forge: ff, RepoName: "o/r"}, unsupportedForge{ff}, task, repo, openHead())
+	if err != nil || d.Eligible || d.Reason != automerge.ReasonForgeUnsupported {
+		t.Fatalf("d=%+v err=%v", d, err)
+	}
+	row, err := q.GetTaskAutoMerge(ctx, task.ID)
+	if err != nil || row.State != automerge.StateWaiting || row.Reason != automerge.ReasonForgeUnsupported {
+		t.Fatalf("row=%+v err=%v", row, err)
+	}
+	if n, _, _ := outbox(t, db, task.ID); n != 0 {
+		t.Fatal("must not enqueue on an unsupported forge")
+	}
+}
+
+func TestMerge_UnsupportedForgeNeverMerges(t *testing.T) {
+	_, q, task, repo := setup(t)
+	ctx := context.Background()
+	ff := &fakeForge{head: openHead(), checks: green()}
+	for i := 0; i < 2; i++ {
+		if err := automerge.Merge(ctx, q, nil, unsupportedForge{ff}, "o/r", task, repo); err != nil {
+			t.Fatalf("must return nil (no retry), got %v", err)
+		}
+	}
+	if len(ff.merges) != 0 {
+		t.Fatalf("merged on unsupported forge: %v", ff.merges)
+	}
+	row, err := q.GetTaskAutoMerge(ctx, task.ID)
+	if err != nil || row.Reason != automerge.ReasonForgeUnsupported || row.State != automerge.StateWaiting {
+		t.Fatalf("row=%+v err=%v", row, err)
 	}
 }

@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- Gitea is now marked as not supported yet in the docs and UI. Auto-merge is blocked on Gitea repos on the server, whatever the stored `auto_merge_mode` is, including merges queued before the upgrade; such tasks show the waiting reason `forge_unsupported`. A startup warning is logged when `GITEA_HOST` is set.
+
 ### Added
 
 - **Try it for the verify command**: the Edit repo form has a **Try it** button that dry-runs the Verify command field once on a clean checkout of the default branch (agent user, runtime pins, worktree cleaned up afterwards; one try per repo) and shows a pass/fail badge, duration and output tail. Backed by `POST`/`GET /repos/{id}/verify/try` (start + poll) and the admin-profile MCP tool `try_verify_command`.

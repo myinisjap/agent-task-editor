@@ -145,13 +145,13 @@ Outbound webhook notifications when a task needs a human — see [websocket.md#o
 | `PREVIEW_CAPTURE_SCRIPT` | `/opt/preview-capture/capture.mjs` | Playwright script used for [preview screenshots](runtime.md#preview-screenshots) |
 | `SKILLS_DIR` | `skills` (next to DB) | Directory holding the skills library (see [skills.md](skills.md)) |
 
-### Forge / Gitea
+### Forge / Gitea (not supported yet)
 
 These are read directly via `os.Getenv` by `internal/forge/gitea`, not through the config struct — they **cannot** be set via `CONFIG_FILE` YAML.
 
 | Variable | Default | Description |
 |---|---|---|
-| `GITEA_HOST` | _(empty)_ | Comma-separated git remote host(s) handled by the self-hosted Gitea forge (e.g. `git.example.com,gitea.internal:3000`). **Required to enable Gitea support at all** — with it unset the Gitea forge/issue source is never registered and every repo falls back to GitHub. See [task-sources.md](task-sources.md). |
+| `GITEA_HOST` | _(empty)_ | Comma-separated git remote host(s) handled by the self-hosted Gitea forge (e.g. `git.example.com,gitea.internal:3000`). **Gitea is not supported yet.** Setting this enables the incomplete, unsupported Gitea integration (PR review comments are not ingested, checks can be misread, private HTTPS clones can fail); auto-merge is disabled for these repos and a startup warning is logged. With it unset the Gitea forge/issue source is never registered and every repo falls back to GitHub. See [task-sources.md](task-sources.md). |
 | `GITEA_TOKEN` | _(empty)_ | Gitea personal access token with repo read/write scope, sent as `Authorization: token <value>`. Empty = anonymous (public repos only). |
 | `GITEA_BASE_URL` | `https://<first GITEA_HOST>` | Override for the Gitea API base URL — set when the API is reached at a different scheme/host/port than what appears in git remote URLs. |
 
@@ -492,7 +492,7 @@ Set `MCP_SERVER_PATH=/path/to/mcp-server` in the backend environment. `./dev.sh 
 3. **Create a task** — go to the Board, click New Task. Select the repo and fill in the title/description. To create a variant of an existing task instead, use the "⧉ Duplicate" action (task detail header or a board card's hover controls) to open the same form pre-filled from that task.
 4. **Move it to `plan`** — drag it or use the label selector. The dispatcher will pick it up within 5 seconds and start an agent run.
 5. **Watch the logs** — click on the task to open the detail view; live logs stream in real time.
-6. **Review and open a PR** — in the default workflow, the `review` label is marked `create_pr`: when a task reaches `review`, the backend pushes its `ate-…` branch and opens (or reuses) a pull request. This needs a repo with a GitHub or Gitea remote (`remote_url`) and working push/`gh` auth; on a local-only repo it is skipped with a log line and the task is unaffected. Approve then moves the task to `done`. To open the PR yourself (or retry after a failure), use the **Create PR** button in the task detail header or the Diff tab. Workflows that already exist keep their current settings; fresh installs only get this default. See `docs/workflows.md`.
+6. **Review and open a PR** — in the default workflow, the `review` label is marked `create_pr`: when a task reaches `review`, the backend pushes its `ate-…` branch and opens (or reuses) a pull request. This needs a repo with a GitHub remote (`remote_url`; Gitea is not supported yet) and working push/`gh` auth; on a local-only repo it is skipped with a log line and the task is unaffected. Approve then moves the task to `done`. To open the PR yourself (or retry after a failure), use the **Create PR** button in the task detail header or the Diff tab. Workflows that already exist keep their current settings; fresh installs only get this default. See `docs/workflows.md`.
 
 
 > **Keyboard shortcuts:** press `Ctrl+K` (`⌘K` on macOS) anywhere for the command palette: search tasks by title or short id, create a task, jump to any page, or act on the task you have open. Outside text fields, `c` creates a task, `g` then `h`/`i`/`b`/`c`/`p`/`s` goes to Home/the review queue/Board/Chat/Pipeline/Settings, `/` focuses the board search and `?` lists every shortcut. Single-key shortcuts are disabled on touch devices; on a phone open More → "Search and commands".

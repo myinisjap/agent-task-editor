@@ -1021,6 +1021,7 @@ export default function ReposPage() {
                 placeholder="https://github.com/org/repo"
                 className={inputCls}
               />
+              <span className="text-xs text-fg-subtle">GitHub is supported. Gitea is not supported yet.</span>
             </div>
 
             <label className="flex items-center gap-2 text-xs font-medium text-fg-muted cursor-pointer">
@@ -1188,7 +1189,7 @@ export default function ReposPage() {
                 className="accent-indigo-500"
               />
               Also resolve the thread
-              <span className="text-fg-subtle">(GitHub only; Gitea just gets the reply)</span>
+              <span className="text-fg-subtle">(GitHub only)</span>
             </label>
 
             <div className="flex flex-col gap-1.5">
@@ -1360,6 +1361,7 @@ export default function ReposPage() {
                         placeholder="https://github.com/org/repo"
                         className={inputCls}
                       />
+                      <span className="text-xs text-fg-subtle">GitHub is supported. Gitea is not supported yet.</span>
                     </div>
 
                     <label className="flex items-center gap-2 text-xs font-medium text-fg-muted cursor-pointer">
@@ -1527,7 +1529,7 @@ export default function ReposPage() {
                         className="accent-indigo-500"
                       />
                       Also resolve the thread
-                      <span className="text-fg-subtle">(GitHub only; Gitea just gets the reply)</span>
+                      <span className="text-fg-subtle">(GitHub only)</span>
                     </label>
 
                     <div className="flex flex-col gap-1.5">

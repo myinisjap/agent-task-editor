@@ -628,7 +628,7 @@ a restart.
 
 Everything in [Cost Budgets](#cost-budgets) above bounds a single **task**'s
 spend. Nothing bounds total spend across the whole system — three paths
-create tasks automatically (the cron scheduler, GitHub/Gitea issue import,
+create tasks automatically (the cron scheduler, GitHub issue import,
 and subtask decomposition), each arriving with a fresh, full budget, so
 per-task caps do nothing about the actual risk: task *count*. Two optional
 server settings close that gap:

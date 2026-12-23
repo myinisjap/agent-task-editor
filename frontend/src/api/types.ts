@@ -10223,7 +10223,7 @@ export interface components {
              * @description If set, the task is in a backed-off auto-retry state and will not be picked up by the dispatcher again until this time.
              */
             next_retry_at?: string | null;
-            /** @description Where the task was imported from ("github" for the GitHub Issues importer, "gitea" for the Gitea Issues importer against a self-hosted instance, "webhook" for an intake webhook endpoint, "github_pr"/"gitea_pr" for a review-only PR task, whose source_ref is owner/repo#N). Empty for manually created tasks. */
+            /** @description Where the task was imported from ("github" for the GitHub Issues importer, "gitea" for the Gitea Issues importer (Gitea is not supported yet), "webhook" for an intake webhook endpoint, "github_pr"/"gitea_pr" for a review-only PR task, whose source_ref is owner/repo#N). Empty for manually created tasks. */
             source?: string;
             /** @description External item the task was imported from, unique within source (e.g. "owner/repo#123"). Empty for manually created tasks. */
             source_ref?: string;
@@ -10340,7 +10340,7 @@ export interface components {
                  * @enum {string}
                  */
                 state: "waiting" | "merging";
-                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing); empty when merging */
+                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing); empty when merging */
                 reason: string;
                 /** @description Human-readable explanation of reason */
                 message: string;
@@ -11182,9 +11182,9 @@ export interface components {
             pr_review_workflow_id?: string | null;
             /** @description Label review tasks start on. Must be a non-terminal, non-agent_ignore label of pr_review_workflow_id (400 otherwise). Empty = the workflow's first such label ("pr-review" in the seeded workflow). */
             pr_review_target_label?: string;
-            /** @description true = when an agent resolves a review comment ingested from the forge (resolve_comment), reply on that comment's review thread with the resolution text and pushed short SHA, once the branch is pushed. Default false. Gitea has no thread-reply API, so the reply is a PR conversation comment. See docs/task-sources.md. */
+            /** @description true = when an agent resolves a review comment ingested from the forge (resolve_comment), reply on that comment's review thread with the resolution text and pushed short SHA, once the branch is pushed. Default false. GitHub only; Gitea is not supported yet. See docs/task-sources.md. */
             review_reply_enabled?: boolean;
-            /** @description true = also mark the thread resolved after replying (GitHub only; ignored on Gitea). Requires review_reply_enabled. Default false. */
+            /** @description true = also mark the thread resolved after replying (GitHub only; Gitea is not supported yet). Requires review_reply_enabled. Default false. */
             review_reply_resolve_enabled?: boolean;
             /**
              * @description Conflict policy for propagating upstream title/body/label drift (and, when issue_comment_sync_enabled is on, comment ingestion) to an already-imported task. 'gate' (default; empty string is treated the same as 'gate') applies updates only while the task is still on its workflow's human-gate label; 'always' applies them regardless of label; 'never' detects drift but never writes it to the task. See docs/task-sources.md.
