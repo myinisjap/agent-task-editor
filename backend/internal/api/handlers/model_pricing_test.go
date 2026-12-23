@@ -230,3 +230,91 @@ func TestModelPricingHandler_ListUnpriced(t *testing.T) {
 		t.Fatalf("expected empty list after pricing row added, got %v", got)
 	}
 }
+
+func putPricing(h *handlers.ModelPricingHandler, url, body string, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPut, url, strings.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.Update(w, req)
+	return w
+}
+
+func TestModelPricingHandler_UpdateRejectsEmptyAndNull(t *testing.T) {
+	cases := []struct{ name, url, body string }{
+		{"empty without confirm", "/settings/pricing", `[]`},
+		{"empty confirm=false", "/settings/pricing?confirm_empty=false", `[]`},
+		{"null", "/settings/pricing", `null`},
+		{"null with confirm", "/settings/pricing?confirm_empty=true", `null`},
+		{"missing body", "/settings/pricing?confirm_empty=true", ``},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openTestDB(t)
+			q := gen.New(db.SQL())
+			h := handlers.NewModelPricingHandler(q, db.SQL())
+			w := putPricing(h, tc.url, tc.body, nil)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+			if _, err := q.GetModelPricing(context.Background(), "claude-sonnet-4-5"); err != nil {
+				t.Errorf("seeded row should be untouched: %v", err)
+			}
+		})
+	}
+}
+
+func TestModelPricingHandler_UpdateConfirmedEmptyClears(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewModelPricingHandler(q, db.SQL())
+	w := putPricing(h, "/settings/pricing?confirm_empty=true", `[]`, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Errorf("expected [] body, got %s", w.Body.String())
+	}
+	rows, _ := q.ListModelPricing(context.Background())
+	if len(rows) != 0 {
+		t.Errorf("expected empty table, got %d rows", len(rows))
+	}
+}
+
+func TestModelPricingHandler_ETagIfMatch(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewModelPricingHandler(q, db.SQL())
+
+	gw := httptest.NewRecorder()
+	h.List(gw, httptest.NewRequest(http.MethodGet, "/settings/pricing", nil))
+	etag := gw.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected ETag on GET")
+	}
+
+	body := `[{"model":"m1","input_per_1m":1,"output_per_1m":2}]`
+	w1 := putPricing(h, "/settings/pricing", body, map[string]string{"If-Match": etag})
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w1.Code, w1.Body.String())
+	}
+	etag2 := w1.Header().Get("ETag")
+	if etag2 == "" || etag2 == etag {
+		t.Fatalf("expected a new ETag, got %q (old %q)", etag2, etag)
+	}
+
+	w2 := putPricing(h, "/settings/pricing", `[{"model":"m2","input_per_1m":1,"output_per_1m":2}]`, map[string]string{"If-Match": etag})
+	if w2.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on stale If-Match, got %d: %s", w2.Code, w2.Body.String())
+	}
+	rows, _ := q.ListModelPricing(context.Background())
+	if len(rows) != 1 || rows[0].Model != "m1" {
+		t.Errorf("table should match first PUT, got %+v", rows)
+	}
+
+	w3 := putPricing(h, "/settings/pricing", `[{"model":"m3","input_per_1m":1,"output_per_1m":2}]`, nil)
+	if w3.Code != http.StatusOK {
+		t.Fatalf("PUT without If-Match should succeed, got %d", w3.Code)
+	}
+}

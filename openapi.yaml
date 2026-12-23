@@ -8297,6 +8297,8 @@ paths:
         hardcoded table. See ModelPricing and AgentRun.cost_unknown.
       responses:
         "200":
+          headers:
+            ETag: { schema: { type: string }, description: "Fingerprint of the table; send as If-Match on PUT to detect changes made since loading." }
           content:
             application/json:
               schema:
@@ -8309,7 +8311,21 @@ paths:
         transaction — add/remove/edit a model are all expressed client-side
         as a new full list. Takes effect on the very next run
         completion without a restart. Rejects an empty/duplicate model or a
-        negative price.
+        negative price. A null/missing body, or an empty array without
+        confirm_empty=true, is refused with 400 so the table cannot be wiped
+        by accident. If If-Match is sent and the table changed since it was
+        loaded, responds 409.
+      parameters:
+        - name: confirm_empty
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: "Must be true to replace the table with an empty array."
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+          description: "ETag from a previous GET/PUT of this table."
       requestBody:
         required: true
         content:
@@ -8327,12 +8343,15 @@ paths:
                   cache_write_input_per_1m: { type: number, format: double, nullable: true, description: "Optional; null or omitted bills cache-write tokens (claude/qwen_code's cache_creation_input_tokens) at input_per_1m. Must be >= 0." }
       responses:
         "200":
+          headers:
+            ETag: { schema: { type: string }, description: "Fingerprint of the new table." }
           content:
             application/json:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ModelPricing" }
-        "400": { description: "Empty/duplicate model, or a negative price" }
+        "400": { description: "Empty/duplicate model, a negative price, a null/missing body, or an empty array without confirm_empty=true" }
+        "409": { description: "If-Match does not match the current table (it changed since it was loaded)" }
 
   /ws-ticket:
     post:

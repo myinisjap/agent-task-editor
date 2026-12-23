@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/providers"
@@ -38,6 +41,18 @@ type modelPricingRow struct {
 	CacheWriteInputPer1M *float64 `json:"cache_write_input_per_1m"`
 }
 
+// pricingFingerprint returns a quoted hex sha256 over the ordered table rows,
+// used as the table's ETag / If-Match version. It includes updated_at, so any
+// save changes it.
+func pricingFingerprint(rows []gen.ModelPricing) string {
+	if rows == nil {
+		rows = []gen.ModelPricing{}
+	}
+	b, _ := json.Marshal(rows)
+	sum := sha256.Sum256(b)
+	return `"` + hex.EncodeToString(sum[:]) + `"`
+}
+
 // List returns every user-defined pricing row, ordered by model.
 //
 // GET /api/v1/settings/pricing
@@ -50,6 +65,7 @@ func (h *ModelPricingHandler) List(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []gen.ModelPricing{}
 	}
+	w.Header().Set("ETag", pricingFingerprint(rows))
 	JSON(w, http.StatusOK, rows)
 }
 
@@ -57,13 +73,24 @@ func (h *ModelPricingHandler) List(w http.ResponseWriter, r *http.Request) {
 // (add/remove/edit are all expressed client-side as a new full list),
 // inside a transaction so a validation failure or mid-write error can't
 // leave the table partially cleared. Rejects empty model names, duplicate
-// models, and negative prices.
+// models, and negative prices. A null/missing body is always refused, and an
+// empty array is refused unless ?confirm_empty=true. An optional If-Match
+// header (the ETag from GET/PUT) makes the write fail with 409 if the table
+// changed since it was loaded.
 //
 // PUT /api/v1/settings/pricing
 func (h *ModelPricingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var body []modelPricingRow
 	if err := decode(r, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if body == nil {
+		Err(w, http.StatusBadRequest, "request body must be a JSON array of pricing rows")
+		return
+	}
+	if len(body) == 0 && r.URL.Query().Get("confirm_empty") != "true" {
+		Err(w, http.StatusBadRequest, "refusing to delete every pricing row: send ?confirm_empty=true to clear the table")
 		return
 	}
 
@@ -95,6 +122,18 @@ func (h *ModelPricingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback() }()
 	tq := h.q.WithTx(tx)
 
+	if ifm := r.Header.Get("If-Match"); ifm != "" && ifm != "*" {
+		cur, err := tq.ListModelPricing(ctx)
+		if err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if pricingFingerprint(cur) != ifm {
+			Err(w, http.StatusConflict, "pricing table changed since it was loaded; reload and re-apply your edits")
+			return
+		}
+	}
+
 	if err := tq.DeleteAllModelPricing(ctx); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
@@ -124,6 +163,7 @@ func (h *ModelPricingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []gen.ModelPricing{}
 	}
+	w.Header().Set("ETag", pricingFingerprint(rows))
 	JSON(w, http.StatusOK, rows)
 }
 

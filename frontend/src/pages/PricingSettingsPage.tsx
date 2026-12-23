@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { PageFrame, Icon } from '../components/ui'
 import { api, type ModelPricing, type UnpricedModel } from '../api/client'
+import ConfirmDialog from '../components/shared/ConfirmDialog'
 import HelpModal from '../components/shared/HelpModal'
 import { PricingHelp } from '../components/shared/pageHelp'
 
@@ -30,11 +31,27 @@ function toFormRow(r: ModelPricing): PricingRow {
   }
 }
 
+interface SavePayload {
+  model: string
+  input_per_1m: number
+  output_per_1m: number
+  cached_input_per_1m: number | null
+  cache_write_input_per_1m: number | null
+}
+
 export default function PricingSettingsPage() {
   const [rows, setRows] = useState<PricingRow[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // loaded flips true after the first successful list and gates every editing
+  // control: Save replaces the whole table, so it must never be reachable with
+  // rows that were not actually loaded. loadError is separate from the save
+  // error so a failed reload does not discard the user's edits.
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [version, setVersion] = useState<string | null>(null)
+  const [pendingClear, setPendingClear] = useState<SavePayload[] | null>(null)
   const [saved, setSaved] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [unpriced, setUnpriced] = useState<UnpricedModel[]>([])
@@ -49,12 +66,17 @@ export default function PricingSettingsPage() {
 
   const load = useCallback(() => {
     setLoading(true)
+    setLoadError('')
     setError('')
     setSaved(false)
     api.modelPricing
       .list()
-      .then((data) => setRows((data ?? []).map(toFormRow)))
-      .catch((e) => setError(String(e)))
+      .then((data) => {
+        setRows(data.rows.map(toFormRow))
+        setVersion(data.version)
+        setLoaded(true)
+      })
+      .catch((e) => setLoadError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false))
     loadUnpriced()
   }, [loadUnpriced])
@@ -86,13 +108,26 @@ export default function PricingSettingsPage() {
     setRows((rs) => rs.filter((_, idx) => idx !== i))
   }
 
-  async function save() {
-    setSaving(true)
+  function save() {
     setError('')
     setSaved(false)
+    let payload: SavePayload[]
     try {
+      payload = buildPayload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      return
+    }
+    if (payload.length === 0) {
+      setPendingClear(payload)
+      return
+    }
+    void doSave(payload, false)
+  }
+
+  function buildPayload(): SavePayload[] {
       const seen = new Set<string>()
-      const payload = rows.map((r) => {
+      return rows.map((r) => {
         const model = r.model.trim()
         if (!model) throw new Error('Model must not be empty')
         if (seen.has(model)) throw new Error(`Duplicate model "${model}"`)
@@ -130,8 +165,14 @@ export default function PricingSettingsPage() {
           cache_write_input_per_1m: cacheWriteInputPer1M,
         }
       })
-      const updated = await api.modelPricing.update(payload)
-      setRows(updated.map(toFormRow))
+  }
+
+  async function doSave(payload: SavePayload[], confirmEmpty: boolean) {
+    setSaving(true)
+    try {
+      const updated = await api.modelPricing.update(payload, { version, confirmEmpty })
+      setRows(updated.rows.map(toFormRow))
+      setVersion(updated.version)
       setSaved(true)
       loadUnpriced()
     } catch (e) {
@@ -165,6 +206,22 @@ export default function PricingSettingsPage() {
         </HelpModal>
       )}
 
+      {!loaded && loadError && (
+        <div className="mb-4 bg-red-900/40 border border-red-700 text-red-200 text-sm px-3 py-2 rounded-lg flex items-center gap-3">
+          <span>{loadError}</span>
+          <button onClick={load} disabled={loading} className="ml-auto px-2 py-0.5 text-xs bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors">
+            Retry
+          </button>
+        </div>
+      )}
+      {loaded && loadError && (
+        <div className="mb-4 bg-red-900/40 border border-red-700 text-red-200 text-sm px-3 py-2 rounded-lg flex items-center gap-3">
+          <span>Reload failed: {loadError}. Your edits are kept.</span>
+          <button onClick={load} disabled={loading || saving} className="ml-auto px-2 py-0.5 text-xs bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors">
+            Retry
+          </button>
+        </div>
+      )}
       {error && (
         <div className="mb-4 bg-red-900/40 border border-red-700 text-red-200 text-sm px-3 py-2 rounded-lg">
           {error}
@@ -176,7 +233,7 @@ export default function PricingSettingsPage() {
         </div>
       )}
 
-      {unpriced.length > 0 && (
+      {loaded && unpriced.length > 0 && (
         <div
           data-testid="unpriced-models"
           className="mb-4 bg-amber-900/30 border border-amber-700 text-amber-200 text-sm px-3 py-2 rounded-lg"
@@ -206,8 +263,8 @@ export default function PricingSettingsPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="text-sm text-fg-subtle">Loading…</div>
+      {!loaded ? (
+        loading ? <div className="text-sm text-fg-subtle">Loading…</div> : null
       ) : (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-[1fr_72px_72px_72px_72px_auto] sm:grid-cols-[1fr_120px_120px_120px_120px_auto] gap-2 text-xs text-fg-subtle px-1">
@@ -285,20 +342,44 @@ export default function PricingSettingsPage() {
           <div className="flex items-center gap-3 mt-2">
             <button
               onClick={addRow}
-              disabled={saving}
+              disabled={saving || loading}
               className="px-3 py-1.5 text-sm bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors"
             >
               + Add row
             </button>
             <button
               onClick={save}
-              disabled={saving}
+              disabled={saving || loading}
               className="px-3 py-1.5 text-sm bg-accent hover:bg-accent/90 disabled:opacity-50 text-on-accent rounded-lg transition-colors"
             >
               {saving ? 'Saving…' : 'Save pricing table'}
             </button>
+            <button
+              onClick={load}
+              disabled={saving || loading}
+              className="px-3 py-1.5 text-sm bg-surface-sunken hover:bg-border disabled:opacity-50 text-fg rounded-lg transition-colors"
+            >
+              {loading ? 'Reloading…' : 'Reload'}
+            </button>
           </div>
         </div>
+      )}
+
+      {pendingClear && (
+        <ConfirmDialog
+          title="Delete every pricing row?"
+          confirmLabel="Delete all prices"
+          destructive
+          onCancel={() => setPendingClear(null)}
+          onConfirm={async () => {
+            const p = pendingClear
+            setPendingClear(null)
+            await doSave(p, true)
+          }}
+        >
+          This removes every row from the pricing table. Runs on codex_cli, antigravity and qwen_code will fall back to the
+          built-in table, or be flagged cost unknown.
+        </ConfirmDialog>
       )}
     </PageFrame>
   )
