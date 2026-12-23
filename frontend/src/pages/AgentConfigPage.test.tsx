@@ -1,14 +1,14 @@
 // AgentConfigPage opens on an existing agent (or ?agent=<id>) rather than an
 // empty "New Agent Config" form; New and the zero-agent state show the form.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import AgentConfigPage from './AgentConfigPage'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
-import type { AgentConfig } from '../api/client'
+import { api, type AgentConfig } from '../api/client'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
@@ -17,7 +17,7 @@ vi.mock('../api/client', async () => {
     api: {
       ...actual.api,
       skills: { list: vi.fn().mockResolvedValue([]) },
-      agents: { skills: vi.fn().mockResolvedValue([]), versions: vi.fn().mockResolvedValue([]), list: vi.fn().mockResolvedValue([]) },
+      agents: { setSkills: vi.fn().mockResolvedValue([]), skills: vi.fn().mockResolvedValue([]), versions: vi.fn().mockResolvedValue([]), list: vi.fn().mockResolvedValue([]) },
     },
   }
 })
@@ -109,5 +109,131 @@ describe('AgentConfigPage', () => {
   it('shows the New form when there are no agents', async () => {
     setup([])
     expect(await screen.findByText('New Agent Config')).toBeInTheDocument()
+  })
+})
+
+describe('AgentConfigPage skills', () => {
+  const sk = (id: string) => ({ id, name: `skill-${id}`, description: '', enabled: true, created_at: '', updated_at: '' })
+  const agentSkills = api.agents.skills as unknown as ReturnType<typeof vi.fn>
+  const setSkills = api.agents.setSkills as unknown as ReturnType<typeof vi.fn>
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((res) => { resolve = res })
+    return { promise, resolve }
+  }
+  const ag = (id: string, name: string) => ({ ...mk(id, name), provider_config_id: 'pc1' }) as AgentConfig
+  const updateBtn = () => screen.getByRole('button', { name: /^update$/i })
+  const chip = (id: string) => screen.getByRole('button', { name: `skill-${id}` })
+
+  beforeEach(() => {
+    vi.mocked(api.skills.list).mockResolvedValue([sk('s1'), sk('s2')] as never)
+    setSkills.mockReset().mockResolvedValue([])
+    agentSkills.mockReset().mockResolvedValue([])
+  })
+
+  function withStore(agents: AgentConfig[]) {
+    const update = vi.fn().mockImplementation(async (id: string, body: Record<string, unknown>) => ({ config: { ...agents.find((a) => a.id === id), ...body } }))
+    const create = vi.fn().mockImplementation(async (body: Record<string, unknown>) => ({ config: { ...ag('new1', 'x'), ...body, id: 'new1' } }))
+    setup(agents)
+    useAgentsStore.setState({ update, create } as never)
+    return { update, create }
+  }
+
+  it('failed load then Update sends no skills; Retry recovers', async () => {
+    agentSkills.mockRejectedValueOnce(new Error('boom'))
+    const { update } = withStore([ag('a', 'alpha')])
+    expect(await screen.findByText(/Couldn't load this agent's skills: boom/)).toBeInTheDocument()
+    expect(chip('s1')).toBeDisabled()
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(setSkills).not.toHaveBeenCalled()
+    agentSkills.mockResolvedValue([sk('s1')])
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+  })
+
+  it('Update during a slow load does not touch skills', async () => {
+    const d = deferred<unknown[]>()
+    agentSkills.mockReturnValue(d.promise)
+    const { update } = withStore([ag('a', 'alpha')])
+    expect(await screen.findByText(/Loading this agent's skills/)).toBeInTheDocument()
+    expect(chip('s1')).toBeDisabled()
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(setSkills).not.toHaveBeenCalled()
+    await act(async () => d.resolve([sk('s1')]))
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+  })
+
+  it('quick double save sends skills once; unchanged skills are not resent', async () => {
+    agentSkills.mockResolvedValue([sk('s1')])
+    const { update } = withStore([ag('a', 'alpha')])
+    const d = deferred<unknown>()
+    update.mockImplementationOnce(async () => { await d.promise; return { config: ag('a', 'alpha') } })
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+    await userEvent.click(chip('s2'))
+    await userEvent.click(updateBtn())
+    // Saving: the button is relabelled/disabled; a second submit must still be ignored.
+    fireEvent.click(screen.getByRole('button', { name: /sav/i }))
+    await act(async () => d.resolve(undefined))
+    await waitFor(() => expect(setSkills).toHaveBeenCalledTimes(1))
+    expect(setSkills).toHaveBeenCalledWith('a', ['s1', 's2'])
+    await waitFor(() => expect(updateBtn()).toBeEnabled())
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(setSkills).toHaveBeenCalledTimes(1)
+  })
+
+  it('switching agents mid-load never applies the old agent response', async () => {
+    const dA = deferred<unknown[]>()
+    agentSkills.mockImplementation((id: string) => (id === 'a' ? dA.promise : Promise.resolve([sk('s2')])))
+    const { update } = withStore([ag('a', 'alpha'), ag('b', 'beta')])
+    await screen.findByText('Edit: alpha')
+    await userEvent.click(screen.getByText('beta'))
+    await screen.findByText('Edit: beta')
+    await waitFor(() => expect(chip('s2')).toBeEnabled())
+    await act(async () => dA.resolve([sk('s1')]))
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(setSkills).not.toHaveBeenCalled()
+    await userEvent.click(chip('s1'))
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(setSkills).toHaveBeenCalledWith('b', ['s2', 's1']))
+  })
+
+  it('attach failure keeps picks and the next Update retries', async () => {
+    withStore([ag('a', 'alpha')])
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+    setSkills.mockRejectedValueOnce(new Error('nope'))
+    await userEvent.click(chip('s1'))
+    await userEvent.click(updateBtn())
+    expect(await screen.findByText(/attaching skills failed: nope/)).toBeInTheDocument()
+    await waitFor(() => expect(updateBtn()).toBeEnabled())
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(setSkills).toHaveBeenCalledTimes(2))
+    expect(setSkills).toHaveBeenLastCalledWith('a', ['s1'])
+    await waitFor(() => expect(screen.queryByText(/attaching skills failed/)).not.toBeInTheDocument())
+  })
+
+  it('unchanged skills are not sent', async () => {
+    agentSkills.mockResolvedValue([sk('s1')])
+    const { update } = withStore([ag('a', 'alpha')])
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+    await userEvent.click(updateBtn())
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(setSkills).not.toHaveBeenCalled()
+  })
+
+  it('new agent with skills attaches them after create', async () => {
+    const { create } = withStore([ag('a', 'alpha')])
+    await screen.findByText('Edit: alpha')
+    await userEvent.click(screen.getByRole('button', { name: '+ New' }))
+    await screen.findByText('New Agent Config')
+    await waitFor(() => expect(chip('s1')).toBeEnabled())
+    await userEvent.type(screen.getByPlaceholderText('e.g. Code Agent'), 'fresh')
+    await userEvent.click(chip('s1'))
+    await userEvent.click(screen.getByRole('button', { name: /^create/i }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    await waitFor(() => expect(setSkills).toHaveBeenCalledWith('new1', ['s1']))
   })
 })

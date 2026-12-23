@@ -5,10 +5,11 @@ import ChipPicker from '../shared/ChipPicker'
 // SkillPicker is a toggle-chip multi-select over the skills library. Disabled
 // skills stay selectable (so attachments survive toggling) but are labelled,
 // since the run-start copy skips them.
-export default function SkillPicker({ skills, selected, onChange }: {
+export default function SkillPicker({ skills, selected, onChange, disabled }: {
   skills: Skill[]
   selected: string[]
   onChange: (ids: string[]) => void
+  disabled?: boolean
 }) {
   const inRouter = useInRouterContext()
   const known = new Set(skills.map((s) => s.id))
@@ -20,6 +21,7 @@ export default function SkillPicker({ skills, selected, onChange }: {
         selected={selected.filter((id) => known.has(id))}
         available={available}
         onChange={onChange}
+        disabled={disabled}
         emptyMessage="No skills yet — add them under Settings → Skills."
       />
       {hasDisabled && <p className="mt-1 text-xs text-slate-500">Disabled skills are not copied into the worktree.</p>}
