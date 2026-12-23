@@ -35,6 +35,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Server restarts no longer drop agent questions**: tasks whose run is waiting for a human (including budget, max-turns and repeated-failure parks) keep their dispatch lock on boot, so they stay in Needs you, can be replied to, and are not re-dispatched without the answer.
 - **Antigravity chat board tools**: Antigravity chat sessions now get the board MCP tools via a per-session workspace `.agents/mcp_config.json` (skipped if the repo tracks its own).
 - **Task delete validates its id**: `DELETE /tasks/{id}` now rejects ids that are not a safe path component (`400`) before touching the task's upload directory.
 - Verification output no longer shows raw ANSI color codes (e.g. `[2m…[22m`). The backend strips escape sequences from captured verify output, and the Task Detail panel cleans up output already stored.

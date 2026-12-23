@@ -171,7 +171,7 @@ func main() {
 	}
 
 	// Mark runs left 'running'/'pending' by a previous crash as 'interrupted'
-	// (not 'failed') and clear every task's dispatch lock so they re-dispatch;
+	// (not 'failed') and clear every dispatch lock except waiting_human ones so they re-dispatch;
 	// see storage.RecoverInterruptedRuns.
 	if n, err := storage.RecoverInterruptedRuns(seedCtx, db); err != nil {
 		slog.Error("failed to recover interrupted runs", "err", err)

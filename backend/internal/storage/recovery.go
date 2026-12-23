@@ -8,9 +8,11 @@ import "context"
 // dying is not the task's fault, so it must not count as a genuine failure in
 // metrics or bump the consecutive-failure / transient-retry counters (this
 // function deliberately touches no task counters). It then clears every
-// task's active_agent_run_id, because nothing is genuinely active in a fresh
-// process, so the interrupted tasks become dispatchable again on the next
-// sweep. It returns the number of runs marked interrupted.
+// task's active_agent_run_id except one held by a waiting_human run: that run
+// is parked for a human, not in flight, and keeps its lock across restarts
+// (ADR 0002) so the question stays in Needs you and can be answered. Other
+// locks are cleared because nothing is genuinely active in a fresh process,
+// so the interrupted tasks become dispatchable again on the next sweep. It returns the number of runs marked interrupted.
 func RecoverInterruptedRuns(ctx context.Context, db *DB) (int64, error) {
 	res, err := db.SQL().ExecContext(ctx,
 		`UPDATE agent_runs
@@ -22,7 +24,10 @@ func RecoverInterruptedRuns(ctx context.Context, db *DB) (int64, error) {
 	}
 	n, _ := res.RowsAffected()
 	if _, err := db.SQL().ExecContext(ctx,
-		`UPDATE tasks SET active_agent_run_id = NULL WHERE active_agent_run_id IS NOT NULL`); err != nil {
+		`UPDATE tasks SET active_agent_run_id = NULL
+		 WHERE active_agent_run_id IS NOT NULL
+		   AND NOT EXISTS (SELECT 1 FROM agent_runs r
+		                   WHERE r.id = tasks.active_agent_run_id AND r.status = 'waiting_human')`); err != nil {
 		return n, err
 	}
 	return n, nil

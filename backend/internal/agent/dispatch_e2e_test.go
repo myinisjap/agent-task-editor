@@ -117,6 +117,7 @@ func (f *fakeProvider) Run(_ context.Context, input RunInput, logCh chan<- LogEn
 // e2eHarness bundles the fully wired loop plus the DB handle tests assert against.
 type e2eHarness struct {
 	sqlDB  *sql.DB
+	db     *storage.DB
 	q      *gen.Queries
 	engine *workflow.Engine
 	pool   *Pool
@@ -202,7 +203,7 @@ func newE2EHarness(t *testing.T, fp *fakeProvider) *e2eHarness {
 	// `git status`/commit runs against a repo dir being deleted out from under it
 	// ("git status: signal: killed: fatal: not a git repository") and its DB
 	// writes hit a closed handle. This is the E2E flake's root cause.
-	h := &e2eHarness{sqlDB: db.SQL(), q: q, engine: engine, pool: pool, disp: d, pub: pub, repo: initRepo(t), cancel: cancel}
+	h := &e2eHarness{db: db, sqlDB: db.SQL(), q: q, engine: engine, pool: pool, disp: d, pub: pub, repo: initRepo(t), cancel: cancel}
 	t.Cleanup(func() {
 		cancel()
 		<-poolDone
@@ -1204,4 +1205,54 @@ func (p *recordingPub) waitHas(name string) bool {
 		time.Sleep(5 * time.Millisecond)
 	}
 	return p.has(name)
+}
+
+// TestE2E_ReplyAfterRecovery: a server restart (boot recovery) must not drop a
+// waiting_human run's lock; the human can still reply and the run resumes with
+// the answer instead of being re-dispatched blind.
+func TestE2E_ReplyAfterRecovery(t *testing.T) {
+	question := "which approach?"
+	fp := &fakeProvider{steps: []fakeStep{
+		{result: Result{Status: "waiting_human", Message: &question, SessionID: "sess-9"}},
+		{result: Result{Status: "completed", Outcome: "success"}},
+	}}
+	h := newE2EHarness(t, fp)
+	wfID := seedE2EWorkflow(t, h.q)
+	taskID := h.seedTaskOnReadyWithProvider(t, wfID, "claude", 1)
+
+	locked := h.pollTask(t, taskID, func(tk gen.Task) bool {
+		if tk.ActiveAgentRunID == nil {
+			return false
+		}
+		run, err := h.q.GetAgentRun(context.Background(), *tk.ActiveAgentRunID)
+		return err == nil && run.Status == "waiting_human"
+	}, "run to reach waiting_human")
+	firstRunID := *locked.ActiveAgentRunID
+
+	if _, err := storage.RecoverInterruptedRuns(context.Background(), h.db); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	tk, err := h.q.GetTask(context.Background(), taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.ActiveAgentRunID == nil || *tk.ActiveAgentRunID != firstRunID {
+		t.Fatalf("lock lost after recovery: %v", tk.ActiveAgentRunID)
+	}
+	h.waitForSweeps(t, 2)
+	if n := fp.runCount(); n != 1 {
+		t.Fatalf("provider called %d times; want 1 (no re-dispatch without the answer)", n)
+	}
+
+	if _, err := h.disp.DispatchReply(context.Background(), taskID, "answer"); err != nil {
+		t.Fatalf("DispatchReply after recovery: %v", err)
+	}
+	h.pollTask(t, taskID, func(tk gen.Task) bool { return tk.Label == "next" }, "reply run to complete")
+	in := fp.input(t, 1)
+	if in.HumanReply == nil || *in.HumanReply != "answer" {
+		t.Errorf("HumanReply = %v, want answer", in.HumanReply)
+	}
+	if in.ResumeSessionID != "sess-9" {
+		t.Errorf("ResumeSessionID = %q, want sess-9", in.ResumeSessionID)
+	}
 }
