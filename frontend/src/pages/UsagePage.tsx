@@ -5,6 +5,7 @@ import { useDashboard } from '../lib/useDashboard'
 import HelpModal from '../components/shared/HelpModal'
 import { UsageHelp } from '../components/shared/pageHelp'
 import MonthlyCreditRow from '../components/shared/MonthlyCreditRow'
+import { formatCost } from '../lib/cost'
 import { useProviderCredits } from '../lib/useProviderCredits'
 import { UsageBar, CostBudgetBar, MonthlyCreditsBar, claudeUsageWindows } from '../components/insights/UsageBars'
 
@@ -118,7 +119,7 @@ export default function UsagePage() {
               <div>
                 <div className="text-xs text-fg-subtle">Total cost</div>
                 <div className="text-lg font-semibold text-fg">
-                  {dash.cost_total.cost_usd > 0 ? `$${dash.cost_total.cost_usd.toFixed(4)}` : '$0.00'}
+                  {formatCost(dash.cost_total.cost_usd, dash.cost_total.unknown_count)}
                 </div>
               </div>
               <div>
@@ -135,10 +136,12 @@ export default function UsagePage() {
               </div>
             </div>
             <p className="text-xs text-fg-subtle mt-3">
-              claude and opencode report their own authoritative cost (which may be $0 under a
-              subscription plan); codex_cli and antigravity are
-              estimated from a token-based pricing table; qwen_code reports tokens but no cost, so
-              it always shows $0 here.
+              Counts every run that used tokens, whatever its ending (including cancelled and
+              interrupted runs). claude and opencode report their own authoritative cost (which may be
+              $0 under a subscription plan); codex_cli, antigravity and qwen_code are estimated from a
+              token-based pricing table, as is a claude or qwen run that ended before the CLI reported
+              its final figure. A run whose model has no price counts as unpriced and is shown as
+              "unknown" or "+ n unpriced" instead of $0.00. Days are UTC.
             </p>
           </div>
 
@@ -156,13 +159,21 @@ export default function UsagePage() {
                 </thead>
                 <tbody>
                   {dash.cost_by_provider.map((p) => (
-                    <tr key={p.provider} className="border-b border-border last:border-0">
-                      <td className="px-4 py-2.5 text-fg">{p.provider}</td>
+                    <tr key={p.provider || 'unattributed'} className="border-b border-border last:border-0">
+                      <td className="px-4 py-2.5 text-fg">
+                        {p.unattributed || !p.provider ? (
+                          <span title="Runs with no recorded provider: older runs, or a provider config deleted before the provider was recorded.">
+                            Unattributed (deleted provider or older runs)
+                          </span>
+                        ) : (
+                          p.provider
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{p.run_count.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{p.input_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{p.output_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg text-xs text-right">
-                        {p.cost_usd > 0 ? `$${p.cost_usd.toFixed(4)}` : '$0.00'}
+                        {formatCost(p.cost_usd, p.unknown_count)}
                       </td>
                     </tr>
                   ))}
@@ -176,7 +187,7 @@ export default function UsagePage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-xs text-fg-subtle border-b border-border">
-                    <th className="text-left px-4 py-2">Day</th>
+                    <th className="text-left px-4 py-2">Day (UTC)</th>
                     <th className="text-right px-4 py-2">Runs</th>
                     <th className="text-right px-4 py-2">Input tok</th>
                     <th className="text-right px-4 py-2">Output tok</th>
@@ -194,7 +205,7 @@ export default function UsagePage() {
                         <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{d.input_tokens.toLocaleString()}</td>
                         <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{d.output_tokens.toLocaleString()}</td>
                         <td className="px-4 py-2.5 text-fg text-xs text-right">
-                          {d.cost_usd > 0 ? `$${d.cost_usd.toFixed(4)}` : '$0.00'}
+                          {formatCost(d.cost_usd, d.unknown_count)}
                         </td>
                         <td className="px-4 py-2.5">
                           <div className="w-28 h-1.5 rounded-full bg-surface-sunken overflow-hidden">
@@ -233,7 +244,7 @@ export default function UsagePage() {
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{rc.input_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{rc.output_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg text-xs text-right">
-                        {rc.cost_usd > 0 ? `$${rc.cost_usd.toFixed(4)}` : '$0.00'}
+                        {formatCost(rc.cost_usd, rc.unknown_count)}
                       </td>
                     </tr>
                   ))}
@@ -268,7 +279,7 @@ export default function UsagePage() {
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{tc.input_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{tc.output_tokens.toLocaleString()}</td>
                       <td className="px-4 py-2.5 text-fg text-xs text-right">
-                        {tc.cost_usd > 0 ? `$${tc.cost_usd.toFixed(4)}` : '$0.00'}
+                        {formatCost(tc.cost_usd, tc.unknown_count)}
                       </td>
                     </tr>
                   ))}

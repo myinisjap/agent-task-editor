@@ -885,7 +885,7 @@ using the same matcher the importer/scheduler call at runtime.
 | `input_tokens` | integer | Total input/prompt tokens consumed across the run (summed across all turns); `0` if the provider doesn't report usage |
 | `output_tokens` | integer | Total output/completion tokens consumed across the run |
 | `cost_usd` | number | Cost of the run in USD. Authoritative (CLI-reported) for `claude`/`opencode`; estimated from tokens against the user-editable pricing table (falling back to an internal hardcoded table) for `codex_cli`; always `0` for `qwen_code`, which reports tokens but no cost figure at all. See [agents.md § Cost & Usage Tracking](agents.md#cost--usage-tracking) |
-| `cost_unknown` | integer | `1` if tokens were consumed but no pricing table row matched the model, so `cost_usd` was left at `0` as a placeholder rather than a computed figure. Only applies to the `codex_cli` estimation path. `0` otherwise — including for `claude`/`opencode` (whose `cost_usd`, even a legitimate `0` under a subscription plan, is always authoritative) and for `qwen_code` (which never reports a cost figure to estimate against). |
+| `cost_unknown` | integer | `1` if tokens were consumed but no pricing table row matched the model, so `cost_usd` was left at `0` as a placeholder rather than a computed figure. Set on the `codex_cli` and `qwen_code` estimation paths, and also for a `claude` run that ended before the CLI reported its final cost (cancelled, steered, timed out) on a model with no price. A `claude`/`opencode` run that reports its own cost keeps it (even a legitimate `0` under a subscription plan); a `claude` run that did not is estimated from the tokens seen so far via the price table. |
 | `session_id` | string | Provider-side conversation session for this run (claude/qwen stream-json `session_id`); used to resume the session on a later run (see [agents.md § Session Resume](agents.md#session-resume)). Empty when the provider has no session |
 | `turns_used` | integer | Internal agent turns this run actually consumed, to compare against the agent config's `max_turns` cap. `0` means *not reported*, never "zero turns": only `claude`/`qwen_code` (from the CLI stream-json result event's `num_turns`) report a real count; `codex_cli`/`opencode` expose no comparable figure and always leave it `0`. The count is never estimated |
 
@@ -1350,19 +1350,24 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
   "intervention_queue": [
     { "run_id": "...", "task_id": "...", "task_title": "...", "message": null, "created_at": "..." }
   ],
-  "cost_total": { "input_tokens": 12345, "output_tokens": 6789, "cost_usd": 0.42 },
+  "cost_total": { "input_tokens": 12345, "output_tokens": 6789, "cost_usd": 0.42, "run_count": 10, "unknown_count": 0 },
   "cost_by_provider": [
-    { "provider": "claude", "input_tokens": 12345, "output_tokens": 6789, "cost_usd": 0.42, "run_count": 10 }
+    { "provider": "claude", "unattributed": false, "input_tokens": 12345, "output_tokens": 6789, "cost_usd": 0.42, "run_count": 10, "unknown_count": 0 }
   ],
   "agent_config_stats": [
     {
       "agent_config_id": "...",
       "agent_name": "opus-on-review",
+      "deleted": false,
       "provider": "claude",
+      "providers": ["claude"],
       "run_count": 42,
       "completed_count": 35,
       "failed_count": 5,
       "waiting_human_count": 2,
+      "cancelled_count": 0,
+      "interrupted_count": 0,
+      "unknown_count": 0,
       "success_rate_percent": 83.3,
       "avg_duration_secs": 187.4,
       "p90_duration_secs": 412.0,
@@ -1378,13 +1383,13 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
     }
   ],
   "cost_by_day": [
-    { "day": "2026-07-07", "input_tokens": 45678, "output_tokens": 12345, "cost_usd": 0.31, "run_count": 6 }
+    { "day": "2026-07-07", "input_tokens": 45678, "output_tokens": 12345, "cost_usd": 0.31, "run_count": 6, "unknown_count": 0 }
   ],
   "cost_by_task": [
-    { "task_id": "...", "task_title": "Refactor auth flow", "input_tokens": 89012, "output_tokens": 23456, "cost_usd": 0.58 }
+    { "task_id": "...", "task_title": "Refactor auth flow", "input_tokens": 89012, "output_tokens": 23456, "cost_usd": 0.58, "run_count": 12, "unknown_count": 0 }
   ],
   "cost_by_repo": [
-    { "repo_id": "...", "repo_name": "backend", "input_tokens": 89012, "output_tokens": 23456, "cost_usd": 0.58, "run_count": 12 }
+    { "repo_id": "...", "repo_name": "backend", "input_tokens": 89012, "output_tokens": 23456, "cost_usd": 0.58, "run_count": 12, "unknown_count": 0 }
   ],
   "claude_usage": {
     "available": true,
@@ -1404,21 +1409,29 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
     "monthly_limit_usd": 500.0,
     "daily_spent_usd": 4.10,
     "monthly_spent_usd": 88.20,
+    "daily_unknown_count": 0,
+    "monthly_unknown_count": 0,
     "tripped": false,
     "daily_forecast_usd": 9.75,
     "monthly_forecast_usd": 195.0
   },
-  "today": { "done_count": 3, "verify_total": 5, "verify_passed": 4, "runs_started": 9 }
+  "today": { "day": "2026-07-07", "cost_usd": 0.31, "run_count": 6, "unknown_count": 0, "done_count": 3, "verify_total": 5, "verify_passed": 4, "runs_started": 9 },
+  "cost_day_boundary": "UTC"
 }
 ```
 
-- `today` — activity since local midnight in the server's timezone (set `TZ`; defaults to UTC if unset), window `[midnight, next midnight)`. `done_count` is the number of distinct non-archived tasks that entered an `is_terminal` label (from label history), at most once per task. `verify_total` / `verify_passed` count verification records (same source as the `task.verification` WS event; `verify_passed` is status `pass`; archived tasks are not filtered out); the client computes the percentage. `runs_started` counts agent runs by `started_at`.
+- **One definition of spend.** Every cost figure below (`cost_total`, `cost_by_day`, `cost_by_provider`, `cost_by_repo`, `cost_by_task`, `agent_config_stats`, `today`, the global spend caps, the monthly credits and the `get_costs` board tool) counts **every run that used tokens (or has a cost), whatever its ending**: completed, failed, waiting_human, cancelled, interrupted or still running. The shared filter is the `spend_runs` view. Each total carries `unknown_count`: the runs in it with no known price, whose cost is not in `cost_usd`. Show "unknown" or "+ n unpriced" instead of $0.00. **Days are UTC calendar days** of the run's `created_at`, the same boundary the spend cap uses; `cost_day_boundary` names it. After an upgrade totals can change, because cancelled and interrupted runs are now counted.
+- `today` — activity since **UTC** midnight (the same day boundary as the spend cap and `cost_by_day`), window `[midnight, next midnight)`; `day` is that date. `cost_usd` / `run_count` / `unknown_count` are today's spend (always present, whether or not a cap is set). `done_count` is the number of distinct non-archived tasks that entered an `is_terminal` label (from label history), at most once per task. `verify_total` / `verify_passed` count verification records (same source as the `task.verification` WS event; `verify_passed` is status `pass`; archived tasks are not filtered out); the client computes the percentage. `runs_started` counts agent runs by `started_at`.
 - `label_counts` — number of tasks currently in each workflow label.
 - `active_agents` — agent runs currently in progress.
 - `intervention_queue` — runs in `waiting_human`, awaiting a human. Each item includes the task's current `task_label` and `workflow_id` so clients can tell whether approve/reject apply (a human `success`/`failure` transition from that label) or only a reply does. (The Dashboard UI now uses [`GET /needs-me`](#get-needs-me) instead, which also covers human gates and PR conflicts.)
-- `cost_total` / `cost_by_provider` — aggregate token/cost usage across all
-  runs in a terminal state (completed, failed, waiting_human), computed
-  from data already recorded in this app's own database.
+- `cost_total` / `cost_by_provider` — aggregate token/cost usage across every
+  spend run (see above), computed from data already recorded in this app's own
+  database. `cost_by_provider` groups by the provider each run **really
+  used** (`agent_runs.provider`, set at dispatch, so a fallback run is credited
+  to the fallback). Runs with no recorded provider (older runs, or a provider
+  config deleted before the provider was recorded) form one row with
+  `provider: ""` and `unattributed: true`, so the rows add up to the total.
 - `agent_config_stats` — per-agent-config run analytics, sorted by
   `run_count` descending, so you can see which model/provider/agent config
   is actually performing rather than guessing. For each agent config still
@@ -1439,10 +1452,14 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
   while `codex_cli`/`opencode` expose no comparable figure and are excluded
   rather than counted as zero (see `turns_used` on the run object);
   a transient-retry snapshot (`avg_transient_retries`, `tasks_with_retries`);
-  and token/cost totals. Only runs in a terminal state with a still-existing
-  `agent_config_id` are included — same filtering as `cost_by_provider` (a
-  run whose agent config was later deleted has `agent_config_id` set `NULL`
-  and can no longer be attributed to any config). Two important caveats:
+  and token/cost totals. Every spend run is included, so the rows add up to
+  `cost_total`; runs of a deleted agent config share one row with
+  `deleted: true` and an empty `agent_config_id`/`agent_name`. `providers`
+  lists every provider the runs really used (`provider` is the first, kept
+  for compatibility). `cancelled_count` and `interrupted_count` are reported
+  next to the other outcomes. **`p90_duration_secs` and `p90_turns_used`
+  leave out cancelled and interrupted runs on purpose**, since they stopped
+  early. Two important caveats:
   1. **Proportional split vs. last-run attribution**: `avg_runs_per_task` is
      a proportional split — each done task contributes 1.0 "task credit"
      divided across every agent config that ran on it, weighted by that
@@ -1469,16 +1486,15 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
   [`docs/providers/claude.md`](providers/claude.md) for details on the
   credential requirement.
 - `cost_by_day` — daily token/cost/run-count rollup, most recent day first,
-  capped at the last 30 days with recorded activity. Same terminal-status
-  filtering (`completed`/`failed`/`waiting_human`) as `cost_total`.
+  capped at the last 30 days with recorded activity. Same spend definition
+  as `cost_total`; `day` is the UTC date of `created_at`.
 - `cost_by_task` — the 20 highest-cost tasks by cumulative `cost_usd`.
-  Unlike `cost_total`/`cost_by_provider`/`agent_config_stats`, this
-  includes runs in **every** status (not just terminal ones), matching the
-  same filtering the dispatcher's cost-budget guard uses — see
+  Same spend definition as `cost_total`, which is also what the
+  dispatcher's cost-budget guard counts — see
   [agents.md#cost-budgets](agents.md#cost-budgets).
 - `cost_by_repo` — per-repo token/cost rollup, sorted by cost descending,
   joined through `tasks` since `agent_runs` has no `repo_id` of its own.
-  Same every-status filtering as `cost_by_task`. The companion to
+  Same spend definition as `cost_by_task`. The companion to
   `cost_by_task`/`cost_by_provider` for answering "which repo is expensive"
   before setting a per-repo `repos.max_concurrent_runs` limit.
 - `global_cost_budget` — the server's global daily/monthly spend-ceiling
@@ -1537,8 +1553,8 @@ nav count are all driven by this endpoint.
 ### `GET /dashboard/cost-by-task`
 Returns the full per-task cost rollup (no top-20 cap, no `task_title`) as a
 flat array: `[{ "task_id": "...", "input_tokens": 0, "output_tokens": 0,
-"cost_usd": 0.0 }]`. Same every-status filtering as `Dashboard.cost_by_task`
-above. Backs the Board page's "Filtered cost" badge, which needs a cost
+"cost_usd": 0.0, "run_count": 0, "unknown_count": 0 }]`. Same spend
+definition as `Dashboard.cost_by_task` above. Backs the Board page's "Filtered cost" badge, which needs a cost
 figure for every currently-visible task rather than just the top 20.
 
 ### `GET /dashboard/outcome-quality`

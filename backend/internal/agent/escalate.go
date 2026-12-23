@@ -133,13 +133,7 @@ func (l runLifecycle) escalate(ctx context.Context, e escalation) error {
 	}
 	if r := e.Result; r != nil {
 		params.StoredInfo = r.StoredInfo
-		params.InputTokens = r.InputTokens
-		params.OutputTokens = r.OutputTokens
-		params.CostUsd = r.CostUSD
-		params.TurnsUsed = r.TurnsUsed
-		if r.CostUnknown {
-			params.CostUnknown = 1
-		}
+		applyRunUsage(&params, *r)
 	}
 	if note(wrapErr("set run status", func() error { _, err := l.q.SetAgentRunCompleted(ctx, params); return err })) {
 		return firstErr

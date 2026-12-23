@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { stopReasons } from './workStopped'
 
-const cost = { daily_limit_usd: 10, monthly_limit_usd: 0, daily_spent_usd: 12, monthly_spent_usd: 12, tripped: true, tripped_reason: 'daily' }
+const cost = { daily_limit_usd: 10, monthly_limit_usd: 0, daily_spent_usd: 12, monthly_spent_usd: 12, daily_unknown_count: 0, monthly_unknown_count: 0, tripped: true, tripped_reason: 'daily' }
 const paused = (provider: string) => ({ provider, reason: 'Not signed in', paused_at: '2026-01-01T00:00:00Z' })
 const hold = { pool: 'p', provider: 'claude', provider_config_ids: ['1'], provider_config_names: ['acct'], kind: 'rate_limit' as const, resets_at: null, spent_usd: 0, limit_usd: 0 }
 

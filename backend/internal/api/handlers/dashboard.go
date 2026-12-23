@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,24 +60,25 @@ func NewDashboardHandler(q *gen.Queries, maxWorkers int, globalCost GlobalCostRe
 // Midnight is computed in the returned time's Location.
 func (h *DashboardHandler) SetClock(now func() time.Time) { h.now = now }
 
-// todayStats is activity since local midnight.
+// todayStats is activity since UTC midnight: the same UTC calendar day the
+// spend cap and the daily usage table use.
 type todayStats struct {
-	DoneCount    int64 `json:"done_count"`
-	VerifyTotal  int64 `json:"verify_total"`
-	VerifyPassed int64 `json:"verify_passed"`
-	RunsStarted  int64 `json:"runs_started"`
-}
-
-// localDayRange returns the [start, end) window of now's calendar day as
-// canonical UTC timestamps. Midnight is local to now's Location (the server's
-// TZ / time.Local by default), unlike hoursRemainingInDay which uses UTC.
-func localDayRange(now time.Time) (start, end string) {
-	s := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	return storage.FormatTime(s), storage.FormatTime(s.AddDate(0, 0, 1))
+	// Day is the UTC calendar day ("YYYY-MM-DD") all of these figures cover.
+	Day          string `json:"day"`
+	DoneCount    int64  `json:"done_count"`
+	VerifyTotal  int64  `json:"verify_total"`
+	VerifyPassed int64  `json:"verify_passed"`
+	RunsStarted  int64  `json:"runs_started"`
+	// CostUSD/RunCount/UnknownCount are today's spend over every spend run
+	// (created today, any ending), whether or not a cap is set. UnknownCount
+	// runs could not be priced and are not in CostUSD.
+	CostUSD      float64 `json:"cost_usd"`
+	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
 func (h *DashboardHandler) today(ctx context.Context) (todayStats, error) {
-	start, end := localDayRange(h.now())
+	start, end, _, _ := storage.SpendPeriodBounds(h.now())
 	var t todayStats
 	done, err := h.q.CountTasksDoneInRange(ctx, gen.CountTasksDoneInRangeParams{RangeStart: start, RangeEnd: end})
 	if err != nil {
@@ -90,7 +92,14 @@ func (h *DashboardHandler) today(ctx context.Context) (todayStats, error) {
 	if err != nil {
 		return t, err
 	}
-	return todayStats{DoneCount: done, VerifyTotal: v.Total, VerifyPassed: v.Passed, RunsStarted: runs}, nil
+	spend, err := h.q.SumCostForDay(ctx, gen.SumCostForDayParams{RangeStart: start, RangeEnd: end})
+	if err != nil {
+		return t, err
+	}
+	return todayStats{
+		Day: start[:10], DoneCount: done, VerifyTotal: v.Total, VerifyPassed: v.Passed, RunsStarted: runs,
+		CostUSD: spend.CostUsd, RunCount: spend.RunCount, UnknownCount: spend.UnknownCount,
+	}, nil
 }
 
 type dashboardResponse struct {
@@ -116,6 +125,9 @@ type dashboardResponse struct {
 	RepoConcurrency   []repoConcurrencyRow  `json:"repo_concurrency"`
 	GlobalCostBudget  *globalCostBudgetView `json:"global_cost_budget,omitempty"`
 	Today             todayStats            `json:"today"`
+	// CostDayBoundary names the day boundary of every "today" and by-day
+	// figure: always "UTC", the same as the spend cap.
+	CostDayBoundary string `json:"cost_day_boundary"`
 }
 
 // repoCostRow is a per-repo token/cost rollup (see SumUsageByRepo), the
@@ -129,6 +141,7 @@ type repoCostRow struct {
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
 	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
 // globalCostBudgetView is the dashboard's rendering of the dispatcher's
@@ -180,24 +193,30 @@ type claudeUsageResponse struct {
 	MonthlyCreditsPercent float64 `json:"monthly_credits_percent"`
 }
 
-// costTotals holds token/cost usage totals across all completed (or
-// terminal-state: completed/failed/waiting_human) agent runs.
+// costTotals holds token/cost usage totals across every spend run (any run
+// that used tokens, whatever its ending; see the spend_runs view).
+// UnknownCount runs could not be priced and add nothing to CostUSD.
 type costTotals struct {
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
+	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
-// providerCostRow is a per-provider breakdown of token/cost usage. Runs
-// whose agent_config was later deleted (agent_config_id set NULL) are
-// excluded from this breakdown since they can no longer be attributed to a
-// provider — see SumUsageByProvider in runs.sql.
+// providerCostRow is a per-provider breakdown of token/cost usage by the
+// provider each run really used (fallbacks included). Runs with no recorded
+// provider (older runs, or a provider config deleted before the provider was
+// recorded) form one row with an empty Provider and Unattributed true, so
+// the rows add up to the total.
 type providerCostRow struct {
 	Provider     string  `json:"provider"`
+	Unattributed bool    `json:"unattributed"`
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
 	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
 // agentConfigStatRow is a per-agent-config breakdown of run outcomes,
@@ -220,25 +239,34 @@ type providerCostRow struct {
 //     count, just "how many tasks currently sitting done have a nonzero
 //     retry count right now".
 type agentConfigStatRow struct {
-	AgentConfigID       string  `json:"agent_config_id"`
-	AgentName           string  `json:"agent_name"`
-	Provider            string  `json:"provider"`
-	RunCount            int64   `json:"run_count"`
-	CompletedCount      int64   `json:"completed_count"`
-	FailedCount         int64   `json:"failed_count"`
-	WaitingHumanCount   int64   `json:"waiting_human_count"`
-	SuccessRatePercent  float64 `json:"success_rate_percent"`
-	AvgDurationSecs     float64 `json:"avg_duration_secs"`
-	P90DurationSecs     float64 `json:"p90_duration_secs"`
-	AvgTurnsUsed        float64 `json:"avg_turns_used"`
-	P90TurnsUsed        float64 `json:"p90_turns_used"`
-	MaxTurns            int64   `json:"max_turns"`
-	AvgRunsPerTask      float64 `json:"avg_runs_per_task"`
-	AvgTransientRetries float64 `json:"avg_transient_retries"`
-	TasksWithRetries    int64   `json:"tasks_with_retries"`
-	InputTokens         int64   `json:"input_tokens"`
-	OutputTokens        int64   `json:"output_tokens"`
-	CostUSD             float64 `json:"cost_usd"`
+	AgentConfigID string `json:"agent_config_id"`
+	AgentName     string `json:"agent_name"`
+	// Deleted is true for the single row holding runs whose agent config was
+	// deleted (empty AgentConfigID and AgentName).
+	Deleted bool `json:"deleted"`
+	// Provider is the first provider type the runs used (kept for API
+	// compatibility); Providers lists every one, "" meaning unattributed.
+	Provider            string   `json:"provider"`
+	Providers           []string `json:"providers"`
+	RunCount            int64    `json:"run_count"`
+	CompletedCount      int64    `json:"completed_count"`
+	FailedCount         int64    `json:"failed_count"`
+	WaitingHumanCount   int64    `json:"waiting_human_count"`
+	CancelledCount      int64    `json:"cancelled_count"`
+	InterruptedCount    int64    `json:"interrupted_count"`
+	UnknownCount        int64    `json:"unknown_count"`
+	SuccessRatePercent  float64  `json:"success_rate_percent"`
+	AvgDurationSecs     float64  `json:"avg_duration_secs"`
+	P90DurationSecs     float64  `json:"p90_duration_secs"`
+	AvgTurnsUsed        float64  `json:"avg_turns_used"`
+	P90TurnsUsed        float64  `json:"p90_turns_used"`
+	MaxTurns            int64    `json:"max_turns"`
+	AvgRunsPerTask      float64  `json:"avg_runs_per_task"`
+	AvgTransientRetries float64  `json:"avg_transient_retries"`
+	TasksWithRetries    int64    `json:"tasks_with_retries"`
+	InputTokens         int64    `json:"input_tokens"`
+	OutputTokens        int64    `json:"output_tokens"`
+	CostUSD             float64  `json:"cost_usd"`
 }
 
 // costByDayRow is a daily rollup of token/cost usage for the dashboard's
@@ -252,6 +280,7 @@ type costByDayRow struct {
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
 	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
 // taskCostRow is a per-task token/cost rollup (see SumUsageByTask), used
@@ -263,6 +292,8 @@ type taskCostRow struct {
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
+	RunCount     int64   `json:"run_count"`
+	UnknownCount int64   `json:"unknown_count"`
 }
 
 type activeAgentRow struct {
@@ -379,10 +410,12 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	for _, u := range usageByProvider {
 		providerRows = append(providerRows, providerCostRow{
 			Provider:     u.Provider,
+			Unattributed: u.Provider == "",
 			InputTokens:  u.InputTokens,
 			OutputTokens: u.OutputTokens,
 			CostUSD:      u.CostUsd,
 			RunCount:     u.RunCount,
+			UnknownCount: u.UnknownCount,
 		})
 	}
 
@@ -399,9 +432,9 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	dayRows := make([]costByDayRow, 0, len(usageByDay))
 	for _, d := range usageByDay {
-		day, _ := d.Day.(string)
 		dayRows = append(dayRows, costByDayRow{
-			Day:          day,
+			Day:          d.Day,
+			UnknownCount: d.UnknownCount,
 			InputTokens:  d.InputTokens,
 			OutputTokens: d.OutputTokens,
 			CostUSD:      d.CostUsd,
@@ -450,6 +483,8 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 			InputTokens:  tc.InputTokens,
 			OutputTokens: tc.OutputTokens,
 			CostUSD:      tc.CostUsd,
+			RunCount:     tc.RunCount,
+			UnknownCount: tc.UnknownCount,
 		})
 	}
 
@@ -484,6 +519,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 			OutputTokens: rc.OutputTokens,
 			CostUSD:      rc.CostUsd,
 			RunCount:     rc.RunCount,
+			UnknownCount: rc.UnknownCount,
 		})
 	}
 
@@ -499,7 +535,10 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 			InputTokens:  usageTotal.InputTokens,
 			OutputTokens: usageTotal.OutputTokens,
 			CostUSD:      usageTotal.CostUsd,
+			RunCount:     usageTotal.RunCount,
+			UnknownCount: usageTotal.UnknownCount,
 		},
+		CostDayBoundary:  "UTC",
 		CostByProvider:   providerRows,
 		AgentConfigStats: agentConfigStats,
 		CostByDay:        dayRows,
@@ -636,6 +675,8 @@ func (h *DashboardHandler) CostByTask(w http.ResponseWriter, r *http.Request) {
 			InputTokens:  tc.InputTokens,
 			OutputTokens: tc.OutputTokens,
 			CostUSD:      tc.CostUsd,
+			RunCount:     tc.RunCount,
+			UnknownCount: tc.UnknownCount,
 		})
 	}
 	JSON(w, http.StatusOK, out)
@@ -671,17 +712,24 @@ func (h *DashboardHandler) agentConfigStats(ctx context.Context) ([]agentConfigS
 		row := agentConfigStatRow{
 			AgentConfigID:     s.AgentConfigID,
 			AgentName:         s.AgentName,
-			Provider:          s.Provider,
+			Deleted:           s.AgentConfigID == "",
+			Providers:         splitProviders(s.Providers),
 			RunCount:          s.RunCount,
 			CompletedCount:    s.CompletedCount,
 			FailedCount:       s.FailedCount,
 			WaitingHumanCount: s.WaitingHumanCount,
+			CancelledCount:    s.CancelledCount,
+			InterruptedCount:  s.InterruptedCount,
+			UnknownCount:      s.UnknownCount,
 			AvgDurationSecs:   s.AvgDurationSecs,
 			AvgTurnsUsed:      s.AvgTurnsUsed,
 			MaxTurns:          s.MaxTurns,
 			InputTokens:       s.InputTokens,
 			OutputTokens:      s.OutputTokens,
 			CostUSD:           s.CostUsd,
+		}
+		if len(row.Providers) > 0 {
+			row.Provider = row.Providers[0]
 		}
 		if s.RunCount > 0 {
 			row.SuccessRatePercent = float64(s.CompletedCount) / float64(s.RunCount) * 100
@@ -702,10 +750,7 @@ func (h *DashboardHandler) agentConfigStats(ctx context.Context) ([]agentConfigS
 	}
 	durationsByConfig := make(map[string][]float64)
 	for _, d := range durations {
-		if d.AgentConfigID == nil {
-			continue
-		}
-		durationsByConfig[*d.AgentConfigID] = append(durationsByConfig[*d.AgentConfigID], d.DurationSecs)
+		durationsByConfig[d.AgentConfigID] = append(durationsByConfig[d.AgentConfigID], d.DurationSecs)
 	}
 	for id, ds := range durationsByConfig {
 		row, ok := byConfig[id]
@@ -725,10 +770,7 @@ func (h *DashboardHandler) agentConfigStats(ctx context.Context) ([]agentConfigS
 	}
 	turnsByConfig := make(map[string][]float64)
 	for _, t := range turns {
-		if t.AgentConfigID == nil {
-			continue
-		}
-		turnsByConfig[*t.AgentConfigID] = append(turnsByConfig[*t.AgentConfigID], float64(t.TurnsUsed))
+		turnsByConfig[t.AgentConfigID] = append(turnsByConfig[t.AgentConfigID], float64(t.TurnsUsed))
 	}
 	for id, ts := range turnsByConfig {
 		row, ok := byConfig[id]
@@ -906,4 +948,16 @@ func (h *DashboardHandler) claudeUsage(ctx context.Context) claudeUsageResponse 
 type labelRunCounts struct {
 	Running      int `json:"running"`
 	WaitingHuman int `json:"waiting_human"`
+}
+
+// splitProviders turns the comma-joined provider list of a stats row into a
+// sorted slice. An empty element means runs with no recorded provider.
+func splitProviders(joined string) []string {
+	parts := strings.Split(joined, ",")
+	sort.Strings(parts)
+	// Keep unattributed ("") last so the first entry is a real provider.
+	for len(parts) > 1 && parts[0] == "" {
+		parts = append(parts[1:], "")
+	}
+	return parts
 }

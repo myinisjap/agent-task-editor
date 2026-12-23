@@ -127,6 +127,7 @@ type AgentRun struct {
 	LogsArchivePath    *string    `json:"logs_archive_path"`
 	CostModel          string     `json:"cost_model"`
 	FinalizingSince    *time.Time `json:"finalizing_since"`
+	Provider           *string    `json:"provider"`
 }
 
 type AutonomyAskRule struct {
@@ -569,6 +570,24 @@ type Skill struct {
 	Enabled     int64     `json:"enabled"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type SpendRun struct {
+	ID               string     `json:"id"`
+	TaskID           string     `json:"task_id"`
+	AgentConfigID    *string    `json:"agent_config_id"`
+	ProviderConfigID *string    `json:"provider_config_id"`
+	Provider         *string    `json:"provider"`
+	Status           string     `json:"status"`
+	InputTokens      int64      `json:"input_tokens"`
+	OutputTokens     int64      `json:"output_tokens"`
+	CostUsd          float64    `json:"cost_usd"`
+	CostUnknown      int64      `json:"cost_unknown"`
+	CostModel        string     `json:"cost_model"`
+	TurnsUsed        int64      `json:"turns_used"`
+	CreatedAt        time.Time  `json:"created_at"`
+	StartedAt        *time.Time `json:"started_at"`
+	CompletedAt      *time.Time `json:"completed_at"`
 }
 
 type SubtaskLanded struct {

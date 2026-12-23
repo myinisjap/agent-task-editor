@@ -41,3 +41,33 @@ describe('TodayPanel Claude usage', () => {
     expect(screen.queryByText('Claude monthly credits')).not.toBeInTheDocument()
   })
 })
+
+describe('TodayPanel spend', () => {
+  const withToday = (today: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ claude_usage: { available: false }, today, ...extra }) as unknown as Dashboard
+
+  it('shows today (UTC) spend from dash.today even when no cap is set', () => {
+    render(<TodayPanel dash={withToday({ day: '2026-03-10', cost_usd: 1.5, run_count: 3, unknown_count: 0 })} />)
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('$1.50')
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('today (UTC) · 3 runs')
+  })
+
+  it('says unknown when only unpriced runs ran today', () => {
+    render(<TodayPanel dash={withToday({ day: 'd', cost_usd: 0, run_count: 2, unknown_count: 2 })} />)
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('unknown')
+    expect(screen.getByTestId('today-spend')).not.toHaveTextContent('$0.00')
+  })
+
+  it('shows priced spend plus the unpriced count, alongside cap bars', () => {
+    render(
+      <TodayPanel
+        dash={withToday(
+          { day: 'd', cost_usd: 2, run_count: 3, unknown_count: 1 },
+          { global_cost_budget: { daily_limit_usd: 10, monthly_limit_usd: 0, daily_spent_usd: 2, monthly_spent_usd: 2, tripped: false } },
+        )}
+      />,
+    )
+    expect(screen.getByTestId('today-spend')).toHaveTextContent('$2.00 + 1 unpriced')
+    expect(screen.getByText('Spend today')).toBeInTheDocument()
+  })
+})

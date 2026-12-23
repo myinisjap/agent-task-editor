@@ -116,19 +116,9 @@ func (p *Pool) handleRateLimited(ctx context.Context, job Job, result Result, re
 // failAndRelease marks the run failed (persisting any usage it accrued),
 // releases the task's dispatch lock and publishes task.agent_done.
 func (p *Pool) failAndRelease(bg context.Context, job Job, result Result) {
-	costUnknown := int64(0)
-	if result.CostUnknown {
-		costUnknown = 1
-	}
-	if _, err := p.q.SetAgentRunCompleted(bg, gen.SetAgentRunCompletedParams{
-		Status:       "failed",
-		InputTokens:  result.InputTokens,
-		OutputTokens: result.OutputTokens,
-		CostUsd:      result.CostUSD,
-		CostUnknown:  costUnknown,
-		TurnsUsed:    result.TurnsUsed,
-		ID:           job.RunID,
-	}); err != nil {
+	failParams := gen.SetAgentRunCompletedParams{Status: "failed", ID: job.RunID}
+	applyRunUsage(&failParams, result)
+	if _, err := p.q.SetAgentRunCompleted(bg, failParams); err != nil {
 		slog.Warn("pool: set run completed (transient)", "component", "pool", "run_id", job.RunID, "err", err)
 	}
 	p.releaseLock(bg, job.Input.Task.ID, job.RunID)
@@ -250,20 +240,9 @@ func (p *Pool) handleCancelled(job Job, result Result, startedAt time.Time, reas
 	if reason == CancelReasonShutdown || reason == CancelReasonSteer {
 		status = "interrupted"
 	}
-	costUnknown := int64(0)
-	if result.CostUnknown {
-		costUnknown = 1
-	}
-	if _, err := p.q.SetAgentRunCompleted(bg, gen.SetAgentRunCompletedParams{
-		Status:       status,
-		Notes:        &note,
-		InputTokens:  result.InputTokens,
-		OutputTokens: result.OutputTokens,
-		CostUsd:      result.CostUSD,
-		CostUnknown:  costUnknown,
-		TurnsUsed:    result.TurnsUsed,
-		ID:           job.RunID,
-	}); err != nil {
+	cancelParams := gen.SetAgentRunCompletedParams{Status: status, Notes: &note, ID: job.RunID}
+	applyRunUsage(&cancelParams, result)
+	if _, err := p.q.SetAgentRunCompleted(bg, cancelParams); err != nil {
 		log.Error("pool: set run cancelled", "err", err)
 	}
 	metrics.RunTerminalTotal.WithLabelValues(status).Inc()
