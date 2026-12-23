@@ -40,6 +40,13 @@ function toPayload(form: FormState) {
   return body
 }
 
+// Order-insensitive equality of two id lists.
+function sameIds(a: string[], b: string[]) {
+  if (a.length !== b.length) return false
+  const set = new Set(a)
+  return b.every((id) => set.has(id))
+}
+
 export default function AgentConfigPage() {
   const {
     configs: agents,
@@ -72,6 +79,15 @@ export default function AgentConfigPage() {
   const [historyReloadKey, setHistoryReloadKey] = useState(0)
   const [skillIds, setSkillIds] = useState<string[]>([])
   const [allSkills, setAllSkills] = useState<Skill[]>([])
+  const [allSkillsError, setAllSkillsError] = useState('')
+  // Skills are only sent on save once the agent's current list was loaded and
+  // the user changed it; savedSkillIds is the last list confirmed by the server.
+  const [skillsStatus, setSkillsStatus] = useState<'loading' | 'loaded' | 'error'>('loaded')
+  const [skillsLoadError, setSkillsLoadError] = useState('')
+  const [savedSkillIds, setSavedSkillIds] = useState<string[]>([])
+  const skillsLoadSeq = useRef(0)
+  const savingRef = useRef(false)
+  const skillsDirty = skillsStatus === 'loaded' && !sameIds(skillIds, savedSkillIds)
   const selectedIdRef = useRef<string | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   // True once the user explicitly chose "New" (or deleted the last agent), so
@@ -86,8 +102,36 @@ export default function AgentConfigPage() {
     fetchAgents()
     fetchWorkflows()
     fetchProviderConfigs()
-    api.skills.list().then((l) => setAllSkills(l ?? [])).catch(() => setAllSkills([]))
-  }, [fetchAgents, fetchWorkflows, fetchProviderConfigs])
+    loadAllSkills()
+  }, [fetchAgents, fetchWorkflows, fetchProviderConfigs]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function loadAllSkills() {
+    setAllSkillsError('')
+    api.skills
+      .list()
+      .then((l) => setAllSkills(l ?? []))
+      .catch((e: unknown) => setAllSkillsError(errMessage(e)))
+  }
+
+  function loadAgentSkills(id: string) {
+    const seq = ++skillsLoadSeq.current
+    setSkillsStatus('loading')
+    setSkillsLoadError('')
+    api.agents
+      .skills(id)
+      .then((l) => {
+        if (seq !== skillsLoadSeq.current || selectedIdRef.current !== id) return
+        const ids = (l ?? []).map((s) => s.id)
+        setSkillIds(ids)
+        setSavedSkillIds(ids)
+        setSkillsStatus('loaded')
+      })
+      .catch((e: unknown) => {
+        if (seq !== skillsLoadSeq.current || selectedIdRef.current !== id) return
+        setSkillsLoadError(errMessage(e))
+        setSkillsStatus('error')
+      })
+  }
 
   useEffect(() => {
     if (selected || creatingNew || agents.length === 0) return
@@ -100,20 +144,21 @@ export default function AgentConfigPage() {
     fetchClaudeOptions()
   }, [form.provider_config_id, providerConfigs]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function selectAgent(a: AgentConfig) {
+  // Re-selecting the current agent (after Update, Active toggle, Restore)
+  // keeps its skill picks; switching agents resets and reloads them.
+  function selectAgent(a: AgentConfig, opts?: { keepSkills?: boolean }) {
     setError('')
     setNotice('')
     setNote('')
     setCreatingNew(false)
     setSearchParams({ agent: a.id }, { replace: true })
+    const switching = a.id !== selectedIdRef.current
     selectedIdRef.current = a.id
-    setSkillIds([])
-    api.agents
-      .skills(a.id)
-      .then((l) => {
-        if (selectedIdRef.current === a.id) setSkillIds((l ?? []).map((s) => s.id))
-      })
-      .catch(() => {})
+    if (switching && !opts?.keepSkills) {
+      setSkillIds([])
+      setSavedSkillIds([])
+      loadAgentSkills(a.id)
+    }
     setSelected(a)
     setForm({
       name: a.name,
@@ -155,7 +200,11 @@ export default function AgentConfigPage() {
     setCreatingNew(true)
     setSearchParams({}, { replace: true })
     selectedIdRef.current = null
+    skillsLoadSeq.current++
     setSkillIds([])
+    setSavedSkillIds([])
+    setSkillsStatus('loaded')
+    setSkillsLoadError('')
     setSelected(null)
     // Preserve whatever provider config was already chosen (if any) so
     // switching templates doesn't force re-picking it every time.
@@ -173,10 +222,31 @@ export default function AgentConfigPage() {
         return
       }
       const { config, labelConflict } = await createAgent({ ...t, provider_config_id: providerConfigId, fallback_provider_config_ids: [] })
-      selectAgent(config)
+      // Skills picked on the New form are attached to the template's agent.
+      const onNewForm = selectedIdRef.current === null
+      const picks = onNewForm ? skillIds : []
+      let attachError = ''
+      let attached = false
+      if (picks.length > 0) {
+        try {
+          await api.agents.setSkills(config.id, picks)
+          attached = true
+        } catch (e: unknown) {
+          attachError = `Agent saved, but attaching skills failed: ${errMessage(e)}`
+        }
+      }
+      if (picks.length > 0 && selectedIdRef.current === null) {
+        setSkillIds(picks)
+        setSavedSkillIds(attached ? picks : [])
+        setSkillsStatus('loaded')
+        selectAgent(config, { keepSkills: true })
+      } else {
+        selectAgent(config)
+      }
       if (labelConflict) {
         setNotice(`Agent created but started disabled — label conflict with active config "${labelConflict}".`)
       }
+      if (attachError) setError(attachError)
     } catch (e: unknown) {
       setTemplateError(errMessage(e))
     } finally {
@@ -184,60 +254,75 @@ export default function AgentConfigPage() {
     }
   }
 
-  // Skill attachment is a separate PUT after the agent itself is saved.
-  async function saveSkills(id: string) {
-    try {
-      await api.agents.setSkills(id, skillIds)
-      return ''
-    } catch (e: unknown) {
-      return `Agent saved, but attaching skills failed: ${errMessage(e)}`
-    }
-  }
-
   async function handleSave() {
+    if (savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     setError('')
     setNotice('')
-    let savedConfig: AgentConfig | null = null
-    let nextNotice = ''
-    let skillsError = ''
+    // Snapshot: the user may switch agents or edit picks while requests run.
+    const id = selected?.id ?? null
+    const picks = skillIds
+    const sendSkills = selected ? skillsDirty : picks.length > 0
     try {
+      let savedConfig: AgentConfig
+      let nextNotice = ''
+      let skillsError = ''
+      let attached = false
       if (selected) {
         const { config: updated, labelConflict } = await updateAgent(selected.id, { ...toPayload(form), enabled: !!selected.enabled, note: note.trim() || undefined })
-        skillsError = await saveSkills(selected.id)
         savedConfig = updated
         if (labelConflict) {
           nextNotice = `Saved, but this label is also handled by active config "${labelConflict}" — failover will run them in priority order.`
         }
       } else {
         const { config, labelConflict } = await createAgent(toPayload(form) as Parameters<typeof createAgent>[0])
-        skillsError = await saveSkills(config.id)
         savedConfig = config
         if (labelConflict) {
           nextNotice = `Agent created but started disabled — label conflict with active config "${labelConflict}".`
         }
       }
-      setNote('')
+      if (sendSkills) {
+        try {
+          await api.agents.setSkills(savedConfig.id, picks)
+          attached = true
+        } catch (e: unknown) {
+          skillsError = `Agent saved, but attaching skills failed: ${errMessage(e)}`
+        }
+      }
       setHistoryReloadKey((k) => k + 1)
-      if (savedConfig) selectAgent(savedConfig)
+      if (selectedIdRef.current !== id) return // user moved on; don't jump back
+      setNote('')
+      if (id !== null) {
+        if (attached) setSavedSkillIds(picks)
+        selectAgent(savedConfig)
+      } else {
+        // Created from the New form: keep the picks; a failed attach stays dirty.
+        setSkillIds(picks)
+        setSavedSkillIds(attached ? picks : [])
+        setSkillsStatus('loaded')
+        selectAgent(savedConfig, { keepSkills: true })
+      }
       setNotice(nextNotice)
       setError(skillsError)
     } catch (e: unknown) {
-      setError(errMessage(e))
+      if (selectedIdRef.current === id) setError(errMessage(e))
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
 
   async function handleToggleEnabled() {
     if (!selected) return
+    const id = selected.id
     setSaving(true)
     setError('')
     try {
-      const { config } = await updateAgent(selected.id, { ...toPayload(form), enabled: !selected.enabled })
-      selectAgent(config)
+      const { config } = await updateAgent(id, { ...toPayload(form), enabled: !selected.enabled })
+      if (selectedIdRef.current === id) selectAgent(config)
     } catch (e: unknown) {
-      setError(errMessage(e))
+      if (selectedIdRef.current === id) setError(errMessage(e))
     } finally {
       setSaving(false)
     }
@@ -354,6 +439,11 @@ export default function AgentConfigPage() {
           skills={allSkills}
           skillIds={skillIds}
           onSkillIdsChange={setSkillIds}
+          skillsStatus={skillsStatus}
+          skillsError={skillsLoadError}
+          onRetrySkills={() => selected && loadAgentSkills(selected.id)}
+          allSkillsError={allSkillsError}
+          onRetryAllSkills={loadAllSkills}
         />
       </div>
 

@@ -26,4 +26,10 @@ describe('SkillPicker', () => {
     expect(screen.getByRole('button', { name: 'a (disabled)' })).toBeInTheDocument()
     expect(screen.getByText(/not copied/)).toBeInTheDocument()
   })
+  it('does not toggle when disabled', async () => {
+    const onChange = vi.fn()
+    render(<MemoryRouter><SkillPicker skills={[sk('1', 'a')]} selected={[]} onChange={onChange} disabled /></MemoryRouter>)
+    await userEvent.click(screen.getByRole('button', { name: 'a' }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

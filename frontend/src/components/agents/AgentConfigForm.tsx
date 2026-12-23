@@ -45,6 +45,11 @@ export default function AgentConfigForm({
   skills,
   skillIds,
   onSkillIdsChange,
+  skillsStatus = 'loaded',
+  skillsError,
+  onRetrySkills,
+  allSkillsError,
+  onRetryAllSkills,
 }: {
   selected: AgentConfig | null
   form: FormState
@@ -69,6 +74,11 @@ export default function AgentConfigForm({
   skills?: Skill[]
   skillIds?: string[]
   onSkillIdsChange?: (ids: string[]) => void
+  skillsStatus?: 'loading' | 'loaded' | 'error'
+  skillsError?: string
+  onRetrySkills?: () => void
+  allSkillsError?: string
+  onRetryAllSkills?: () => void
 }) {
   const isEnabled = selected ? selected.enabled : true
   // The claude-specific plugin/MCP picker and the command-filter hints are
@@ -284,7 +294,25 @@ export default function AgentConfigForm({
             <p className="text-xs text-fg-subtle mb-2">
               Enabled skills attached here, plus the repo's skills, are copied into the worktree at run start.
             </p>
-            <SkillPicker skills={skills ?? []} selected={skillIds ?? []} onChange={(ids) => onSkillIdsChange?.(ids)} />
+            {skillsStatus === 'loading' && <p className="text-xs text-fg-subtle mb-2">Loading this agent's skills…</p>}
+            {skillsStatus === 'error' && (
+              <div role="alert" className="mb-2 text-xs text-danger">
+                Couldn't load this agent's skills: {skillsError}. Update will leave its skills unchanged.{' '}
+                <button type="button" onClick={onRetrySkills} className="underline">Retry</button>
+              </div>
+            )}
+            {allSkillsError && (
+              <div role="alert" className="mb-2 text-xs text-danger">
+                Couldn't load the skills library: {allSkillsError}.{' '}
+                <button type="button" onClick={onRetryAllSkills} className="underline">Retry library</button>
+              </div>
+            )}
+            <SkillPicker
+              skills={skills ?? []}
+              selected={skillIds ?? []}
+              onChange={(ids) => onSkillIdsChange?.(ids)}
+              disabled={skillsStatus !== 'loaded' || !!allSkillsError}
+            />
             {providerStr && skillsCap.support !== 'full' && (
               <p className="mt-1 text-xs text-warning">
                 <Icon icon={TriangleAlert} size="sm" className="inline -mt-0.5 mr-1" />{skillsCap.note ?? `The ${providerStr} provider has no skills support — attached skills won't be copied for this agent.`}
