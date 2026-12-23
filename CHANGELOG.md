@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Security
+
+- **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
+
 ### Fixed
 
 - **Task attachments, preview screenshots and skills were lost whenever the backend container was recreated** (upgrade, `run.sh stop`/`restart`, config change): they lived in `/app/uploads` and `/app/skills` inside the container, and only `/data` is a volume. They now default to the database file's directory (`/data/uploads` and `/data/skills` in Docker); explicit `UPLOAD_DIR`/`SKILLS_DIR` still win. `run.sh` and `dev.sh` copy the old files out of the existing container into the volume before removing it (never overwriting newer files; they stop with an error if the copy fails). **Plain `docker compose` users must copy the files before recreating the container** (works on a stopped container too):

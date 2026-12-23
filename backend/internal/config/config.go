@@ -3,10 +3,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -238,13 +241,10 @@ func Load(path string) (Config, error) {
 	if path != "" {
 		if data, err := os.ReadFile(path); err == nil {
 			if err := yaml.Unmarshal(data, &cfg); err != nil {
-				return cfg, err
+				return cfg, fmt.Errorf("config file %s: %s", path, yamlBacktick.ReplaceAllString(err.Error(), "`<redacted>`"))
 			}
-			for _, r := range reservedActors {
-				if _, ok := cfg.APITokens[r]; ok {
-					slog.Warn("ignoring api_tokens entry: reserved actor name", "name", r)
-					delete(cfg.APITokens, r)
-				}
+			if err := validateYAMLTokens(&cfg, path); err != nil {
+				return cfg, err
 			}
 		}
 	}
@@ -263,29 +263,21 @@ func Load(path string) (Config, error) {
 		cfg.AllowedHosts = v
 	}
 	if v := os.Getenv("API_TOKEN"); v != "" {
-		cfg.APIToken = v
+		if strings.TrimSpace(v) == "" {
+			return cfg, errors.New("API_TOKEN is set but blank; unset it to run without auth, or set a token")
+		}
+		cfg.APIToken = strings.TrimSpace(v)
 	}
 	if v := os.Getenv("API_TOKENS"); v != "" {
+		parsed, err := parseAPITokensEnv(v)
+		if err != nil {
+			return cfg, err
+		}
 		if cfg.APITokens == nil {
 			cfg.APITokens = make(map[string]string)
 		}
-		for _, pair := range strings.Split(v, ",") {
-			pair = strings.TrimSpace(pair)
-			if pair == "" {
-				continue
-			}
-			name, token, ok := strings.Cut(pair, ":")
-			name = strings.TrimSpace(name)
-			token = strings.TrimSpace(token)
-			if !ok || name == "" || token == "" {
-				slog.Warn("skipping malformed API_TOKENS entry", "entry", pair)
-				continue
-			}
-			if isReservedActor(name) {
-				slog.Warn("skipping API_TOKENS entry: reserved actor name", "name", name)
-				continue
-			}
-			cfg.APITokens[name] = token
+		for k, t := range parsed {
+			cfg.APITokens[k] = t
 		}
 	}
 	if v := os.Getenv("METRICS_TOKEN"); v != "" {
@@ -559,4 +551,79 @@ func FormatCostCap(v float64) string {
 		return "no cap set"
 	}
 	return fmt.Sprintf("$%.2f", v)
+}
+
+var yamlBacktick = regexp.MustCompile("`[^`]*`")
+
+// parseAPITokensEnv parses API_TOKENS (name:token,...). Errors never contain
+// token values or raw entries. A trailing comma, empty elements and spaces
+// are tolerated; anything else malformed, or no usable entry, is an error.
+func parseAPITokensEnv(v string) (map[string]string, error) {
+	out := make(map[string]string)
+	for i, pair := range strings.Split(v, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		pos := i + 1
+		name, token, ok := strings.Cut(pair, ":")
+		if !ok {
+			return nil, fmt.Errorf("API_TOKENS entry %d is malformed: expected name:token (comma-separated, e.g. alice:tok1,bob:tok2)", pos)
+		}
+		name = strings.TrimSpace(name)
+		token = strings.TrimSpace(token)
+		if name == "" {
+			return nil, fmt.Errorf("API_TOKENS entry %d has an empty name; expected name:token", pos)
+		}
+		if token == "" {
+			return nil, fmt.Errorf("API_TOKENS entry %d (%q) has an empty token; expected name:token", pos, name)
+		}
+		if isReservedActor(name) {
+			slog.Warn("skipping API_TOKENS entry: reserved actor name", "name", name)
+			continue
+		}
+		out[name] = token
+	}
+	if len(out) == 0 {
+		return nil, errors.New("API_TOKENS is set but contains no usable name:token entry; unset it to run without auth, or use name:token")
+	}
+	return out, nil
+}
+
+// validateYAMLTokens rejects blank api_token / api_tokens values from YAML,
+// trims kept values and drops reserved actor names.
+func validateYAMLTokens(cfg *Config, path string) error {
+	if cfg.APIToken != "" {
+		if strings.TrimSpace(cfg.APIToken) == "" {
+			return fmt.Errorf("api_token in %s is set but blank", path)
+		}
+		cfg.APIToken = strings.TrimSpace(cfg.APIToken)
+	}
+	names := make([]string, 0, len(cfg.APITokens))
+	for n := range cfg.APITokens {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	clean := make(map[string]string, len(names))
+	for _, n := range names {
+		t := strings.TrimSpace(cfg.APITokens[n])
+		tn := strings.TrimSpace(n)
+		if tn == "" {
+			return fmt.Errorf("api_tokens in %s: an entry has an empty name", path)
+		}
+		if t == "" {
+			return fmt.Errorf("api_tokens in %s: user %q has an empty token", path, tn)
+		}
+		clean[tn] = t
+	}
+	if cfg.APITokens != nil {
+		cfg.APITokens = clean
+	}
+	for _, r := range reservedActors {
+		if _, ok := cfg.APITokens[r]; ok {
+			slog.Warn("ignoring api_tokens entry: reserved actor name", "name", r)
+			delete(cfg.APITokens, r)
+		}
+	}
+	return nil
 }
