@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Updating an agent no longer detaches all its skills when the agent's skill list failed to load or was still loading.** The picker shows a loading state, or an error with Retry. Update only sends skills after they were loaded and changed, and never applies one agent's picks to another. A failed attach keeps the picks, so Update retries them. The Active switch and Restore keep unsaved picks.
 - **Moving a design to Approved no longer skips its build tasks.** A design at its gate can no longer be moved to its success label with Move to, the command palette, a board drag, bulk move, MCP `move_task` or `force` (409; the bulk action reports it as a failed item). Only Approve design can. The palette now offers "Approve design…" there. To recover a design already stranded on Approved with no build tasks, open it and click "Return to <gate>" (or `PATCH /tasks/{id}/label` to the gate), then approve it with Approve design.
 - **Condensed board: dropping a card back on its own agent-group column no longer moves it to the group's first stage** (which cleared the run lock and could restart the Work agent). The column is also no longer highlighted as a drop target for its own cards.
 
