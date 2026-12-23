@@ -14,18 +14,89 @@ racy under concurrent writes). Everything below uses SQLite's `VACUUM INTO`
 online backup mechanism instead, which always produces a complete,
 self-consistent copy safe to take while the app is running.
 
+## Backup and restore with `run.sh` / `dev.sh`
+
+The easiest way, for the Docker Compose stack started by `run.sh` or `dev.sh`
+(not `dev.sh dev`, the local non-Docker mode):
+
+```bash
+./run.sh backup [file]            # default ./ate-backup-<UTC timestamp>.db
+./run.sh restore [--yes] <file>
+```
+
+(`dev.sh` has the same two commands.) They find the data volume and database
+path through Compose, so they respect your project name and `DB_PATH`, and they
+need no `sqlite3` on the host or in the image. They need a backend image that
+includes this feature (`ATE_VERSION` newer than the change that added them);
+on an older image they refuse and change nothing.
+
+**`backup`** writes one consistent `VACUUM INTO` snapshot of the running or
+stopped server's database to a file on the host, verifies it, and fails loudly
+if it can't. It never overwrites an existing file. Uploads and skills are not
+in the snapshot, see [Uploads and skills](#uploads-and-skills).
+
+**`restore`**:
+
+1. Checks the file first, and refuses (having changed nothing) unless it exists,
+   is a readable SQLite database that passes `PRAGMA integrity_check`, looks like
+   an Agent Task Editor database, has a clean migration state, and is not from a
+   *newer* version than the image. Restoring an *older* snapshot is fine; the
+   backend migrates it on start.
+2. Asks you to type `yes`. `--yes` (or `ATE_ASSUME_YES=1`) skips the prompt, which
+   is required when stdin is not a terminal.
+3. Stops the backend, then copies the current database and its `-wal`/`-shm` to
+   `/data/restore-safety-<UTC timestamp>/` inside the volume (it prints the exact
+   path).
+4. Deletes the old `-wal`/`-shm`, puts the snapshot in place with an atomic
+   rename, and fixes the owner.
+5. Starts the backend and waits until its healthcheck reports healthy.
+6. If any step fails, the previous files are put back. If the backend does not
+   become healthy, it rolls the old database back and starts it again, and exits
+   non-zero. If even the rollback fails it prints the exact commands to run by
+   hand and exits with status 2.
+
+When you are happy with the result, delete the safety copy (the command is
+printed on success):
+
+```bash
+docker compose -f docker-compose.release.yml run --rm --no-deps -T --user root \
+  --entrypoint sh backend -c 'rm -rf /data/restore-safety-<timestamp>'
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATE_RESTORE_HEALTH_TIMEOUT` | `300` | Seconds to wait for the backend to be healthy after a restore. It can be slow when an older backup needs migrations (a pre-migration snapshot is written too). |
+| `ATE_ASSUME_YES` | _(unset)_ | `1` is the same as `--yes`. |
+
+To restore a [pre-migration snapshot](#pre-migration-snapshots), first copy it
+out of the volume, then restore it like any other file:
+
+```bash
+docker compose -f docker-compose.release.yml run --rm --no-deps -T --user root --entrypoint sh backend \
+  -c 'cat /data/agent-task-editor.db.pre-migrate-<...>.sqlite' > premigrate.db
+./run.sh restore premigrate.db
+```
+
+> **Manual steps (no script).** Installer users (who only have `run.sh` and
+> `docker-compose.release.yml`) must add `-f docker-compose.release.yml` to every
+> `docker compose` command below, or `export COMPOSE_FILE=docker-compose.release.yml`.
+> Run them from the directory that holds the compose files, so Compose picks the
+> same project (and therefore the same volume) as `run.sh`.
+
 ## Volume layout
 
 - The SQLite database lives at `/data/agent-task-editor.db` inside the
   container (`DB_PATH`, default `/data/agent-task-editor.db` in
   `docker-compose.yml`/`docker-compose.release.yml`), backed by the named
-  volume `db_data`.
+  volume `db_data` (its real name is prefixed with the Compose project, e.g.
+  `agent-task-editor_db_data`; see `docker volume ls`. The scripts and manual
+  steps here never need it: Compose resolves it).
 - Task attachments, preview screenshots and skills live in `/data/uploads`
-  and `/data/skills` (`UPLOAD_DIR` / `SKILLS_DIR`) on the same `db_data`
+  and `/data/skills` (`UPLOAD_DIR` / `SKILLS_DIR`) on the same data
   volume, so upgrades and container recreation keep them. A **volume-level**
   backup (tar of `db_data`) includes them. The `VACUUM INTO` snapshots
   (`GET /api/v1/backup`, `BACKUP_DIR`) cover only the database and do **not**
-  include uploads or skills — back those folders up separately.
+  include uploads or skills — see [Uploads and skills](#uploads-and-skills).
 - Containers created by an older version kept them in `/app/uploads` and
   `/app/skills` (lost on recreate). `run.sh`/`dev.sh` migrate them
   automatically; for plain compose see
@@ -51,20 +122,48 @@ the browser.
 ## Manual backup from inside the container
 
 If you'd rather not hit the API (e.g. scripting a backup without an
-`API_TOKEN`), you can run the same `VACUUM INTO` command directly inside the
-container:
+`API_TOKEN`), use the image's `server db snapshot` command. The image has no
+`sqlite3` CLI. (See the note on `-f docker-compose.release.yml` at the top of
+this page.)
 
 ```bash
-docker compose exec backend sqlite3 /data/agent-task-editor.db "VACUUM INTO '/data/backup.db'"
-docker cp <container>:/data/backup.db ./backup.db
+docker compose exec -T --user node backend sh -c \
+  't=$(mktemp -d); /app/server db snapshot "$t/s.db" >&2 && cat "$t/s.db"; rm -rf "$t"' > backup.db
 ```
 
+This also works against a stopped backend if you use
+`docker compose run --rm --no-deps -T --user root --entrypoint sh backend -c '...'`
+instead of `exec`. It needs an image that includes `server db`; on an older
+image use the `/api/v1/backup` endpoint above.
+
 Do **not** substitute a plain `docker cp`/`cp` of `/data/agent-task-editor.db`
-itself for the `VACUUM INTO` step above — the live file is written in WAL
-mode, so a raw copy can miss data still sitting in the `-wal` file, or catch
-the database mid-write. `VACUUM INTO` (or the `/api/v1/backup` endpoint,
-which uses the same mechanism) is the only way to get a copy that's
-guaranteed consistent.
+itself for the snapshot — the live file is written in WAL mode, so a raw copy can
+miss data still sitting in the `-wal` file, or catch the database mid-write.
+`server db snapshot` (or the `/api/v1/backup` endpoint, which uses the same
+mechanism) is the way to get a copy that's guaranteed consistent.
+
+## Uploads and skills
+
+The snapshots above cover only the database. Task attachments (`/data/uploads`)
+and skills (`/data/skills`) are separate files in the same volume and are **not**
+in them. Copy them with:
+
+```bash
+docker compose run --rm --no-deps -T --user root --entrypoint sh backend \
+  -c 'tar -C /data -cf - uploads skills' > ate-files.tar
+```
+
+Restore them (the backend stopped) with the reverse, which also fixes ownership:
+
+```bash
+docker compose stop backend
+docker compose run --rm --no-deps -T --user root --entrypoint sh backend \
+  -c 'tar -xf - -C /data && chown -R "$(stat -c %u:%g /data)" /data/uploads /data/skills' < ate-files.tar
+docker compose start backend
+```
+
+If you set `UPLOAD_DIR`/`SKILLS_DIR` to other paths, use those instead of
+`/data/uploads` and `/data/skills`.
 
 ## Automatic local backups
 
@@ -164,9 +263,9 @@ of the database — regardless of whether `BACKUP_DIR` is set.
 | `SKIP_PREMIGRATE_SNAPSHOT` | `false` | Set to `true` to skip the pre-migration snapshot (and to start anyway when it cannot be written). Not recommended. |
 
 **If a migration fails**, the startup error and log name the snapshot. To
-restore: stop the server, delete any `<DB_PATH>-wal`/`<DB_PATH>-shm` files,
+restore: use `./run.sh restore` (see above; copy the snapshot out of the volume first), or stop the server, delete any `<DB_PATH>-wal`/`<DB_PATH>-shm` files,
 copy the snapshot over `DB_PATH`, and start the previous version of the
-server (see the restore procedure below).
+server (see the [manual restore procedure](#restore-procedure-manual)).
 
 ## Agent log retention
 
@@ -411,42 +510,66 @@ scheduled local snapshots above. See the
 instructions (`litestream restore`), which are separate from the "replace
 the file and start the backend" procedure below.
 
-## Restore procedure
+## Restore procedure (manual)
 
-Whether you're restoring a snapshot from `/api/v1/backup`, the automatic
-scheduler, or a manual `VACUUM INTO`, the procedure is the same — replace
-the live database file and restart:
+`./run.sh restore <file>` (above) does all of this with checks and rollback.
+Do it by hand only if you use neither script. It applies to a snapshot from
+`/api/v1/backup`, the automatic scheduler, `server db snapshot` or a
+pre-migration snapshot. Run the commands from the directory holding your compose
+files; installer users add `-f docker-compose.release.yml` (or set
+`COMPOSE_FILE`), as noted at the top of this page. None of the commands needs the
+volume's name: Compose resolves it (the real name has the project prefix, e.g.
+`agent-task-editor_db_data`, **not** `db_data`; a command that mounts `db_data`
+directly creates a new, empty volume and "succeeds").
 
 1. Stop the backend so it releases the SQLite file:
    ```bash
    docker compose stop backend
    ```
-2. Replace the volume-mounted database file with your backup. One way,
-   without needing a running container:
+2. Make a safety copy of the current database with its `-wal`/`-shm`:
    ```bash
-   docker run --rm -v db_data:/data -v $(pwd):/backup alpine \
-     cp /backup/backup.db /data/agent-task-editor.db
+   docker compose run --rm --no-deps -T --user root --entrypoint sh backend -c '
+     d=$(dirname "$DB_PATH"); s="$d/restore-safety-$(date -u +%Y%m%dT%H%M%SZ)"; mkdir "$s"
+     for f in "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"; do [ -e "$f" ] && cp -a "$f" "$s/"; done
+     echo "safety copy: $s"'
    ```
-   (Or `docker cp your-backup.db <container>:/data/agent-task-editor.db`
-   against a stopped-but-not-removed container.)
-3. Remove any stale `-wal`/`-shm` sidecar files in the volume if present —
-   these are only relevant if you're restoring a raw file-level copy rather
-   than a `VACUUM INTO` snapshot (which never has them, since the export is
-   already a single consistent file).
-4. Start the backend again:
+3. Put the snapshot in place, **always deleting `-wal`/`-shm`** in the same step.
+   After a crash (`kill -9`, power loss) those files still hold the old
+   database's uncommitted-to-the-main-file pages; SQLite replays them over the
+   file you just restored, which corrupts it ("database disk image is malformed")
+   or silently brings back rows newer than the snapshot. Writing to a temporary
+   name and renaming keeps the swap atomic:
+   ```bash
+   cat backup.db | docker compose run --rm --no-deps -T --user root --entrypoint sh backend -c '
+     set -e; rm -f "$DB_PATH-wal" "$DB_PATH-shm"
+     cat > "$DB_PATH.tmp"; chown "$(stat -c %u:%g "$(dirname "$DB_PATH")")" "$DB_PATH.tmp"
+     mv "$DB_PATH.tmp" "$DB_PATH"'
+   ```
+4. Start the backend and check it is healthy (`STATUS` shows `healthy`):
    ```bash
    docker compose start backend
+   docker compose ps backend
+   curl http://localhost:8080/readyz
    ```
-   File ownership self-heals on startup — `entrypoint.sh` chowns `/data` to
-   the configured `PUID`/`PGID` on every container start, regardless of
-   which tool wrote the replacement file.
-   Restoring an **older** snapshot onto a **newer** binary is expected to
-   just work: migrations are additive and idempotent (`golang-migrate` only
-   applies migrations newer than what the snapshot's `schema_migrations`
-   table records), so the backend brings an older snapshot's schema up to
-   date automatically on next start.
+   The entrypoint always corrects the owner of the database file and its
+   `-wal`/`-shm` at start (older images only fixed it when `/data` itself had the
+   wrong owner, so a file owned by root gave "attempt to write a readonly
+   database"; on such an image `chown` the file by hand as in step 3).
+   Restoring an **older** snapshot onto a **newer** binary is expected to just
+   work: migrations are additive (`golang-migrate` only applies migrations newer
+   than the snapshot's `schema_migrations` records), so the backend brings the
+   schema up to date on start. Restoring a snapshot from a **newer** version onto
+   an older image does not work (the server refuses to start on an unknown schema
+   version, and `run.sh restore` refuses it up front); upgrade the image first.
+5. To roll back, stop the backend and put the safety copy back, again removing
+   the current `-wal`/`-shm`:
+   ```bash
+   docker compose stop backend
+   docker compose run --rm --no-deps --user root --entrypoint sh backend -c '
+     rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
+     cp -a /data/restore-safety-<timestamp>/. "$(dirname "$DB_PATH")/"'
+   docker compose start backend
+   ```
 
-Before relying on this procedure in production, run through it once against
-your own `docker compose` stack: take a `VACUUM INTO` snapshot, stop the
-backend, swap the snapshot in, restart, and confirm the app comes up
-cleanly with migrations applying automatically and existing data intact.
+Before relying on this in production, rehearse it once on your own stack: take
+a snapshot, restore it, and confirm the app comes up healthy with your data.

@@ -22,6 +22,8 @@ triggers the "Release" workflow the same way.
 ### Fixed
 
 - **Moving a design to Approved no longer skips its build tasks.** A design at its gate can no longer be moved to its success label with Move to, the command palette, a board drag, bulk move, MCP `move_task` or `force` (409; the bulk action reports it as a failed item). Only Approve design can. The palette now offers "Approve design…" there. To recover a design already stranded on Approved with no build tasks, open it and click "Return to <gate>" (or `PATCH /tasks/{id}/label` to the gate), then approve it with Approve design.
+- **Condensed board: dropping a card back on its own agent-group column no longer moves it to the group's first stage** (which cleared the run lock and could restart the Work agent). The column is also no longer highlighted as a drop target for its own cards.
+
 - **Issue sync no longer overwrites title, description or type edits made to an imported task, including intake-assistant answers.** The importer now records what it last imported; when both the issue and the task changed, the new issue text is held for apply or discard instead of replacing the edit. Tasks imported before this change are held rather than overwritten when they differ from the issue.
 
 ### Security
@@ -29,6 +31,10 @@ triggers the "Release" workflow the same way.
 - **A Claude provider config with its own credentials (API key, auth token, OAuth token, `CLAUDE_CONFIG_DIR`) no longer gets the server's Claude login token added.** A `CLAUDE_CONFIG_DIR` login is read from that directory, and the run fails with a clear message if there is none. The server login token is also no longer sent to a custom `ANTHROPIC_BASE_URL` set in the server environment; **operators relying on the host login with such a URL must set an explicit key.** Usage pool keys now match env names case-insensitively.
 
 - **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
+
+### Added
+
+- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Fixed
 
@@ -42,6 +48,8 @@ triggers the "Release" workflow the same way.
 - **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
 
 ### Fixed
+
+- **The documented database restore no longer corrupts or silently mis-restores the database.** `docs/backup.md` now removes stale `-wal`/`-shm` (replayed over the restored file after a crash), uses Compose to find the project-prefixed volume instead of creating an empty `db_data`, no longer uses `sqlite3` (not in the image), tells installer users to pass `-f docker-compose.release.yml`, and says uploads/skills are not in snapshots. The entrypoint now always fixes the owner of the database file and its `-wal`/`-shm`, even when `/data` already matches (a restored root-owned file gave "readonly database").
 
 - **Reopening an OpenCode chat now resumes that chat's own session.** It picks the newest session whose directory is the chat's worktree, instead of `--continue`, which could load another chat's or a task's session from the same repo. With no matching session, or if the lookup fails, the chat starts fresh. Claude chats now start with a per-chat session id, so an unused Claude chat no longer loops on "No conversation found to continue" and a used one resumes its own conversation.
 

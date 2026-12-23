@@ -37,7 +37,7 @@ jobs:
         with:
           version: v2.14.0
           working-directory: backend
-      - name: run.sh/dev.sh migration tests (stub docker)
+      - name: run.sh/dev.sh script tests (stub docker)
         run: ../scripts/ci-check.sh scripts-test
       - name: Compose env drift
         run: ../scripts/ci-check.sh compose-env-drift

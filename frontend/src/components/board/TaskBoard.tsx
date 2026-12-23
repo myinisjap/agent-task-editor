@@ -184,9 +184,10 @@ function TaskBoardInner({
   // Drag feedback for the column that drops onto `dropLabel`. The dragged
   // card's own column gets no styling; every other column is either a legal
   // human-move target (highlighted) or not (dimmed).
-  const dropStateFor = (dropLabel: string): DropState | undefined => {
-    if (dragFromLabel == null || dropLabel === dragFromLabel) return undefined
-    return canHumanMove(transitions, dragFromLabel, dropLabel, labels) ? 'legal' : 'illegal'
+  const dropStateFor = (dropLabels: string | string[]): DropState | undefined => {
+    const names = Array.isArray(dropLabels) ? dropLabels : [dropLabels]
+    if (dragFromLabel == null || names.includes(dragFromLabel)) return undefined
+    return canHumanMove(transitions, dragFromLabel, names[0] ?? '', labels) ? 'legal' : 'illegal'
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -204,9 +205,10 @@ function TaskBoardInner({
     if (!over) return
 
     const taskId = String(active.id)
-    const toLabel = (over.data.current as { label?: string } | undefined)?.label ?? String(over.id)
+    const data = over.data.current as { label?: string; labels?: string[] } | undefined
+    const toLabel = data?.label ?? String(over.id)
     const task = tasks.find((t) => t.id === taskId)
-    if (!task || task.label === toLabel) return
+    if (!task || task.label === toLabel || data?.labels?.includes(task.label)) return
 
     // Moving a blocked task into an agent-triggerable column doesn't erase the
     // block — it just sits un-dispatched until its dependencies satisfy. Confirm
@@ -388,7 +390,7 @@ function TaskBoardInner({
             {...common}
             labels={group.labels}
             tasks={bucketMany(group.labels.map((l) => l.name))}
-            dropState={dropStateFor(first)}
+            dropState={dropStateFor(group.labels.map((l) => l.name))}
             mode={mode === 'narrow' ? 'narrow' : 'full'}
             dropId={dropIdFor(first)}
           />
@@ -517,7 +519,7 @@ function TaskBoardInner({
                   selectedIds={selectedIds}
                   onToggleSelect={onToggleSelect}
                   onDuplicate={onDuplicate}
-                  dropState={dropStateFor(currentGroup.labels[0]?.name ?? '')}
+                  dropState={dropStateFor(currentGroup.labels.map((l) => l.name))}
                   className="w-full"
                 />
               )}

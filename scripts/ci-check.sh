@@ -130,6 +130,7 @@ compose-env-drift() { "$ROOT/scripts/check-compose-env.sh"; }
 # Stub-docker tests for the run.sh/dev.sh legacy-container-file migration.
 scripts-test() {
   "$ROOT/scripts/test-run-sh-migration.sh"
+  "$ROOT/scripts/test-db-backup-restore.sh"
   "$ROOT/scripts/test-check-compose-env.sh"
 }
 

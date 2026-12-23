@@ -32,12 +32,13 @@ type Props = {
  *
  * - Header: a subtle ⚙ icon, the grouped labels' display names, and a task count badge.
  * - Tasks show a small label badge indicating which actual column they're in.
- * - Dropping a task onto this column moves it to the first label in the group.
+ * - Dropping a task from outside the group moves it to the first label; dropping a task
+ *   already in the group does nothing.
  */
 export default function AgentGroupColumn({ labels, tasks, runningTaskIds, verifyingTaskIds, rateLimitedTaskIds, costWarnedTaskIds, onDuplicate, className, selectedIds, onToggleSelect, dropState, mode = 'full', dropId: dropIdProp, dragging }: Props) {
   // Use the first label's name as the droppable id so DnD moves tasks here
   const dropId = dropIdProp ?? labels[0]?.name ?? '__agent-group__'
-  const { setNodeRef, isOver } = useDroppable({ id: dropId, data: { label: labels[0]?.name } })
+  const { setNodeRef, isOver } = useDroppable({ id: dropId, data: { label: labels[0]?.name, labels: labels.map((l) => l.name) } })
   const [hovered, setHovered] = useState(false)
   const colMode: ColumnMode = mode
   const expandedTransient = mode !== 'full' && ((hovered && !dragging) || isOver)
