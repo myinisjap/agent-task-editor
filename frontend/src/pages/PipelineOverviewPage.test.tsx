@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError } from '../api/client'
 import type { AgentConfig, Workflow } from '../api/client'
 
 const { listWorkflows, listAgents, updateAgent, getWorkflow, updateYaml, listTasks } = vi.hoisted(() => ({
@@ -210,20 +211,60 @@ describe('PipelineOverviewPage', () => {
       expect(doc.transitions[0]).toEqual({ from: 'work', to: 'review', trigger: 'human' })
     })
 
-    it('blocks deleting or renaming a label that has tasks', async () => {
+    it('blocks deleting a label that has tasks, but lets it be renamed (tasks move with it)', async () => {
       listTasks.mockResolvedValue({ items: [{ id: 't', workflow_id: 'w1', label: 'work' }], nextCursor: null, prevCursor: null })
       const user = await edit()
       fireEvent.click(screen.getByTestId('pipeline-node-work'))
       const panel = await screen.findByRole('region', { name: /edit label work/i })
       await waitFor(() => expect(within(panel).getByRole('button', { name: /delete label/i })).toBeDisabled())
       expect(panel).toHaveTextContent('1 task on this label')
-      expect(within(panel).getByRole('button', { name: 'Rename' })).toBeDisabled()
+      expect(panel).toHaveTextContent('will move with it')
+      await user.type(within(panel).getByLabelText('Label name'), 'x')
+      expect(within(panel).getByRole('button', { name: 'Rename' })).toBeEnabled()
       // an unrelated label is free to delete
       fireEvent.click(screen.getByTestId('pipeline-node-approve'))
       const other = screen.getByRole('region', { name: /edit label approve/i })
       await waitFor(() => expect(within(other).getByRole('button', { name: /delete label/i })).toBeEnabled())
       await user.click(within(other).getByRole('button', { name: /delete label/i }))
       expect(screen.queryByTestId('pipeline-node-approve')).not.toBeInTheDocument()
+    })
+
+    it('sends renamed_from for a rename, keeping the original name across two renames', async () => {
+      const user = await edit()
+      fireEvent.click(screen.getByTestId('pipeline-node-work'))
+      for (const name of ['build', 'ship']) {
+        const panel = await screen.findByRole('region', { name: /edit label/i })
+        const input = within(panel).getByLabelText('Label name')
+        await user.clear(input)
+        await user.type(input, name)
+        await user.click(within(panel).getByRole('button', { name: 'Rename' }))
+      }
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updateYaml).toHaveBeenCalledTimes(1))
+      const doc = JSON.parse(updateYaml.mock.calls[0][1])
+      expect(doc.labels[0]).toMatchObject({ name: 'ship', renamed_from: 'work' })
+      expect(doc.labels[1].renamed_from).toBeUndefined()
+      expect(doc.transitions[0]).toMatchObject({ from: 'ship', to: 'review' })
+    })
+
+    it('lists what a removed stage still holds and re-sends with confirm_remove', async () => {
+      const conflict = new ApiError('stage "approve" is still used by agents Coder', 409, {
+        error: 'stage "approve" is still used by agents Coder',
+        code: 'stage_has_references',
+        stages: [{ stage: 'approve', tasks: 0, archived_tasks: 0, sample_titles: [], agents: ['Coder'], ask_rules: 2, rule_proposals: 0, settings: [] }],
+      })
+      updateYaml.mockRejectedValueOnce(conflict)
+      const user = await edit()
+      fireEvent.click(screen.getByTestId('pipeline-node-approve'))
+      const other = await screen.findByRole('region', { name: /edit label approve/i })
+      await user.click(within(other).getByRole('button', { name: /delete label/i }))
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      const notice = await screen.findByRole('alert', { name: /removed stages still in use/i })
+      expect(notice).toHaveTextContent('Coder')
+      expect(notice).toHaveTextContent('2 ask rules')
+      await user.click(within(notice).getByRole('button', { name: 'Remove anyway' }))
+      await waitFor(() => expect(updateYaml).toHaveBeenCalledTimes(2))
+      expect(updateYaml.mock.calls[1][2]).toEqual({ confirmRemove: true })
     })
 
     it('surfaces a concurrent change instead of overwriting, and can overwrite on request', async () => {

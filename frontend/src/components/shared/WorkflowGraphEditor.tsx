@@ -43,7 +43,8 @@ type Props = {
 const field = 'bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-slate-200'
 const btn = 'px-2 py-1 text-xs rounded bg-slate-700 hover:bg-slate-600 text-slate-100 disabled:opacity-50'
 
-function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, pending }: {
+function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, pending, savedLabelNames }: {
+  savedLabelNames: Set<string>
   draft: WorkflowDraft
   label: DraftLabel
   onChange: (d: WorkflowDraft) => void
@@ -63,7 +64,7 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
   const gateLock = gateLockReason(draft, label.name)
 
   const rename = () => {
-    const r = renameLabel(draft, label.name, name)
+    const r = renameLabel(draft, label.name, name, savedLabelNames)
     if (r.error) { setError(r.error); return }
     setError(null)
     onChange(r.draft)
@@ -75,12 +76,12 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
       <h3 className="text-sm font-semibold text-slate-100">Label: {labelDisplayName(label)} <span className="font-mono text-xs text-slate-500">({label.name})</span></h3>
       {locked && (
         <p className="text-xs text-amber-300">
-          {pending ? 'Checking which tasks are on this label…' : <>{taskCount} task{taskCount === 1 ? '' : 's'} on this label: it cannot be renamed or deleted until they are moved.</>}
+          {pending ? 'Checking which tasks are on this label…' : <>{taskCount} task{taskCount === 1 ? '' : 's'} on this label: {taskCount === 1 ? 'it' : 'they'} will move with it if you rename it. It cannot be deleted until {taskCount === 1 ? 'that task is' : 'they are'} moved.</>}
         </p>
       )}
       <div className="flex gap-1">
-        <input aria-label="Label name" value={name} onChange={(e) => setName(e.target.value)} disabled={locked} className={`${field} flex-1 min-w-0`} />
-        <button type="button" className={btn} disabled={locked || name.trim() === label.name} onClick={rename}>Rename</button>
+        <input aria-label="Label name" value={name} onChange={(e) => setName(e.target.value)} className={`${field} flex-1 min-w-0`} />
+        <button type="button" className={btn} disabled={name.trim() === label.name} onClick={rename}>Rename</button>
       </div>
       {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
       {label.design_gate && <p className="text-xs text-pink-300">Design approval gate: it can't be deleted or un-gated here.</p>}
@@ -308,6 +309,7 @@ export default function WorkflowGraphEditor({ draft, onChange, selectedLabel, on
           onChange={onChange}
           onSelectLabel={onSelectLabel}
           taskCount={countFor(selected.name)}
+          savedLabelNames={savedLabelNames}
           pending={Boolean(tasksPending) && savedLabelNames.has(selected.name)}
           locked={countFor(selected.name) > 0 || (Boolean(tasksPending) && savedLabelNames.has(selected.name))}
         />

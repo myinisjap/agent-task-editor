@@ -47,7 +47,7 @@ The Pipeline Overview graph has an **Edit workflow** button. Edits are staged lo
 
 Supported edits:
 
-- **Add a label** (name and color) from the side panel; **rename** or **delete** the selected label. Renaming rewrites its transitions; deleting also removes the transitions touching it. Labels that currently have tasks on them cannot be renamed or deleted (tasks reference labels by name).
+- **Add a label** (name and color) from the side panel; **rename** or **delete** the selected label. Renaming rewrites its transitions and moves everything that points at the stage (see [Renaming and removing stages](#renaming-and-removing-stages)); deleting also removes the transitions touching it. A label that currently has tasks cannot be deleted in the editor (the server refuses it too), but it can be renamed: the tasks move with it.
 - **Connect two labels**: drag from a stage's right dot to another stage's left dot (bottom to top on phones) (creates an agent-on-success transition), or use the **Connect labels** form (from, to, type) for keyboard use. Each transition in the **Transitions** list has a type selector (agent on success, agent on failure, agent either outcome, human, agent or human) and a delete button.
 - **Per-label settings** (select a stage): whether agents work it (`agent_ignore`), **terminal**, **open a PR on entry** (`create_pr`, at most one label), **WIP limit** (and hard limit), and **verify mode** (inherit / custom with a command / disabled).
 - **Human approval gate**: the checkbox shows the gate's autonomy mode read-only with a link to the Pipeline gate panel; unticking it on a label with autonomy resets autonomy to Always ask. The checkbox makes every non-failure transition out of the label human-triggered (and turns them back into agent-on-success when unticked).
@@ -357,6 +357,24 @@ Create additional workflows via Pipeline → Workflow → New Workflow in the UI
 POST /api/v1/workflows
 { "name": "My Workflow", "description": "..." }
 ```
+
+### Renaming and removing stages
+
+Stages are linked to tasks, agents, ask rules and settings by name, and a save replaces the workflow's labels. To keep those links, a rename has to be said out loud: the graph editor sends `renamed_from: <old name>` on the renamed label, and you can write it by hand in the YAML tab, in `PUT /workflows/{id}` (JSON) or through MCP `update_workflow`. It is input only: exported YAML never contains it, and import rejects it. It must name a stage the workflow has now, must not also remain as a label name in the same save (so swapping two names in one save is refused; do it in two saves), and may be used once.
+
+In the same transaction as the save, a rename moves, for this workflow only:
+
+- tasks on the stage, archived ones included, plus the ask rules and suggested rules on it;
+- agent label lists: an agent that works the old name now works the new one. Agent labels are plain names shared by all workflows, so if another workflow still has a stage with the old name, the agent keeps it and gains the new one. An enabled agent is never switched on or off; if another enabled agent already holds the new name the save is refused (`agent_label_conflict`) because one enabled agent may own a label;
+- the design-gate flag of the stage, the repo, schedule and intake settings that name it for this workflow (`issue_sync_gone_label`, `pr_review_target_label`, schedule `target_label`, intake rule `apply_target_label`, intake endpoint `target_label`), the `design_target_label` of other workflows that target the stage, and the repo map `inject_labels`;
+- history stays as it was: label history, autonomy decisions, escapes and changes keep the old name.
+
+A stage that is removed without a rename is refused with `409`:
+
+- while any task (archived included) is on it: `stage_has_tasks` names the stage, the counts and some titles. Move the tasks first, or rename instead;
+- while agents (that no other workflow shares), ask rules, rule proposals or settings still point at it: `stage_has_references` lists them. The UI shows the list with **Remove anyway**; the API takes `?confirm_remove=true`, MCP `confirm_remove: true`. The references are then left as they are, inert, and work again if a stage with that name comes back.
+
+A rename or removal of a stage with a running agent is refused (`stage_has_live_run`): wait for the run or cancel it. A refused or failed save changes nothing, including the workflow's name and description. See [ADR 0042](adr/0042-stage-renames-carry-references.md).
 
 ### Import / Export
 

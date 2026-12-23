@@ -187,6 +187,9 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			VerifyMode      string `json:"verify_mode"`
 			VerifyCommand   string `json:"verify_command"`
 			PRFeedbackLabel string `json:"pr_feedback_label"`
+			// RenamedFrom: the stored stage this label replaces; tasks, agents,
+			// rules and settings move with it (ADR 0042). Input only.
+			RenamedFrom string `json:"renamed_from"`
 			// DesignGate marks the design approval gate; omitted keeps the
 			// label's current flag (matched by name).
 			DesignGate *bool `json:"design_gate"`
@@ -273,9 +276,24 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	stageIn := make([]stageInput, len(body.Labels))
+	for i, l := range body.Labels {
+		stageIn[i] = stageInput{l.Name, l.RenamedFrom}
+	}
+	plan, err := planStageChanges(prevLabels, stageIn)
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	prevGate := map[string]bool{}
 	for _, pl := range prevLabels {
 		prevGate[pl.Name] = pl.DesignGate != 0
+	}
+	// A renamed stage keeps its design-gate flag when the request omits it.
+	for _, l := range body.Labels {
+		if l.RenamedFrom != "" && l.RenamedFrom != l.Name {
+			prevGate[l.Name] = prevGate[l.RenamedFrom]
+		}
 	}
 	isDesignGate := func(name string, set *bool) bool {
 		if set != nil {
@@ -392,6 +410,12 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if _, err := applyStageChanges(r.Context(), tq, wfID, plan, r.URL.Query().Get("confirm_remove") == "true"); err != nil {
+		if !writeStageErr(w, err) {
+			Err(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
 	if err := tq.DeleteWorkflowLabels(r.Context(), wfID); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
@@ -436,7 +460,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := recordAutonomyChanges(r.Context(), tq, wfID, oldLabels, middleware.ActorFromContext(r.Context()), "workflow update"); err != nil {
+	if err := recordAutonomyChanges(r.Context(), tq, wfID, renameStoredLabels(oldLabels, plan.Renames), middleware.ActorFromContext(r.Context()), "workflow update"); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}

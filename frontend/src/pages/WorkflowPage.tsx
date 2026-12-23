@@ -1,7 +1,8 @@
 import { Check, X } from 'lucide-react'
 import { Button, Icon, PageFrame } from '../components/ui'
 import { useEffect, useRef, useState } from 'react'
-import { api, authedRawFetch, type Workflow } from '../api/client'
+import { api, authedRawFetch, stageConflictOf, type StageConflict, type Workflow } from '../api/client'
+import StageConflictNotice from '../components/shared/StageConflictNotice'
 import { useWorkflowStore } from '../stores/workflow'
 import WorkflowFlowchart from '../components/shared/WorkflowFlowchart'
 import { parseWorkflowYaml } from '../lib/parseWorkflowYaml'
@@ -114,6 +115,7 @@ export default function WorkflowPage() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [validationErrors, setValidationErrors] = useState<WorkflowValidationError[]>([])
+  const [stageConflict, setStageConflict] = useState<StageConflict | null>(null)
 
   // Monotonic id of the most recent loadWorkflow() call. Every async
   // continuation captures the value at its start and bails if a newer load
@@ -194,7 +196,7 @@ export default function WorkflowPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflows])
 
-  const handleSave = async () => {
+  const handleSave = async (confirmRemove = false) => {
     if (!selectedWorkflowId) return
 
     // The YAML in the editor must belong to the workflow we're about to
@@ -208,6 +210,7 @@ export default function WorkflowPage() {
 
     setError(null)
     setValidationErrors([])
+    setStageConflict(null)
 
     // Validate the YAML client-side before sending it to the backend: every
     // label must be reachable from the start label, and only human
@@ -231,7 +234,7 @@ export default function WorkflowPage() {
     const savedId = selectedWorkflowId
     const req = loadReqRef.current
     try {
-      await api.workflows.updateYaml(savedId, yaml)
+      await (confirmRemove ? api.workflows.updateYaml(savedId, yaml, { confirmRemove }) : api.workflows.updateYaml(savedId, yaml))
       if (req === loadReqRef.current) {
         setValidationErrors([])
         setSaved(true)
@@ -244,6 +247,7 @@ export default function WorkflowPage() {
       fetchWorkflows()
     } catch (err: unknown) {
       if (req === loadReqRef.current) {
+        setStageConflict(stageConflictOf(err) ?? null)
         setError(err instanceof Error ? err.message : 'Save failed')
       }
     } finally {
@@ -299,7 +303,7 @@ export default function WorkflowPage() {
           {saved && <span className="text-sm text-success inline-flex items-center gap-1"><Icon icon={Check} size="sm" />Saved</span>}
           <Button
             variant="primary"
-            onClick={handleSave}
+            onClick={() => void handleSave()}
             disabled={saving || !selectedWorkflowId || yamlLoadedId !== selectedWorkflowId}
           >
             {saving ? 'Saving…' : 'Save'}
@@ -394,11 +398,12 @@ export default function WorkflowPage() {
               <span className="text-xs text-fg-subtle font-medium uppercase tracking-wide">YAML Editor</span>
               <textarea
                 value={yaml}
-                onChange={(e) => { setYaml(e.target.value); setError(null); setValidationErrors([]) }}
+                onChange={(e) => { setYaml(e.target.value); setError(null); setStageConflict(null); setValidationErrors([]) }}
                 spellCheck={false}
                 className="flex-1 bg-surface-raised border border-border rounded p-4 text-sm text-fg font-mono focus:outline-none focus:ring-1 focus:ring-accent resize-none"
                 placeholder={selectedWorkflowId ? 'Enter YAML…' : 'Select a workflow to edit'}
               />
+              {stageConflict && <StageConflictNotice conflict={stageConflict} busy={saving} onConfirm={() => void handleSave(true)} />}
               {validationErrors.length > 0 && (
                 <div className="mt-1 flex flex-col gap-0.5 rounded border border-red-800 bg-red-950/40 px-3 py-2 max-h-32 overflow-y-auto">
                   {validationErrors.map((e, i) => (

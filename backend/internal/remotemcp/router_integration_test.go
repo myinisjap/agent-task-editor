@@ -290,7 +290,7 @@ transitions:
 		t.Fatalf("create_task: %s", out)
 	}
 	params, _ := json.Marshal(map[string]any{"name": "update_workflow", "arguments": map[string]any{"workflow_id": wfID, "yaml": "name: Leaner\nlabels:\n  - {name: work, color: \"#3B82F6\", sort_order: 0}\n"}})
-	if body := rpc(h, access, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+string(params)+`}`).Body.String(); !strings.Contains(body, "still hold tasks") {
+	if body := rpc(h, access, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+string(params)+`}`).Body.String(); !strings.Contains(body, "still holds 1 task") {
 		t.Errorf("update_workflow dropped a busy label: %s", body)
 	}
 }

@@ -82,30 +82,23 @@ func TestWorkflowTools(t *testing.T) {
 	}
 }
 
-func TestUpdateWorkflowRefusesDroppingBusyLabel(t *testing.T) {
+func TestUpdateWorkflowConfirmRemoveForwarded(t *testing.T) {
 	c, calls := rawAPI(t, map[string]string{
-		"GET /api/v1/workflows/w2": `{"id":"w2","labels":[{"name":"work"},{"name":"review"},{"name":"done"}]}`,
-		// One task on "review" belongs to another workflow and doesn't count.
-		"GET /api/v1/tasks": `[{"workflow_id":"w2"},{"workflow_id":"w2"},{"workflow_id":"other"}]`,
+		"PUT /api/v1/workflows/w2/yaml": wfJSON,
 	})
-	doc := "name: Lean\nlabels:\n  - {name: work}\n  - {name: done}\n"
-	args, _ := json.Marshal(map[string]string{"workflow_id": "w2", "yaml": doc})
-	text, isErr := c.Call(Select(AdminRemoteTools), "update_workflow", args)
-	if !isErr || !strings.Contains(text, `"review" (2 tasks)`) {
-		t.Fatalf("got %q (err=%v)", text, isErr)
-	}
-	for _, s := range *calls {
-		if s.method == http.MethodPut {
-			t.Fatal("workflow was replaced despite the refusal")
+	doc := "name: Lean\nlabels:\n  - {name: work}\n"
+	tools := Select(AdminRemoteTools)
+	for _, tc := range []struct {
+		confirm bool
+		want    string
+	}{{false, "/api/v1/workflows/w2/yaml"}, {true, "/api/v1/workflows/w2/yaml?confirm_remove=true"}} {
+		args, _ := json.Marshal(map[string]any{"workflow_id": "w2", "yaml": doc, "confirm_remove": tc.confirm})
+		if text, isErr := c.Call(tools, "update_workflow", args); isErr {
+			t.Fatalf("update_workflow: %q", text)
 		}
-		if s.method == http.MethodGet && strings.HasPrefix(s.path, "/api/v1/tasks?") &&
-			(!strings.Contains(s.path, "label=review") || !strings.Contains(s.path, "archived=all")) {
-			t.Errorf("task check query = %s", s.path)
+		if last := (*calls)[len(*calls)-1]; last.path != tc.want {
+			t.Errorf("confirm=%v sent %s, want %s", tc.confirm, last.path, tc.want)
 		}
-	}
-
-	if text, isErr := c.Call(Select(AdminRemoteTools), "update_workflow", json.RawMessage(`{"workflow_id":"w2","yaml":"labels: ["}`)); !isErr || !strings.Contains(text, "invalid yaml") {
-		t.Errorf("bad yaml: %q", text)
 	}
 }
 
