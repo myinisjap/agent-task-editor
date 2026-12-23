@@ -41,6 +41,10 @@ describe('nginx security headers', () => {
 })
 
 describe('index.html', () => {
+  it('loads theme-init.js via the base-aware path, not a relative one (deep routes would hit the SPA fallback)', () => {
+    expect(html).toContain('<script src="%BASE_URL%theme-init.js"></script>')
+  })
+
   it('has no inline scripts (blocked by script-src self)', () => {
     const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/g)]
     expect(inline).toEqual([])
