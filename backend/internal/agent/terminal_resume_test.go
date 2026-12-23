@@ -221,3 +221,23 @@ func TestChatClaudeSessionID(t *testing.T) {
 		t.Errorf("bad ids %q %q", a, b)
 	}
 }
+
+func TestClaudeUnreadableTranscriptKeptAndResumed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read 0000 files")
+	}
+	m, home, work := claudeFixture(t)
+	id := chatClaudeSessionID("chat6")
+	p := filepath.Join(home, ".claude", "projects", "p", id+".jsonl")
+	writeTranscript(t, p, userLine)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := launchArgs(t, m, "chat6", work, "claude", true)
+	if !strings.HasSuffix(got, "--resume "+id) {
+		t.Errorf("got %q", got)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Errorf("transcript removed: %v", err)
+	}
+}

@@ -173,11 +173,14 @@ func encodeClaudeProject(p string) string {
 	}, p)
 }
 
-// claudeHasConversation reports whether the transcript has a user message.
+// claudeHasConversation reports whether the transcript has a user message. A
+// file that exists but cannot be fully read (e.g. 0600 owned by the agent user,
+// or a scan error) counts as a conversation: it must never be treated as empty
+// (and so deleted or overwritten) just because we could not look inside.
 func claudeHasConversation(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return !os.IsNotExist(err)
 	}
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
@@ -188,7 +191,7 @@ func claudeHasConversation(path string) bool {
 			return true
 		}
 	}
-	return false
+	return sc.Err() != nil
 }
 
 // newestClaudeConversation returns the session id (basename) of the newest
