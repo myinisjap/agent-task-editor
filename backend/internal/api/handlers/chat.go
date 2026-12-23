@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -110,9 +111,17 @@ func (h *ChatHandler) Get(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, map[string]any{"session": sess, "provider_config": pc})
 }
 
+type chatDeleteConflict struct {
+	Error string             `json:"error"`
+	Work  agent.WorktreeWork `json:"work"`
+}
+
 // Delete removes the session and its git worktree, and kills any running
 // terminal process for it. Best-effort on the worktree — a failure there still
 // deletes the row so the UI isn't stuck with an undeletable session.
+// Unless ?force=true it first refuses with 409 when the worktree holds
+// uncommitted or unpushed work (or the check fails), changing nothing. The chat
+// branch is never deleted.
 func (h *ChatHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	sess, err := h.q.GetChatSession(r.Context(), id)
@@ -120,15 +129,32 @@ func (h *ChatHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "chat session not found")
 		return
 	}
+	force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
+	ctx := r.Context()
+	repoPath := ""
+	if sess.WorktreePath != "" {
+		if repo, rerr := h.q.GetRepo(ctx, sess.RepoID); rerr == nil {
+			repoPath = repo.Path
+		}
+	}
+	if repoPath != "" {
+		lock := agent.RepoGitLock(repoPath)
+		lock.Lock()
+		defer lock.Unlock()
+	}
+	if sess.WorktreePath != "" && !force {
+		work := agent.ChatWorktreeWork(ctx, sess.WorktreePath, agent.ChatWorktreeAteFiles)
+		if work.AtRisk() {
+			JSON(w, http.StatusConflict, chatDeleteConflict{Error: "chat has work that would be lost", Work: work})
+			return
+		}
+	}
 	if h.term != nil {
 		h.term.Stop(id)
 	}
-	if sess.WorktreePath != "" {
-		if repo, rerr := h.q.GetRepo(r.Context(), sess.RepoID); rerr == nil {
-			lock := agent.RepoGitLock(repo.Path)
-			lock.Lock()
-			_ = agent.RemoveWorktree(r.Context(), repo.Path, sess.WorktreePath)
-			lock.Unlock()
+	if repoPath != "" {
+		if rerr := agent.RemoveWorktree(ctx, repoPath, sess.WorktreePath); rerr != nil {
+			slog.Warn("chat delete: remove worktree failed", "session_id", id, "err", rerr)
 		}
 	}
 	if err := h.q.DeleteChatSession(r.Context(), id); err != nil {

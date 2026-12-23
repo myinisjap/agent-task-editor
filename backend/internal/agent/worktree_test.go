@@ -359,3 +359,97 @@ func TestWorktreeDirtyAndUnpushedCommitCount(t *testing.T) {
 		t.Errorf("missing branch: n=%d err=%v", n, err)
 	}
 }
+
+func TestChatWorktreeWork(t *testing.T) {
+	ctx := context.Background()
+	newWT := func(t *testing.T) (string, string) {
+		repo := initRepo(t)
+		wt, _, _, err := ProvisionChatWorktree(ctx, repo, "chat-1234abcd", "chat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return repo, wt
+	}
+	write := func(t *testing.T, p, c string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("clean", func(t *testing.T) {
+		_, wt := newWT(t)
+		w := ChatWorktreeWork(ctx, wt, ChatWorktreeAteFiles)
+		if w.AtRisk() || w.Branch == "" {
+			t.Fatalf("want clean with branch, got %+v", w)
+		}
+	})
+	t.Run("modified", func(t *testing.T) {
+		_, wt := newWT(t)
+		write(t, filepath.Join(wt, "README.md"), "changed\n")
+		w := ChatWorktreeWork(ctx, wt, nil)
+		if w.ModifiedCount != 1 || len(w.Files) != 1 || w.Files[0] != "README.md" {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("untracked", func(t *testing.T) {
+		_, wt := newWT(t)
+		write(t, filepath.Join(wt, "dir", "new.txt"), "x")
+		w := ChatWorktreeWork(ctx, wt, nil)
+		if w.UntrackedCount != 1 || w.Files[0] != "dir/new.txt" {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("ignored only is clean", func(t *testing.T) {
+		repo, wt := newWT(t)
+		write(t, filepath.Join(repo, ".git", "info", "exclude"), "*.log\n")
+		write(t, filepath.Join(wt, "a.log"), "x")
+		if w := ChatWorktreeWork(ctx, wt, nil); w.AtRisk() {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("ate file only is clean", func(t *testing.T) {
+		_, wt := newWT(t)
+		write(t, filepath.Join(wt, ".agents", "mcp_config.json"), "{}")
+		if w := ChatWorktreeWork(ctx, wt, ChatWorktreeAteFiles); w.AtRisk() {
+			t.Fatalf("got %+v", w)
+		}
+		if w := ChatWorktreeWork(ctx, wt, nil); !w.AtRisk() {
+			t.Fatalf("expected at risk without ignore list")
+		}
+	})
+	t.Run("unique commit counted", func(t *testing.T) {
+		_, wt := newWT(t)
+		write(t, filepath.Join(wt, "c.txt"), "c")
+		gitIn(t, wt, "add", "-A")
+		gitIn(t, wt, "commit", "-m", "my work")
+		w := ChatWorktreeWork(ctx, wt, nil)
+		if w.UnpushedCommits != 1 || len(w.CommitSubjects) != 1 || w.CommitSubjects[0] != "my work" {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("commit on another branch not counted", func(t *testing.T) {
+		_, wt := newWT(t)
+		write(t, filepath.Join(wt, "c.txt"), "c")
+		gitIn(t, wt, "add", "-A")
+		gitIn(t, wt, "commit", "-m", "my work")
+		gitIn(t, wt, "branch", "elsewhere")
+		if w := ChatWorktreeWork(ctx, wt, nil); w.AtRisk() {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("missing dir clean", func(t *testing.T) {
+		if w := ChatWorktreeWork(ctx, filepath.Join(t.TempDir(), "nope"), nil); w.AtRisk() {
+			t.Fatalf("got %+v", w)
+		}
+	})
+	t.Run("not a git dir", func(t *testing.T) {
+		w := ChatWorktreeWork(ctx, t.TempDir(), nil)
+		if w.CheckError == "" || !w.AtRisk() {
+			t.Fatalf("got %+v", w)
+		}
+	})
+}

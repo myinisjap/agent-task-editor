@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"nhooyr.io/websocket"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/runtime"
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/handlers"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
@@ -425,5 +429,199 @@ func TestChat_Delete_Unknown(t *testing.T) {
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", w.Code)
+	}
+}
+
+// ---------- Delete safety (work-at-risk) ----------
+
+type stopRecorder struct {
+	fakeTerminal
+	stopped []string
+}
+
+func (s *stopRecorder) Stop(id string) { s.stopped = append(s.stopped, id) }
+
+func chatGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e.com")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+}
+
+// setupDeleteFixture creates a real repo + chat worktree + session row.
+func setupDeleteFixture(t *testing.T) (router http.Handler, q *gen.Queries, term *stopRecorder, sessID, wt, branch, repo string) {
+	t.Helper()
+	term = &stopRecorder{}
+	router, q, _ = setupChatRouter(t, "", term)
+	repo = t.TempDir()
+	chatGit(t, repo, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hi\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	chatGit(t, repo, "add", "-A")
+	chatGit(t, repo, "commit", "-m", "init")
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(context.Background(), gen.CreateRepoParams{ID: repoID, Name: "r", Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	pcID := uuid.NewString()
+	if _, err := q.CreateProviderConfig(context.Background(), gen.CreateProviderConfigParams{
+		ID: pcID, Name: "p", Provider: "claude", Model: "sonnet", Env: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sessID = uuid.NewString()
+	if _, err := q.CreateChatSession(context.Background(), gen.CreateChatSessionParams{
+		ID: sessID, RepoID: repoID, ProviderConfigID: pcID, Title: "chat",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	wt, branch, _, err = agent.ProvisionChatWorktree(context.Background(), repo, sessID, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetChatSessionWorktree(context.Background(), gen.SetChatSessionWorktreeParams{WorktreePath: wt, ID: sessID}); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func doDelete(router http.Handler, id, query string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodDelete, "/chat/"+id+query, nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}
+
+func assertKept(t *testing.T, q *gen.Queries, term *stopRecorder, id, wt string) {
+	t.Helper()
+	if _, err := q.GetChatSession(context.Background(), id); err != nil {
+		t.Errorf("row should remain: %v", err)
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Errorf("worktree should remain: %v", err)
+	}
+	if len(term.stopped) != 0 {
+		t.Errorf("terminal must not be stopped, got %v", term.stopped)
+	}
+}
+
+func decodeConflict(t *testing.T, w *httptest.ResponseRecorder) agent.WorktreeWork {
+	t.Helper()
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body)
+	}
+	var body struct {
+		Error string             `json:"error"`
+		Work  agent.WorktreeWork `json:"work"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Work
+}
+
+func TestChat_Delete_CleanWorktree(t *testing.T) {
+	router, q, term, id, wt, _, _ := setupDeleteFixture(t)
+	if w := doDelete(router, id, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body)
+	}
+	if _, err := q.GetChatSession(context.Background(), id); err == nil {
+		t.Error("row should be gone")
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Error("worktree should be gone")
+	}
+	if len(term.stopped) != 1 {
+		t.Errorf("expected Stop called, got %v", term.stopped)
+	}
+}
+
+func TestChat_Delete_Modified409(t *testing.T) {
+	router, q, term, id, wt, branch, _ := setupDeleteFixture(t)
+	if err := os.WriteFile(filepath.Join(wt, "README.md"), []byte("changed\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	work := decodeConflict(t, doDelete(router, id, ""))
+	if work.ModifiedCount != 1 || len(work.Files) != 1 || work.Branch != branch {
+		t.Errorf("unexpected work: %+v", work)
+	}
+	assertKept(t, q, term, id, wt)
+}
+
+func TestChat_Delete_Untracked409(t *testing.T) {
+	router, q, term, id, wt, _, _ := setupDeleteFixture(t)
+	if err := os.WriteFile(filepath.Join(wt, "new.txt"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	work := decodeConflict(t, doDelete(router, id, ""))
+	if work.UntrackedCount != 1 {
+		t.Errorf("unexpected work: %+v", work)
+	}
+	assertKept(t, q, term, id, wt)
+}
+
+func TestChat_Delete_UnpushedCommit409(t *testing.T) {
+	router, q, term, id, wt, _, _ := setupDeleteFixture(t)
+	if err := os.WriteFile(filepath.Join(wt, "c.txt"), []byte("c"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	chatGit(t, wt, "add", "-A")
+	chatGit(t, wt, "commit", "-m", "work")
+	work := decodeConflict(t, doDelete(router, id, ""))
+	if work.UnpushedCommits < 1 {
+		t.Errorf("unexpected work: %+v", work)
+	}
+	assertKept(t, q, term, id, wt)
+}
+
+func TestChat_Delete_ForceDeletesDirtyAndKeepsBranch(t *testing.T) {
+	router, q, term, id, wt, branch, repo := setupDeleteFixture(t)
+	if err := os.WriteFile(filepath.Join(wt, "new.txt"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if w := doDelete(router, id, "?force=true"); w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body)
+	}
+	if _, err := q.GetChatSession(context.Background(), id); err == nil {
+		t.Error("row should be gone")
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Error("worktree should be gone")
+	}
+	if len(term.stopped) != 1 {
+		t.Errorf("expected Stop called, got %v", term.stopped)
+	}
+	if out, err := exec.Command("git", "-C", repo, "rev-parse", "--verify", branch).CombinedOutput(); err != nil {
+		t.Errorf("branch should be kept: %v %s", err, out)
+	}
+}
+
+func TestChat_Delete_GitFailure409(t *testing.T) {
+	router, q, term, id, _, _, _ := setupDeleteFixture(t)
+	plain := t.TempDir()
+	if err := q.SetChatSessionWorktree(context.Background(), gen.SetChatSessionWorktreeParams{WorktreePath: plain, ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	work := decodeConflict(t, doDelete(router, id, ""))
+	if work.CheckError == "" {
+		t.Errorf("expected check_error: %+v", work)
+	}
+	assertKept(t, q, term, id, plain)
+}
+
+func TestChat_Delete_MissingFolder204(t *testing.T) {
+	router, q, _, id, wt, _, _ := setupDeleteFixture(t)
+	if err := os.RemoveAll(wt); err != nil {
+		t.Fatal(err)
+	}
+	if w := doDelete(router, id, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body)
+	}
+	if _, err := q.GetChatSession(context.Background(), id); err == nil {
+		t.Error("row should be gone")
 	}
 }
