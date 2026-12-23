@@ -318,7 +318,7 @@ export default function InboxPreview(p: InboxPreviewProps) {
       body = (
         <>
           <p className="text-sm text-warning">
-            The source issue was edited after approval. Review the new text before it reaches the agent.
+            The source issue changed, but this task was approved or edited here. Review the new text before it reaches the agent.
           </p>
           <div className="flex flex-wrap gap-2">
             <Link to={openTo} className={SECONDARY}>Review</Link>

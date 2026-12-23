@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Issue sync no longer overwrites title, description or type edits made to an imported task, including intake-assistant answers.** The importer now records what it last imported; when both the issue and the task changed, the new issue text is held for apply or discard instead of replacing the edit. Tasks imported before this change are held rather than overwritten when they differ from the issue.
+
 ### Security
 
 - **A Claude provider config with its own credentials (API key, auth token, OAuth token, `CLAUDE_CONFIG_DIR`) no longer gets the server's Claude login token added.** A `CLAUDE_CONFIG_DIR` login is read from that directory, and the run fails with a clear message if there is none. The server login token is also no longer sent to a custom `ANTHROPIC_BASE_URL` set in the server environment; **operators relying on the host login with such a URL must set an explicit key.** Usage pool keys now match env names case-insensitively.

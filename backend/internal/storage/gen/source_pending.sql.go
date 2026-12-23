@@ -8,6 +8,7 @@ package gen
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 const deleteTaskSourcePending = `-- name: DeleteTaskSourcePending :execrows
@@ -36,18 +37,34 @@ func (q *Queries) DismissTaskSourcePending(ctx context.Context, taskID string) (
 }
 
 const getTaskSourcePending = `-- name: GetTaskSourcePending :one
-SELECT task_id, title, description, type, dismissed, created_at, updated_at
+SELECT task_id, title, description, type, source_title, source_description, source_type, dismissed, created_at, updated_at
 FROM task_source_pending WHERE task_id = ?
 `
 
-func (q *Queries) GetTaskSourcePending(ctx context.Context, taskID string) (TaskSourcePending, error) {
+type GetTaskSourcePendingRow struct {
+	TaskID            string    `json:"task_id"`
+	Title             string    `json:"title"`
+	Description       string    `json:"description"`
+	Type              string    `json:"type"`
+	SourceTitle       string    `json:"source_title"`
+	SourceDescription string    `json:"source_description"`
+	SourceType        string    `json:"source_type"`
+	Dismissed         int64     `json:"dismissed"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetTaskSourcePending(ctx context.Context, taskID string) (GetTaskSourcePendingRow, error) {
 	row := q.db.QueryRowContext(ctx, getTaskSourcePending, taskID)
-	var i TaskSourcePending
+	var i GetTaskSourcePendingRow
 	err := row.Scan(
 		&i.TaskID,
 		&i.Title,
 		&i.Description,
 		&i.Type,
+		&i.SourceTitle,
+		&i.SourceDescription,
+		&i.SourceType,
 		&i.Dismissed,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -56,11 +73,24 @@ func (q *Queries) GetTaskSourcePending(ctx context.Context, taskID string) (Task
 }
 
 const listTaskSourcePendingForTasks = `-- name: ListTaskSourcePendingForTasks :many
-SELECT task_id, title, description, type, dismissed, created_at, updated_at
+SELECT task_id, title, description, type, source_title, source_description, source_type, dismissed, created_at, updated_at
 FROM task_source_pending WHERE dismissed = 0 AND task_id IN (/*SLICE:ids*/?)
 `
 
-func (q *Queries) ListTaskSourcePendingForTasks(ctx context.Context, ids []string) ([]TaskSourcePending, error) {
+type ListTaskSourcePendingForTasksRow struct {
+	TaskID            string    `json:"task_id"`
+	Title             string    `json:"title"`
+	Description       string    `json:"description"`
+	Type              string    `json:"type"`
+	SourceTitle       string    `json:"source_title"`
+	SourceDescription string    `json:"source_description"`
+	SourceType        string    `json:"source_type"`
+	Dismissed         int64     `json:"dismissed"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+func (q *Queries) ListTaskSourcePendingForTasks(ctx context.Context, ids []string) ([]ListTaskSourcePendingForTasksRow, error) {
 	query := listTaskSourcePendingForTasks
 	var queryParams []interface{}
 	if len(ids) > 0 {
@@ -76,14 +106,17 @@ func (q *Queries) ListTaskSourcePendingForTasks(ctx context.Context, ids []strin
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TaskSourcePending
+	var items []ListTaskSourcePendingForTasksRow
 	for rows.Next() {
-		var i TaskSourcePending
+		var i ListTaskSourcePendingForTasksRow
 		if err := rows.Scan(
 			&i.TaskID,
 			&i.Title,
 			&i.Description,
 			&i.Type,
+			&i.SourceTitle,
+			&i.SourceDescription,
+			&i.SourceType,
 			&i.Dismissed,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -102,27 +135,39 @@ func (q *Queries) ListTaskSourcePendingForTasks(ctx context.Context, ids []strin
 }
 
 const upsertTaskSourcePending = `-- name: UpsertTaskSourcePending :exec
-INSERT INTO task_source_pending (task_id, title, description, type)
-VALUES (?, ?, ?, ?)
+INSERT INTO task_source_pending (task_id, title, description, type, source_title, source_description, source_type)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (task_id) DO UPDATE
-SET dismissed = CASE WHEN title = excluded.title AND description = excluded.description AND type = excluded.type THEN dismissed ELSE 0 END,
-    title = excluded.title, description = excluded.description, type = excluded.type, updated_at = CURRENT_TIMESTAMP
+SET dismissed = CASE WHEN title = excluded.title AND description = excluded.description AND type = excluded.type
+        AND source_title = excluded.source_title AND source_description = excluded.source_description AND source_type = excluded.source_type
+        THEN dismissed ELSE 0 END,
+    title = excluded.title, description = excluded.description, type = excluded.type,
+    source_title = excluded.source_title, source_description = excluded.source_description, source_type = excluded.source_type,
+    updated_at = CURRENT_TIMESTAMP
 `
 
 type UpsertTaskSourcePendingParams struct {
-	TaskID      string `json:"task_id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
+	TaskID            string `json:"task_id"`
+	Title             string `json:"title"`
+	Description       string `json:"description"`
+	Type              string `json:"type"`
+	SourceTitle       string `json:"source_title"`
+	SourceDescription string `json:"source_description"`
+	SourceType        string `json:"source_type"`
 }
 
 // Re-upserting identical text keeps the dismissed flag; different text resets it.
+// title/description/type is the proposed task text; source_* is the raw shaped
+// issue text it came from (becomes the baseline on apply or discard).
 func (q *Queries) UpsertTaskSourcePending(ctx context.Context, arg UpsertTaskSourcePendingParams) error {
 	_, err := q.db.ExecContext(ctx, upsertTaskSourcePending,
 		arg.TaskID,
 		arg.Title,
 		arg.Description,
 		arg.Type,
+		arg.SourceTitle,
+		arg.SourceDescription,
+		arg.SourceType,
 	)
 	return err
 }

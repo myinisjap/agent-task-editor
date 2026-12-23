@@ -842,6 +842,14 @@ type TaskSideEffect struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type TaskSourceBaseline struct {
+	TaskID      string    `json:"task_id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Type        string    `json:"type"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type TaskSourceComment struct {
 	ID                string    `json:"id"`
 	TaskID            string    `json:"task_id"`
@@ -853,13 +861,16 @@ type TaskSourceComment struct {
 }
 
 type TaskSourcePending struct {
-	TaskID      string    `json:"task_id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Type        string    `json:"type"`
-	Dismissed   int64     `json:"dismissed"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	TaskID            string    `json:"task_id"`
+	Title             string    `json:"title"`
+	Description       string    `json:"description"`
+	Type              string    `json:"type"`
+	Dismissed         int64     `json:"dismissed"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	SourceTitle       string    `json:"source_title"`
+	SourceDescription string    `json:"source_description"`
+	SourceType        string    `json:"source_type"`
 }
 
 type TaskTemplate struct {

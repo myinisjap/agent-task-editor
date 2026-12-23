@@ -38,7 +38,7 @@ describe('SourceUpdateNotice', () => {
 
   it('shows the warning with current and new text', () => {
     render(<SourceUpdateNotice task={task()} onChanged={vi.fn()} />)
-    expect(screen.getByText('The source issue was edited after approval')).toBeInTheDocument()
+    expect(screen.getByText('The source issue changed, but this task was edited here')).toBeInTheDocument()
     expect(screen.getByText('old body')).toBeInTheDocument()
     expect(screen.getByText('new body')).toBeInTheDocument()
     expect(screen.getByText('New title', { selector: 'pre' })).toBeInTheDocument()

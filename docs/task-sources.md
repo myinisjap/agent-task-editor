@@ -296,6 +296,31 @@ All three are governed per repo:
 | `issue_sync_gone_label` | _(empty)_ | Destination label when the action is `move`. Required when setting `move` |
 | `issue_comment_sync_enabled` | `0` | `1` to ingest the issue's comment thread |
 
+#### Edits made in the board are kept
+
+For every imported task the importer records a baseline: the shaped title,
+description and type it last applied (set when the task is created and
+whenever a held edit is applied or discarded). Each sweep compares the freshly
+shaped issue text with the baseline, per field:
+
+- Unchanged issue text: the task is left alone, whatever people edited. This
+  covers edits in the UI, the API, MCP tools and intake-assistant answers.
+- Changed issue text, field still equal to the baseline: the new text is
+  applied (subject to `issue_sync_update_policy`).
+- Changed issue text, field edited on the task too: nothing is overwritten.
+  The new text is held as a pending source edit (apply or discard, as below).
+  Fields that did not conflict still apply, so an issue title change lands
+  even when only the description was edited.
+- Applying or discarding a held edit moves the baseline to the issue text it
+  came from, so the same text is not offered again.
+- Changing an intake rule or template changes the shaped text without an issue
+  change; it is treated like an issue change, so edits are protected the same
+  way.
+- Tasks imported before baselines existed have none. If the task matches the
+  shaped text the baseline is recorded silently; if it differs, the issue text
+  is held and the task is not overwritten.
+
+
 #### Block after approval
 
 Once a human has approved a task, an edit to the source issue no longer
@@ -314,8 +339,8 @@ intake-rule or template shaping) in the `task_source_pending` table, logs it at
 info level, and publishes `task.updated`. The task then carries
 `source_pending_update` (`title`, `description`, `type`, `created_at`) on
 `GET /tasks` and `GET /tasks/{id}`, and the task detail page shows a notice
-"The source issue was edited after approval" with the current and new text. The
-the Needs-you panel lists it under "Decide". A human then chooses:
+"The source issue changed, but this task was edited here" with the current and new text.
+The Needs-you panel lists it under "Decide". A human then chooses:
 
 - `POST /api/v1/tasks/{id}/source-update/apply` writes the held text to the task
   and clears it.

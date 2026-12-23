@@ -924,6 +924,10 @@ func (h *TasksHandler) ApplySourceUpdate(w http.ResponseWriter, r *http.Request)
 		Err(w, http.StatusConflict, "task has no pending source update")
 		return
 	}
+	if err := h.setSourceBaseline(r.Context(), taskID, pending); err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if _, err := h.q.UpdateTaskFromSource(r.Context(), gen.UpdateTaskFromSourceParams{
 		Title: pending.Title, Description: pending.Description, Type: pending.Type, ID: taskID,
 	}); err != nil {
@@ -956,6 +960,12 @@ func (h *TasksHandler) DiscardSourceUpdate(w http.ResponseWriter, r *http.Reques
 	if n == 0 {
 		Err(w, http.StatusConflict, "task has no pending source update")
 		return
+	}
+	if p, err := h.q.GetTaskSourcePending(r.Context(), taskID); err == nil {
+		if err := h.setSourceBaseline(r.Context(), taskID, p); err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	slog.Info("source update discarded", "task_id", taskID, "actor", middleware.ActorFromContext(r.Context()))
 	h.publishTaskUpdated(taskID)
@@ -1056,4 +1066,18 @@ func handleTransitionError(w http.ResponseWriter, err error) {
 	default:
 		Err(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+// setSourceBaseline records the shaped issue text a held edit came from as the
+// task's sync baseline, so the same issue text is not offered again after the
+// edit is applied or discarded. Falls back to the proposed text for rows
+// without source text.
+func (h *TasksHandler) setSourceBaseline(ctx context.Context, taskID string, p gen.GetTaskSourcePendingRow) error {
+	t, d, ty := p.SourceTitle, p.SourceDescription, p.SourceType
+	if t == "" && d == "" && ty == "" {
+		t, d, ty = p.Title, p.Description, p.Type
+	}
+	return h.q.UpsertTaskSourceBaseline(ctx, gen.UpsertTaskSourceBaselineParams{
+		TaskID: taskID, Title: t, Description: d, Type: ty,
+	})
 }
