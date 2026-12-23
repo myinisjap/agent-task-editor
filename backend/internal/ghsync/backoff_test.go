@@ -120,3 +120,43 @@ func TestBackoffStatus_UnknownRepo(t *testing.T) {
 		t.Errorf("expected zero status for an untracked repo, got failures=%d remaining=%v", failures, remaining)
 	}
 }
+
+func TestRecordRepoFailure_HonoursRetryAtAndCapsIt(t *testing.T) {
+	s := &Syncer{interval: 30 * time.Second}
+	now := time.Now()
+	s.recordRepoFailure("r", now, now.Add(20*time.Minute))
+	if _, rem := s.backoffStatus("r", now); rem < 19*time.Minute || rem > 21*time.Minute {
+		t.Errorf("remaining = %v, want ~20m", rem)
+	}
+	s.recordRepoFailure("r2", now, now.Add(48*time.Hour))
+	if _, rem := s.backoffStatus("r2", now); rem > time.Hour+time.Second {
+		t.Errorf("remaining = %v, want capped at 1h", rem)
+	}
+}
+
+func TestTaskBackoff_GrowsClearsPrunes(t *testing.T) {
+	s := &Syncer{interval: 30 * time.Second}
+	now := time.Now()
+	if s.taskBackoffActive("t", now) { // nil map safe
+		t.Fatal("nil map must be inactive")
+	}
+	s.clearTaskBackoff("t")
+	s.pruneTaskBackoff(nil)
+	s.recordTaskFailure("t", now)
+	s.recordTaskFailure("t", now)
+	if n, rem := s.taskBackoffStatus("t", now); n != 2 || rem <= 0 {
+		t.Fatalf("n=%d rem=%v", n, rem)
+	}
+	s.recordTaskFailure("keep", now)
+	s.pruneTaskBackoff(map[string]bool{"keep": true})
+	if n, _ := s.taskBackoffStatus("t", now); n != 0 {
+		t.Error("t should be pruned")
+	}
+	if !s.taskBackoffActive("keep", now) {
+		t.Error("keep should remain")
+	}
+	s.clearTaskBackoff("keep")
+	if s.taskBackoffActive("keep", now) {
+		t.Error("keep should be cleared")
+	}
+}

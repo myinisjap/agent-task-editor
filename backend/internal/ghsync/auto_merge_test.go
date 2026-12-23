@@ -43,7 +43,7 @@ func TestSyncTask_AutoMerge(t *testing.T) {
 	}
 
 	// Pending check: blocked, state recorded for the UI, nothing queued.
-	s.syncTask(ctx, task, ri)
+	_ = s.syncTask(ctx, task, ri)
 	row, err := q.GetTaskAutoMerge(ctx, task.ID)
 	if err != nil || row.State != automerge.StateWaiting || row.Reason != automerge.ReasonChecksPending {
 		t.Fatalf("row=%+v err=%v", row, err)
@@ -54,8 +54,8 @@ func TestSyncTask_AutoMerge(t *testing.T) {
 
 	// Checks go green on the next refresh: merge queued exactly once.
 	checks = []forge.Check{{Name: "ci", Bucket: "pass"}}
-	s.syncTask(ctx, task, ri)
-	s.syncTask(ctx, task, ri)
+	_ = s.syncTask(ctx, task, ri)
+	_ = s.syncTask(ctx, task, ri)
 	if count() != 1 {
 		t.Fatalf("want one queued merge, got %d", count())
 	}
@@ -65,7 +65,7 @@ func TestSyncTask_AutoMerge(t *testing.T) {
 
 	// Policy off: verdict cleared.
 	ri.repo.AutoMergeMode = "off"
-	s.syncTask(ctx, task, ri)
+	_ = s.syncTask(ctx, task, ri)
 	if _, err := q.GetTaskAutoMerge(ctx, task.ID); err == nil {
 		t.Fatal("verdict should be cleared when mode is off")
 	}
@@ -99,7 +99,7 @@ func TestSyncTask_AutoMerge_UnsupportedForgeNeverQueues(t *testing.T) {
 	task := newTestTask(t, q, repoID, wfID, label, "feature-branch", "", "pr_open", "https://github.com/acme/widgets/pull/1")
 	ri := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID), forge: unsupportedTestForge{}}
 	for i := 0; i < 3; i++ {
-		s.syncTask(ctx, task, ri)
+		_ = s.syncTask(ctx, task, ri)
 	}
 	n, err := q.CountTaskSideEffectsOfKind(ctx, gen.CountTaskSideEffectsOfKindParams{TaskID: task.ID, Kind: "auto_merge"})
 	if err != nil || n != 0 {

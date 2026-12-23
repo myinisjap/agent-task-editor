@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -213,7 +214,8 @@ func (g *Gitea) apiCall(ctx context.Context, method, path string, body any, out 
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return respBody, fmt.Errorf("gitea api %s %s: status %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		limited, at := forge.RateLimitInfo(resp.StatusCode, resp.Header, respBody, time.Now())
+		return respBody, &apiError{Method: method, Path: path, Status: resp.StatusCode, Body: strings.TrimSpace(string(respBody)), rateLimited: limited, retryAt: at}
 	}
 
 	if out != nil && len(respBody) > 0 {
@@ -223,6 +225,22 @@ func (g *Gitea) apiCall(ctx context.Context, method, path string, body any, out 
 	}
 	return respBody, nil
 }
+
+// apiError is a non-2xx Gitea API response; it implements forge.APIError.
+type apiError struct {
+	Method, Path string
+	Status       int
+	Body         string
+	rateLimited  bool
+	retryAt      time.Time
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("gitea api %s %s: status %d: %s", e.Method, e.Path, e.Status, e.Body)
+}
+func (e *apiError) HTTPStatus() int    { return e.Status }
+func (e *apiError) RateLimited() bool  { return e.rateLimited }
+func (e *apiError) RetryAt() time.Time { return e.retryAt }
 
 // giteaPR mirrors the subset of Gitea's PullRequest API object this
 // implementation needs. See
@@ -293,6 +311,10 @@ func (g *Gitea) findPRForBranch(ctx context.Context, repoName, branch string) (g
 	metrics.GiteaCallsTotal.WithLabelValues("pr_list").Inc()
 	var prs []giteaPR
 	if _, err := g.apiCall(ctx, http.MethodGet, path, nil, &prs); err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return giteaPR{}, false, fmt.Errorf("%w: %w", forge.ErrRepoNotFound, err)
+		}
 		return giteaPR{}, false, err
 	}
 	for _, pr := range prs {
