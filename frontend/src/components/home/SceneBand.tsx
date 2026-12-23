@@ -150,20 +150,6 @@ export default function SceneBand({ workflow, labelCounts, runCounts }: Props) {
               </li>
               )
             })}
-            {stations.map((s) => (
-              <li
-                key={s.key}
-                data-gate={s.isGate && s.count > 0 ? 'true' : undefined}
-                className={cx(
-                  'flex items-center gap-2 min-w-0 rounded-lg border px-3 py-1.5',
-                  s.isGate && s.count > 0 ? 'border-gate bg-gate-soft text-gate' : 'border-border bg-surface-raised text-fg',
-                )}
-              >
-                <span aria-hidden className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                <span className="text-base truncate">{s.name}</span>
-                <span className="text-3xl xl:text-4xl leading-none tabular-nums font-semibold font-mono">{s.count}</span>
-              </li>
-            ))}
           </ul>
         </div>
       ) : (

@@ -63,11 +63,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 const renderPage = () => render(<MemoryRouter><HomePage /></MemoryRouter>)
 const legendItem = (name: string) => {
-  const li = within(screen.getByTestId('station-legend')).getAllByRole('listitem').find((el) => el.textContent?.startsWith(name))
-  if (!li) throw new Error('no legend item ' + name)
-  return li
+  const all = within(screen.getByTestId('station-legend')).getAllByRole('listitem').filter((el) => el.textContent?.startsWith(name))
+  expect(all).toHaveLength(1)
+  return all[0]
 }
-
 describe('HomePage', () => {
   it('with a failing dashboard shows the error + Retry, still renders Needs you, and a neutral dispatch pill', () => {
     dashValue = null as never
@@ -170,6 +169,7 @@ describe('HomePage', () => {
     dashValue.workflow_label_run_counts = { g: { build: { running: 2, waiting_human: 1 } } }
     renderPage()
     const item = legendItem('Agent working')
+    expect(within(screen.getByTestId('station-legend')).getAllByRole('listitem')).toHaveLength(3)
     expect(item).toHaveTextContent('Agent working2')
     expect(within(item).getByTestId('station-waiting')).toHaveTextContent('5 waiting')
     expect(legendItem('Waiting on human')).toHaveTextContent('Waiting on human1')
