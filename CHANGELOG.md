@@ -25,6 +25,10 @@ triggers the "Release" workflow the same way.
 
 - **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
 
+### Fixed
+
+- **Deleting a chat no longer silently discards its work.** The Chat page now asks before deleting. `DELETE /chat/sessions/{id}` refuses with `409` (changing nothing) when the worktree has uncommitted or untracked changes or commits found on no other branch, or when the check itself fails; the dialog lists what would be lost, and `?force=true` deletes anyway. The chat's `ate-…` branch is always kept and named. Stopping or deleting a chat now also kills the CLI's child processes (its whole process group), such as dev servers. Delete errors are shown instead of swallowed.
+
 ### Changed
 
 - **Agent command allowlists and denylists must be a JSON array of non-empty strings.** Create, update, version restore and experiment candidates now return `400` naming the field for anything else; an omitted field on update keeps the stored list and `""`/`[]` clears it. The Agents page edits each list as one pattern per line.

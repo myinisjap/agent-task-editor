@@ -582,3 +582,98 @@ func releaseScratchWorktree(repoPath, id, wtPath string) {
 	}
 	scratchActive.Delete(id)
 }
+
+// ChatWorktreeAteFiles are paths ate itself writes into a chat worktree; they
+// don't count as the user's work.
+var ChatWorktreeAteFiles = []string{".agents/mcp_config.json"}
+
+// WorktreeWork summarises what deleting a worktree would lose.
+type WorktreeWork struct {
+	Branch          string   `json:"branch"`
+	ModifiedCount   int      `json:"modified_count"`
+	UntrackedCount  int      `json:"untracked_count"`
+	UnpushedCommits int      `json:"unpushed_commits"`
+	Files           []string `json:"files"`
+	CommitSubjects  []string `json:"commit_subjects"`
+	CheckError      string   `json:"check_error,omitempty"`
+}
+
+// AtRisk reports whether deleting the worktree could lose work. A failed check
+// counts as at risk.
+func (w WorktreeWork) AtRisk() bool {
+	return w.CheckError != "" || w.ModifiedCount+w.UntrackedCount+w.UnpushedCommits > 0
+}
+
+// ChatWorktreeWork inspects a chat worktree for uncommitted changes (tracked or
+// untracked, not ignored, excluding the ignore paths) and commits on HEAD that
+// exist on no other branch or remote. A missing folder is clean; a git failure
+// sets CheckError.
+func ChatWorktreeWork(ctx context.Context, wtPath string, ignore []string) WorktreeWork {
+	w := WorktreeWork{Files: []string{}, CommitSubjects: []string{}}
+	if wtPath == "" || !gitcmd.DirExists(wtPath) {
+		return w
+	}
+	fail := func(what string, out []byte, err error) WorktreeWork {
+		w.CheckError = fmt.Sprintf("could not check worktree: %s: %v: %s", what, err, strings.TrimSpace(string(out)))
+		return w
+	}
+	if out, err := git(ctx, wtPath, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		w.Branch = strings.TrimSpace(string(out))
+	}
+	out, err := git(ctx, wtPath, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return fail("git status", out, err)
+	}
+	ign := map[string]bool{}
+	for _, p := range ignore {
+		ign[p] = true
+	}
+	recs := strings.Split(string(out), "\x00")
+	for i := 0; i < len(recs); i++ {
+		r := recs[i]
+		if len(r) < 4 {
+			continue
+		}
+		code, path := r[:2], r[3:]
+		if code[0] == 'R' || code[0] == 'C' || code[1] == 'R' || code[1] == 'C' {
+			i++ // skip origin path
+		}
+		if ign[path] {
+			continue
+		}
+		if code == "??" {
+			w.UntrackedCount++
+		} else {
+			w.ModifiedCount++
+		}
+		if len(w.Files) < 10 {
+			w.Files = append(w.Files, path)
+		}
+	}
+	args := []string{"HEAD", "--not"}
+	if w.Branch != "" {
+		args = append(args, "--exclude="+w.Branch)
+	}
+	args = append(args, "--branches", "--remotes")
+	cnt, err := git(ctx, wtPath, append([]string{"rev-list", "--count"}, args...)...)
+	if err != nil {
+		return fail("git rev-list", cnt, err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(cnt)))
+	if err != nil {
+		return fail("parse count", cnt, err)
+	}
+	w.UnpushedCommits = n
+	if n > 0 {
+		lg, err := git(ctx, wtPath, append([]string{"log", "--format=%s", "-n5"}, args...)...)
+		if err != nil {
+			return fail("git log", lg, err)
+		}
+		for _, l := range strings.Split(strings.TrimSpace(string(lg)), "\n") {
+			if l != "" {
+				w.CommitSubjects = append(w.CommitSubjects, l)
+			}
+		}
+	}
+	return w
+}

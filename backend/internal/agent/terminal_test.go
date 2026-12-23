@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -557,4 +560,47 @@ func TestWriteQwenChatSettings(t *testing.T) {
 	if _, err := os.Stat(p); err == nil {
 		t.Error("file should be removed after cleanup")
 	}
+}
+
+func TestTerminalManager_StopKillsChildProcesses(t *testing.T) {
+	m := NewTerminalManager()
+	tmp := t.TempDir()
+	pidFile := filepath.Join(tmp, "child.pid")
+	orig := buildTerminalCommand
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) {
+		return "sh", []string{"-c", "sleep 300 & echo $! > " + pidFile + "; wait"}, nil
+	}
+	t.Cleanup(func() { buildTerminalCommand = orig })
+
+	if _, err := m.ensure("kill-sess", tmp, "claude", "", false, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	var childPid int
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				childPid = n
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if childPid == 0 {
+		t.Fatal("child pid never written")
+	}
+	m.Stop("kill-sess")
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(childPid, 0); err == syscall.ESRCH {
+			return
+		}
+		if b, err := os.ReadFile("/proc/" + strconv.Itoa(childPid) + "/stat"); err == nil {
+			if f := strings.Fields(string(b)); len(f) > 2 && f[2] == "Z" {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("child %d still alive after Stop", childPid)
 }

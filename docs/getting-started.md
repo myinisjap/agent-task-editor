@@ -205,6 +205,8 @@ Each Chat-tab session keeps a live interactive CLI subprocess (plus a scrollback
 | `CHAT_MAX_SESSIONS` | `0` (unlimited) | Maximum number of concurrent chat terminal subprocesses. Only refuses *new* sessions once at the cap (`ErrTooManySessions`, surfaced as the WebSocket closing with an error) — reattaching to an already-running session is never blocked by the cap. |
 | `CHAT_IDLE_TIMEOUT` | `0` (disabled) | If set, how long a chat terminal session may go without an attached WebSocket connection before it's reaped (subprocess killed, scrollback released). Accepts Go duration strings (e.g. `2h`, `30m`). |
 
+**Deleting a chat.** The Chat page always asks before deleting. If the chat's worktree holds uncommitted or untracked changes (ignored files and files ate writes itself don't count), or commits found on no other branch or remote, `DELETE /api/v1/chat/sessions/{id}` returns `409` with a summary (counts, some file names, branch) and changes nothing; the terminal keeps running. A failed git check is treated the same way. `?force=true` deletes anyway. A worktree folder that no longer exists counts as clean. The chat's `ate-<title>-<id>` branch is never deleted, so committed work stays in the repo. Stopping or deleting a chat kills the CLI's whole process group, including dev servers it started (daemons that start their own session escape).
+
 ### Backup
 
 | Variable | Default | Description |

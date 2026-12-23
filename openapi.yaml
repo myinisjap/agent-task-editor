@@ -750,6 +750,41 @@ components:
         updated_at:
           type: string
       required: [id, name, provider, model, env, created_at, updated_at]
+    ChatWorktreeWork:
+      type: object
+      description: Work in a chat worktree that deleting it would lose.
+      properties:
+        branch:
+          type: string
+          description: Checked-out branch ("" if detached). Never deleted.
+        modified_count:
+          type: integer
+        untracked_count:
+          type: integer
+        unpushed_commits:
+          type: integer
+          description: Commits on HEAD found on no other branch or remote.
+        files:
+          type: array
+          items:
+            type: string
+          description: First up to 10 changed paths.
+        commit_subjects:
+          type: array
+          items:
+            type: string
+        check_error:
+          type: string
+          description: Set when git failed; treat as possibly holding work.
+      required: [branch, modified_count, untracked_count, unpushed_commits, files, commit_subjects]
+    ChatDeleteConflict:
+      type: object
+      properties:
+        error:
+          type: string
+        work:
+          $ref: "#/components/schemas/ChatWorktreeWork"
+      required: [error, work]
     ChatSession:
       type: object
       properties:
@@ -8479,11 +8514,34 @@ paths:
           description: Session not found
     delete:
       summary: Delete a chat session and its worktree
+      description: >
+        Refuses with 409 (changing nothing: terminal keeps running, worktree
+        and row stay) when the worktree holds uncommitted changes (tracked or
+        untracked, excluding ignored files and files ate writes itself),
+        commits found on no other branch or remote, or when the check itself
+        fails (check_error). Pass force=true to delete anyway. A worktree folder
+        that no longer exists counts as clean. The chat branch
+        (ate-<title>-<id>) is never deleted. Stopping the terminal kills its
+        whole process group.
+      parameters:
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Delete even when the worktree has work that would be lost.
       responses:
         "204":
           description: Deleted
         "404":
           description: Session not found
+        "409":
+          description: Worktree has work that would be lost (or could not be checked)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDeleteConflict"
 
   /chat/sessions/{id}/terminal:
     parameters:
