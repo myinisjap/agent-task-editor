@@ -338,11 +338,11 @@ func worktreeHead(ctx context.Context, dir string) (string, error) {
 // worktreeClean reports whether dir has no uncommitted changes (untracked
 // files count, ignored ones do not — the same check as the safety-net commit).
 func worktreeClean(ctx context.Context, dir string) (bool, error) {
-	out, err := gitcmd.Output(ctx, dir, "status", "--porcelain")
+	out, err := statusPorcelain(ctx, dir)
 	if err != nil {
 		return false, err
 	}
-	return strings.TrimSpace(string(out)) == "", nil
+	return strings.TrimSpace(out) == "", nil
 }
 
 func shortSHA(s string) string {

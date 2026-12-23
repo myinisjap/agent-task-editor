@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,7 +64,7 @@ func TestCopyAttachmentsToWorktree_CopiesAllIntoTaskAttachmentsDir(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if err := copyAttachmentsToWorktree(worktree, []string{a, b}); err != nil {
+	if err := copyAttachmentsToWorktree(context.Background(), worktree, []string{a, b}); err != nil {
 		t.Fatalf("copyAttachmentsToWorktree: %v", err)
 	}
 
@@ -92,7 +93,7 @@ func TestCopyAttachmentsToWorktree_SkipsMissingFilesWithoutFailingOthers(t *test
 	}
 	missing := filepath.Join(uploadsDir, "missing.png")
 
-	if err := copyAttachmentsToWorktree(worktree, []string{missing, ok}); err != nil {
+	if err := copyAttachmentsToWorktree(context.Background(), worktree, []string{missing, ok}); err != nil {
 		t.Fatalf("copyAttachmentsToWorktree should not fail the whole batch on one missing file: %v", err)
 	}
 
@@ -111,7 +112,7 @@ func TestCopyAttachmentsToWorktree_SkipsMissingFilesWithoutFailingOthers(t *test
 // setup) without error.
 func TestCopyAttachmentsToWorktree_EmptyListCreatesDirOnly(t *testing.T) {
 	worktree := t.TempDir()
-	if err := copyAttachmentsToWorktree(worktree, nil); err != nil {
+	if err := copyAttachmentsToWorktree(context.Background(), worktree, nil); err != nil {
 		t.Fatalf("copyAttachmentsToWorktree(nil): %v", err)
 	}
 	info, err := os.Stat(filepath.Join(worktree, ".task_attachments"))

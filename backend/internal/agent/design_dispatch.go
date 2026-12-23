@@ -102,7 +102,7 @@ func (d *Dispatcher) designSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths [
 			Name:   "repo",
 			BeforeReadOnly: func(dir string) error {
 				if len(attachmentAbsPaths) > 0 {
-					if aerr := copyAttachmentsToWorktree(dir, attachmentAbsPaths); aerr != nil {
+					if aerr := copyAttachmentsToWorktree(ctx, dir, attachmentAbsPaths); aerr != nil {
 						log.Warn("dispatcher: copy attachments to design checkout", "err", aerr)
 					}
 				}
