@@ -25,7 +25,7 @@ GOLANGCI_LINT_VERSION=v2.14.0
 BACKEND_COVERAGE_FLOOR=76.0
 FRONTEND_COVERAGE_FLOOR=44.0
 
-BACKEND_CHECKS=(backend-deps backend-lint backend-build backend-sqlc-drift backend-test backend-coverage backend-coverage-floor backend-govulncheck)
+BACKEND_CHECKS=(scripts-test backend-deps backend-lint backend-build backend-sqlc-drift backend-test backend-coverage backend-coverage-floor backend-govulncheck)
 FRONTEND_CHECKS=(frontend-deps frontend-typecheck frontend-build frontend-lint frontend-api-drift frontend-capability-drift frontend-test frontend-coverage-floor)
 FAST_SKIPPED=(backend-coverage backend-coverage-floor backend-govulncheck frontend-coverage-floor)
 
@@ -121,6 +121,11 @@ backend-test() {
       | .Output' test.json | tail -n 400
   fi
   return "$status"
+}
+
+# Stub-docker tests for the run.sh/dev.sh legacy-container-file migration.
+scripts-test() {
+  "$ROOT/scripts/test-run-sh-migration.sh"
 }
 
 # Filtered out of the coverage profile before computing the total:

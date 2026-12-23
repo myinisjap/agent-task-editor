@@ -173,10 +173,55 @@ fi
 mkdir -p "$HOME/.claude"
 [ -e "$HOME/.claude.json" ] || : > "$HOME/.claude.json"
 
+# Copy task attachments/skills out of the existing backend container (they used
+# to live in /app, which is not a volume) into the data volume before the
+# container is removed/recreated. Never overwrites newer files; works on stopped
+# containers; returns non-zero (so callers abort) if a copy fails.
+migrate_legacy_container_files() {
+  local cid tmp d err found=0
+  cid=$($COMPOSE ps -a -q backend 2>/dev/null | head -n1) || true
+  [ -n "$cid" ] || return 0
+  tmp=$(mktemp -d)
+  for d in uploads skills; do
+    if ! err=$(docker cp "$cid:/app/$d" "$tmp/" 2>&1); then
+      case "$err" in
+        *"Could not find the file"*|*"No such container:path"*) continue ;;
+      esac
+      echo "ERROR: could not copy /app/$d out of the existing backend container ($cid): $err" >&2
+      echo "Nothing was changed; the container was NOT removed. See docs/backup.md for manual docker cp steps." >&2
+      rm -rf "$tmp"
+      return 1
+    fi
+    if [ -n "$(find "$tmp/$d" -type f -print -quit 2>/dev/null)" ]; then
+      found=1
+    else
+      rm -rf "${tmp:?}/$d"
+    fi
+  done
+  if [ "$found" = 1 ]; then
+    echo "Copying task attachments/skills from the old container into the data volume..."
+    if ! tar -C "$tmp" -cf - . | $COMPOSE run --rm --no-deps -T --user root --entrypoint sh backend -c '
+        set -e; s=$(mktemp -d); tar -xf - -C "$s"
+        own=$(stat -c %u:%g /data)
+        for d in uploads skills; do
+          [ -d "$s/$d" ] || continue
+          if [ "$d" = uploads ]; then dst="${UPLOAD_DIR:-/data/uploads}"; else dst="${SKILLS_DIR:-/data/skills}"; fi
+          mkdir -p "$dst"; cp -a -u "$s/$d/." "$dst/"; chown -R "$own" "$dst"
+        done; rm -rf "$s"'; then
+      echo "ERROR: copying old attachments/skills into the data volume failed; stopping before the container is removed." >&2
+      rm -rf "$tmp"
+      return 1
+    fi
+  fi
+  rm -rf "$tmp"
+  return 0
+}
+
 CMD=${1:-start}
 
 case "$CMD" in
   start)
+    migrate_legacy_container_files || exit 1
     $COMPOSE up -d --build
     echo ""
     echo "  Board:   http://localhost:5173"
@@ -184,9 +229,11 @@ case "$CMD" in
     echo ""
     ;;
   stop)
+    migrate_legacy_container_files || exit 1
     $COMPOSE down
     ;;
   restart)
+    migrate_legacy_container_files || exit 1
     $COMPOSE down
     $COMPOSE up -d --build
     ;;
