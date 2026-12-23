@@ -21,7 +21,17 @@ const minIntervalSeconds = int64(backup.MinInterval / time.Second)
 // controls how often it runs and how many snapshots it keeps once enabled.
 type BackupSettingsHandler struct {
 	q *gen.Queries
+	// notifier, when set, is woken after a successful update so the scheduler
+	// re-plans with the new interval at once.
+	notifier BackupNotifier
 }
+
+// BackupNotifier wakes the backup scheduler (*backup.Scheduler.Notify).
+type BackupNotifier interface{ Notify() }
+
+// SetNotifier wires the scheduler wake-up. Pass nil (not a typed-nil
+// pointer) when the scheduler is disabled.
+func (h *BackupSettingsHandler) SetNotifier(n BackupNotifier) { h.notifier = n }
 
 func NewBackupSettingsHandler(q *gen.Queries) *BackupSettingsHandler {
 	return &BackupSettingsHandler{q: q}
@@ -57,9 +67,9 @@ type backupSettingsBody struct {
 }
 
 // Update validates and persists new backup settings. The scheduler
-// (internal/backup.Scheduler, when NewWithSettingsFunc is used) re-reads
-// these on its own timer, so a change here takes effect on the next
-// scheduled run without a process restart.
+// (internal/backup.Scheduler, when NewWithSettingsFunc is used) re-plans
+// when woken (Notify), so a change here takes effect immediately, without a
+// process restart.
 //
 // PUT /api/v1/backup/settings
 func (h *BackupSettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -85,9 +95,20 @@ func (h *BackupSettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if h.notifier != nil {
+		h.notifier.Notify()
+	}
 	JSON(w, http.StatusOK, backupSettingsResponse{
 		IntervalSeconds: row.IntervalSeconds,
 		Keep:            int(row.Keep),
 		UpdatedAt:       row.UpdatedAt,
 	})
+}
+
+// BackupScheduler is what the router needs from the automatic backup
+// scheduler: its status for Health and a wake-up for settings changes.
+// *backup.Scheduler satisfies it.
+type BackupScheduler interface {
+	BackupStatusReporter
+	BackupNotifier
 }

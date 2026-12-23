@@ -70,6 +70,12 @@ type Input struct {
 	BackupInterval time.Duration
 	BackupKeep     int
 
+	// BackupStatus is the scheduler's recent history; nil when no scheduler
+	// is wired (the row then only reports the configuration). Now is the
+	// reference time (zero = time.Now()).
+	BackupStatus *BackupStatus
+	Now          time.Time
+
 	// DBSizeBytes/AgentLogsCount are live values read by the caller (this
 	// package never touches the filesystem or DB) used only to render the
 	// db_size check below, so bloat is observable on the Health page before
@@ -234,4 +240,35 @@ func Checks(in Input, d *Deps) []Check {
 	}
 
 	return checks
+}
+
+// CheckIDForProvider returns the id of the readiness row for a provider kind
+// (e.g. "claude" -> "claude_cli"); ok is false when the kind has no row.
+func CheckIDForProvider(provider string) (string, bool) {
+	switch provider {
+	case "claude":
+		return "claude_cli", true
+	case "codex_cli":
+		return "codex_cli", true
+	case "opencode":
+		return "opencode_cli", true
+	case "qwen_code":
+		return "qwen_cli", true
+	case "antigravity":
+		return "antigravity", true
+	}
+	return "", false
+}
+
+// BackupStatus is the automatic backup scheduler's recent history, copied
+// from internal/backup so this package stays dependency-free. Zero times
+// mean "never".
+type BackupStatus struct {
+	LastSuccess time.Time
+	LastFailure time.Time
+	// LastError is already sanitised by the scheduler.
+	LastError string
+	// Started is when the scheduler started (zero if it has not).
+	Started time.Time
+	NextDue time.Time
 }

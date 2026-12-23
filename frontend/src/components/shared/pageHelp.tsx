@@ -874,6 +874,11 @@ export function HealthHelp() {
           size) can be snoozed with &quot;Don&apos;t remind me&quot;. API authentication is a
           security warning and can&apos;t be snoozed.
         </p>
+        <p>
+          When a spend cap is reached, a provider is paused, or an account is at its usage limit,
+          a &quot;Work is stopped&quot; card at the top says what is stopped or held up and offers
+          Resume or Sign in where that helps.
+        </p>
       </section>
       <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Fixing a red/yellow row</h3>

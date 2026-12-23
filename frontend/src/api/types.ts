@@ -8497,7 +8497,7 @@ export interface paths {
         };
         /**
          * Provider / onboarding readiness checks
-         * @description Reports the readiness of each agent provider and supporting piece of infrastructure so first-run misconfiguration is visible at a glance instead of surfacing as a failed agent run. Checks the claude CLI (present + authenticated), qwen/opencode binaries (only for providers actually referenced by an enabled agent config or a chat session, via their Provider Config — an unused/disabled Provider Config produces no check), the MCP sidecar binary (MCP_SERVER_PATH), gh auth, REPO_BASE_DIR, auto_backup (whether the automatic local-snapshot scheduler is enabled via BACKUP_DIR — see docs/backup.md), and version (the running build's version — see /healthz). Also includes an opt-in update_check row (UPDATE_CHECK_ENABLED, default false) that compares the running version against the latest GitHub release tag; best-effort and never fails the response (degrades to warn when offline or gh is unavailable). Checks are cheap and side-effect free (PATH lookups, credential/config-file existence, env/config values) — no real agent invocation is performed, so a green result means "ready as far as we can tell", not a live token validation. Also lists paused_providers: provider kinds whose dispatch the provider circuit breaker paused after a run was classified as an auth failure (CLI not logged in). Queued tasks for a paused provider are left untouched; the pause lifts automatically once that provider's health check passes again, or manually via POST /health/providers/{provider}/resume. The pause state is held in memory and resets on restart. Changes are broadcast as the provider.pause_changed WebSocket event ({provider, paused}).
+         * @description Reports the readiness of each agent provider and supporting piece of infrastructure so first-run misconfiguration is visible at a glance instead of surfacing as a failed agent run. Checks the claude CLI (present + authenticated), qwen/opencode binaries (only for providers actually referenced by an enabled agent config or a chat session, via their Provider Config — an unused/disabled Provider Config produces no check), the MCP sidecar binary (MCP_SERVER_PATH), gh auth, REPO_BASE_DIR, auto_backup (whether the automatic local-snapshot scheduler is enabled via BACKUP_DIR — see docs/backup.md), and version (the running build's version — see /healthz). Also includes an opt-in update_check row (UPDATE_CHECK_ENABLED, default false) that compares the running version against the latest GitHub release tag; best-effort and never fails the response (degrades to warn when offline or gh is unavailable). Checks are cheap and side-effect free (PATH lookups, credential/config-file existence, env/config values) — no real agent invocation is performed, so a green result means "ready as far as we can tell", not a live token validation. Also lists paused_providers: provider kinds whose dispatch the provider circuit breaker paused after a run was classified as an auth failure (CLI not logged in). Queued tasks for a paused provider are left untouched; the pause lifts automatically once that provider's health check passes again, or manually via POST /health/providers/{provider}/resume. The pause state is held in memory and resets on restart. Changes are broadcast as the provider.pause_changed WebSocket event ({provider, paused}). A paused provider's row is reported as an error carrying the pause reason. The auto_backup row reports the scheduler's last backup, and is an error when the last attempt failed or a backup is overdue; a new install that has not reached its first backup yet is not an error. global_cost is the global spend-ceiling status (tripped = no new runs start); omitted when the server has no dispatcher.
          */
         get: {
             parameters: {
@@ -8517,6 +8517,11 @@ export interface paths {
                         "application/json": {
                             checks?: components["schemas"]["ProviderCheck"][];
                             paused_providers?: components["schemas"]["PausedProvider"][];
+                            global_cost?: components["schemas"]["GlobalCostStatus"];
+                            /** @description Accounts (usage pools) dispatch is holding off on because they hit their provider usage limit or their monthly credit limit. Empty when none. */
+                            usage_limits?: components["schemas"]["UsageLimitHold"][];
+                            /** @description Provider kinds used by enabled agents or chat sessions; lets a client tell "all work stopped" (every in-use provider paused) from "some work held up". */
+                            in_use_providers?: string[];
                         };
                     };
                 };
@@ -8708,7 +8713,7 @@ export interface paths {
         };
         /**
          * Update automatic-backup scheduler settings
-         * @description Persists new interval/retention-count settings. Takes effect on the scheduler's next scheduled run without a process restart.
+         * @description Persists new interval/retention-count settings. Takes effect immediately: the scheduler re-plans when the new interval is saved (no restart, no waiting for the next run).
          */
         put: {
             parameters: {
@@ -11930,6 +11935,51 @@ export interface components {
             reason: string;
             /** Format: date-time */
             paused_at: string;
+        };
+        /** @description The global daily/monthly spend-ceiling status. While tripped the dispatcher starts no new runs. */
+        GlobalCostStatus: {
+            /**
+             * Format: double
+             * @description 0 = unlimited
+             */
+            daily_limit_usd: number;
+            /**
+             * Format: double
+             * @description 0 = unlimited
+             */
+            monthly_limit_usd: number;
+            /** Format: double */
+            daily_spent_usd: number;
+            /** Format: double */
+            monthly_spent_usd: number;
+            tripped: boolean;
+            /** @description daily, monthly, or omitted when not tripped */
+            tripped_reason?: string;
+        };
+        /** @description A usage pool (provider account) dispatch is holding off on because it hit its provider usage limit (kind rate_limit) or its monthly credit limit (kind credits). */
+        UsageLimitHold: {
+            pool: string;
+            /** @description Provider kind, e.g. claude. */
+            provider: string;
+            provider_config_ids: string[];
+            provider_config_names: string[];
+            /** @enum {string} */
+            kind: "rate_limit" | "credits";
+            /**
+             * Format: date-time
+             * @description When the hold lifts; null when the reset time is unknown (it is being re-checked automatically).
+             */
+            resets_at: string | null;
+            /**
+             * Format: double
+             * @description Credit holds only.
+             */
+            spent_usd: number;
+            /**
+             * Format: double
+             * @description Credit holds only.
+             */
+            limit_usd: number;
         };
         Error: {
             error: string;

@@ -3448,6 +3448,41 @@ components:
           format: date-time
       required: [provider, reason, paused_at]
 
+    GlobalCostStatus:
+      type: object
+      description: >
+        The global daily/monthly spend-ceiling status. While tripped the
+        dispatcher starts no new runs.
+      properties:
+        daily_limit_usd:     { type: number, format: double, description: "0 = unlimited" }
+        monthly_limit_usd:   { type: number, format: double, description: "0 = unlimited" }
+        daily_spent_usd:     { type: number, format: double }
+        monthly_spent_usd:   { type: number, format: double }
+        tripped:             { type: boolean }
+        tripped_reason:      { type: string, description: 'daily, monthly, or omitted when not tripped' }
+      required: [daily_limit_usd, monthly_limit_usd, daily_spent_usd, monthly_spent_usd, tripped]
+
+    UsageLimitHold:
+      type: object
+      description: >
+        A usage pool (provider account) dispatch is holding off on because it
+        hit its provider usage limit (kind rate_limit) or its monthly credit
+        limit (kind credits).
+      properties:
+        pool:                    { type: string }
+        provider:                { type: string, description: "Provider kind, e.g. claude." }
+        provider_config_ids:     { type: array, items: { type: string } }
+        provider_config_names:   { type: array, items: { type: string } }
+        kind:                    { type: string, enum: [rate_limit, credits] }
+        resets_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the hold lifts; null when the reset time is unknown (it is being re-checked automatically).
+        spent_usd:               { type: number, format: double, description: "Credit holds only." }
+        limit_usd:               { type: number, format: double, description: "Credit holds only." }
+      required: [pool, provider, provider_config_ids, provider_config_names, kind, resets_at, spent_usd, limit_usd]
+
     Error:
       type: object
       properties:
@@ -8109,6 +8144,12 @@ paths:
         POST /health/providers/{provider}/resume. The pause state is held in
         memory and resets on restart. Changes are broadcast as the
         provider.pause_changed WebSocket event ({provider, paused}).
+        A paused provider's row is reported as an error carrying the pause
+        reason. The auto_backup row reports the scheduler's last backup, and is
+        an error when the last attempt failed or a backup is overdue; a new
+        install that has not reached its first backup yet is not an error.
+        global_cost is the global spend-ceiling status (tripped = no new runs
+        start); omitted when the server has no dispatcher.
       responses:
         "200":
           description: Ordered list of readiness checks
@@ -8123,6 +8164,22 @@ paths:
                   paused_providers:
                     type: array
                     items: { $ref: "#/components/schemas/PausedProvider" }
+                  global_cost:
+                    $ref: "#/components/schemas/GlobalCostStatus"
+                  usage_limits:
+                    type: array
+                    description: >
+                      Accounts (usage pools) dispatch is holding off on
+                      because they hit their provider usage limit or their
+                      monthly credit limit. Empty when none.
+                    items: { $ref: "#/components/schemas/UsageLimitHold" }
+                  in_use_providers:
+                    type: array
+                    description: >
+                      Provider kinds used by enabled agents or chat sessions;
+                      lets a client tell "all work stopped" (every in-use
+                      provider paused) from "some work held up".
+                    items: { type: string }
 
   /health/providers/{provider}/resume:
     post:
@@ -8238,8 +8295,8 @@ paths:
     put:
       summary: Update automatic-backup scheduler settings
       description: >
-        Persists new interval/retention-count settings. Takes effect on the
-        scheduler's next scheduled run without a process restart.
+        Persists new interval/retention-count settings. Takes effect immediately:
+        the scheduler re-plans when the new interval is saved (no restart, no waiting for the next run).
       requestBody:
         required: true
         content:

@@ -378,3 +378,28 @@ func (r *RateLimitRegistry) UnblockIfNotBlockedSince(agentConfigID string, since
 	r.persistDelete(agentConfigID)
 	return true
 }
+
+// ActiveBlock is one currently-held usage pool.
+type ActiveBlock struct {
+	Pool  string
+	Until time.Time
+	// UnknownReset is true when the reset time is not known and the pool is
+	// being probed (Until is then only the next probe time, not a reset).
+	UnknownReset bool
+}
+
+// ActiveBlocks lists the pools that are blocked right now, without mutating
+// the registry.
+func (r *RateLimitRegistry) ActiveBlocks() []ActiveBlock {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	var out []ActiveBlock
+	for pool, until := range r.blocked {
+		if !now.Before(until) {
+			continue
+		}
+		out = append(out, ActiveBlock{Pool: pool, Until: until, UnknownReset: r.probes[pool] != nil})
+	}
+	return out
+}

@@ -1700,6 +1700,15 @@ list of checks:
   [agents.md#provider-circuit-breaker](agents.md#provider-circuit-breaker).
   `POST /health/providers/{provider}/resume` lifts a pause manually and returns
   `{"resumed": true|false}`.
+  A paused provider's check row is reported as `error` with `Paused: <reason>`.
+- `usage_limits` — accounts dispatch is holding off on (`[{pool, provider,
+  provider_config_ids, provider_config_names, kind: "rate_limit"|"credits",
+  resets_at (null when unknown), spent_usd, limit_usd}]`, empty when none).
+- `in_use_providers` — provider kinds used by enabled agents; with
+  `paused_providers` it tells "all work stopped" from "some work held up".
+- The `auto_backup` row reflects the scheduler's last success/failure and is
+  `error` when the last attempt failed or a backup is overdue
+  ([backup.md](backup.md#automatic-local-backups)).
 - `global_cost` — same global daily/monthly spend-ceiling snapshot as
   `GET /dashboard`'s `global_cost_budget` (minus the forecast fields) — see
   [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling). Present

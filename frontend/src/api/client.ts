@@ -126,6 +126,15 @@ export type NeedsMeReason = NeedsMeItem['reason']
 export type OutcomeQuality = Schemas['OutcomeQuality']
 export type ProviderCheck = Schemas['ProviderCheck']
 export type PausedProvider = Schemas['PausedProvider']
+export type GlobalCostStatus = Schemas['GlobalCostStatus']
+export type UsageLimitHold = Schemas['UsageLimitHold']
+export type ProvidersResponse = {
+  checks: ProviderCheck[]
+  paused_providers?: PausedProvider[]
+  global_cost?: GlobalCostStatus
+  usage_limits?: UsageLimitHold[]
+  in_use_providers?: string[]
+}
 
 // Narrowed alias for the ProviderCheck.status enum, kept for callers that
 // annotate a status value directly.
@@ -798,7 +807,7 @@ export const api = {
     authStatus: () => request<{ authed: boolean; note: string }>('/github/auth-status'),
   },
   health: {
-    providers: () => request<{ checks: ProviderCheck[]; paused_providers?: PausedProvider[] }>('/health/providers'),
+    providers: () => request<ProvidersResponse>('/health/providers'),
     resumeProvider: (provider: string) =>
       request<{ resumed: boolean }>(`/health/providers/${encodeURIComponent(provider)}/resume`, { method: 'POST' }),
   },

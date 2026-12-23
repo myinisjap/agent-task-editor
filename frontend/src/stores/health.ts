@@ -1,13 +1,28 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { readSnoozed, writeSnoozed } from '../lib/healthTiers'
-import { api, type PausedProvider, type ProviderCheck } from '../api/client'
+import {
+  api,
+  type GlobalCostStatus,
+  type PausedProvider,
+  type ProviderCheck,
+  type ProvidersResponse,
+  type UsageLimitHold,
+} from '../api/client'
 
 type HealthState = {
   checks: ProviderCheck[]
   /** Providers whose dispatch the circuit breaker paused after an auth failure. */
   paused: PausedProvider[]
+  /** Global spend-cap status; undefined when the server reports none. */
+  globalCost?: GlobalCostStatus
+  /** Accounts held at their usage / credit limit. */
+  usageLimits: UsageLimitHold[]
+  /** Provider kinds used by enabled agents. */
+  inUseProviders: string[]
   loaded: boolean
+  /** Store a /health/providers response (the Health page fetches it itself). */
+  apply: (r: ProvidersResponse) => void
   /** Advice check ids the user chose not to be reminded about (localStorage). */
   snoozed: string[]
   setSnoozed: (id: string, snoozed: boolean) => void
@@ -20,6 +35,8 @@ type HealthState = {
 export const useHealthStore = create<HealthState>((set, get) => ({
   checks: [],
   paused: [],
+  usageLimits: [],
+  inUseProviders: [],
   loaded: false,
   snoozed: readSnoozed(),
   setSnoozed: (id, on) => {
@@ -28,10 +45,19 @@ export const useHealthStore = create<HealthState>((set, get) => ({
     writeSnoozed(next)
     set({ snoozed: next })
   },
+  apply: (r) =>
+    set({
+      checks: r.checks ?? [],
+      paused: r.paused_providers ?? [],
+      globalCost: r.global_cost,
+      usageLimits: r.usage_limits ?? [],
+      inUseProviders: r.in_use_providers ?? [],
+      loaded: true,
+    }),
   fetch: async () => {
     try {
       const r = await api.health.providers()
-      set({ checks: r.checks ?? [], paused: r.paused_providers ?? [], loaded: true })
+      get().apply(r)
     } catch {
       // Keep the last known checks; an unreachable endpoint is not a
       // provider failure.

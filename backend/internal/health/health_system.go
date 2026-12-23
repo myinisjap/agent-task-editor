@@ -117,10 +117,10 @@ func repoBaseDirCheck(in Input, d Deps) Check {
 	return c
 }
 
-// autoBackupCheck surfaces whether the built-in scheduled local-snapshot
-// backup (BACKUP_DIR/BACKUP_INTERVAL/BACKUP_KEEP) is enabled. This is
-// informational only — the on-demand GET /api/v1/backup endpoint and the
-// Health page's "Download backup" button work regardless of this setting.
+// autoBackupCheck reports the state of the built-in scheduled local-snapshot
+// backup (BACKUP_DIR/BACKUP_INTERVAL/BACKUP_KEEP): not enabled, healthy, last
+// attempt failed, or overdue. The on-demand GET /api/v1/backup endpoint works
+// regardless of this setting.
 func autoBackupCheck(in Input) Check {
 	c := Check{ID: "auto_backup", Name: "Automatic local backups"}
 	if in.BackupDir == "" {
@@ -129,9 +129,67 @@ func autoBackupCheck(in Input) Check {
 		c.Hint = "Set BACKUP_DIR to enable scheduled snapshots; see docs/backup.md."
 		return c
 	}
-	c.Status = StatusOK
-	c.Detail = fmt.Sprintf("writing snapshots to %s every %s, keeping the newest %d", in.BackupDir, in.BackupInterval, in.BackupKeep)
+	cfg := fmt.Sprintf("writing snapshots to %s every %s, keeping the newest %d", in.BackupDir, in.BackupInterval, in.BackupKeep)
+	st := in.BackupStatus
+	if st == nil {
+		c.Status = StatusOK
+		c.Detail = cfg
+		return c
+	}
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	slack := in.BackupInterval / 4
+	if slack < 15*time.Minute {
+		slack = 15 * time.Minute
+	}
+	lastGood := "No backup has succeeded yet."
+	if !st.LastSuccess.IsZero() {
+		lastGood = "Last good backup " + formatAgo(now.Sub(st.LastSuccess)) + " ago."
+	}
+	const fixHint = "Check free disk space and that the server can write to BACKUP_DIR; see docs/backup.md."
+
+	switch {
+	case !st.LastFailure.IsZero() && st.LastFailure.After(st.LastSuccess):
+		c.Status = StatusError
+		msg := st.LastError
+		if msg == "" {
+			msg = "snapshot failed"
+		}
+		c.Detail = fmt.Sprintf("Last backup attempt failed %s ago: %s. %s", formatAgo(now.Sub(st.LastFailure)), msg, lastGood)
+		c.Hint = fixHint
+	case !st.LastSuccess.IsZero() && now.After(st.LastSuccess.Add(in.BackupInterval+slack)):
+		c.Status = StatusError
+		c.Detail = fmt.Sprintf("Backup overdue: last backup %s ago (expected every %s).", formatAgo(now.Sub(st.LastSuccess)), in.BackupInterval)
+		c.Hint = fixHint
+	case st.LastSuccess.IsZero():
+		if !st.Started.IsZero() && now.After(st.Started.Add(in.BackupInterval+slack)) {
+			c.Status = StatusError
+			c.Detail = fmt.Sprintf("No backup has been made since the server started %s ago.", formatAgo(now.Sub(st.Started)))
+			c.Hint = fixHint
+		} else {
+			c.Status = StatusOK
+			c.Detail = "No backup yet — the first one is due shortly; " + cfg
+		}
+	default:
+		c.Status = StatusOK
+		c.Detail = "Last backup " + formatAgo(now.Sub(st.LastSuccess)) + " ago · " + cfg
+	}
 	return c
+}
+
+// formatAgo renders a duration coarsely: "just now", "5 min", "3 h", "2 d".
+func formatAgo(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d/time.Minute))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d d", int(d/(24*time.Hour)))
 }
 
 // dbSizeCheck is purely informational: it surfaces the SQLite file size and

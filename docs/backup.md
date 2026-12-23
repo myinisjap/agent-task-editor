@@ -201,6 +201,28 @@ Whether automatic backups are currently enabled is also surfaced as an
 therefore on the frontend's **Health** page), so a misconfigured or disabled
 scheduler is visible at a glance rather than a silent gap.
 
+The scheduler is planned from the age of the newest snapshot (or the saved last
+success, whichever is newer): after a restart it does **not** wait a full
+interval. If a snapshot is due it is written about a minute after start; if the
+last one is recent, the next is due one interval after it. A failed attempt
+(disk full, bad path, permissions) is retried with backoff — 5 minutes,
+doubling, capped at the interval — and the same error is logged only once, not
+on every retry. The last success and the last failure (with a short, sanitised
+message — never secrets or environment) are stored in the database
+(`backup_status`) so they survive restarts.
+
+Each snapshot is first written as `agent-task-editor-<timestamp>.db.partial` and
+renamed into place only when complete, so a failed or interrupted snapshot never
+leaves a file that looks like a good backup. Leftover `.partial` files are
+removed on start and before each attempt, and are never counted or kept as
+snapshots when old ones are pruned.
+
+The **Automatic local backups** row on the Health page shows "Last backup 3 h
+ago". It is red when the last attempt failed, or when no backup has been made
+for the interval plus some slack (the larger of 15 minutes and a quarter of the
+interval). A fresh install that has not reached its first backup yet is not an
+error.
+
 ### Changing the interval/retention count at runtime
 
 `BACKUP_INTERVAL`/`BACKUP_KEEP` above currently have no effect; the values stored in the database are used. Once the app is running, both are
@@ -220,8 +242,8 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 | `interval_seconds` | `600` (10 minutes) | `86400` (once a day) | How often to write a new snapshot. |
 | `keep` | `1` | `7` | Number of most-recent snapshots to retain before pruning older ones. |
 
-The scheduler re-reads these on its own timer, so a change here takes effect
-on the very next scheduled run — no restart needed. This only controls how
+Saving a change wakes the scheduler, which re-plans at once, so a change here takes effect
+immediately — no restart and no waiting for the next run. This only controls how
 often the scheduler runs and how many snapshots it keeps; whether the
 scheduler is enabled at all remains the deploy-time-only `BACKUP_DIR` choice
 above.
