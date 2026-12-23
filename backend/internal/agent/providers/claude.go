@@ -43,8 +43,8 @@ func (r *ClaudeRunner) binary() string {
 }
 
 const (
-	claudeBuiltinTools         = "Edit,Write,Read,Bash,Glob,Grep"
-	claudeReadOnlyBuiltinTools = "Read,Glob,Grep,Bash"
+	claudeBuiltinTools         = "Edit,Read,Bash"
+	claudeReadOnlyBuiltinTools = "Read,Bash"
 )
 
 // buildClaudeArgs constructs the CLI argument list for the claude binary
@@ -64,13 +64,12 @@ func buildClaudeArgs(input agent.RunInput, sidecarEnabled bool, mcpCfg *MCPRunCo
 	// --tools removes built-ins from the model's toolset; --allowedTools only
 	// auto-approves. Review fan-out passes and PR reviews get a read-only set
 	// (no role field exists on AgentConfig, so planning/review configs keep
-	// the normal set). Plugins need the built-in Skill tool.
+	// the normal set). Under --bare the CLI (2.1.325) only sends Bash, Edit and
+	// Read (Write/Glob/Grep/Skill are absent even when requested; see
+	// claude_capture_test.go), so only those are requested.
 	builtins := claudeBuiltinTools
 	if input.ReviewPass != nil || input.PRReview != nil {
 		builtins = claudeReadOnlyBuiltinTools
-	}
-	if len(input.AgentConfig.EnabledPlugins) > 0 {
-		builtins += ",Skill"
 	}
 	allowedTools := builtins
 	if sidecarEnabled {
@@ -110,7 +109,7 @@ func buildClaudeArgs(input agent.RunInput, sidecarEnabled bool, mcpCfg *MCPRunCo
 
 	args := []string{
 		"-p", prompt,
-		"--system-prompt", buildSystemPrompt(input),
+		"--system-prompt", buildSystemPrompt(input) + claudeSkillsSection(input),
 		"--output-format", "stream-json",
 		"--verbose",
 		"--allowedTools", allowedTools,

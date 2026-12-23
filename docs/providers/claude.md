@@ -16,7 +16,7 @@ The prompt stays in argv (claude's `--help` does not document reading it from st
 
 ### Auto memory
 
-`--bare` also skips Claude Code auto-memory and CLAUDE.md auto-discovery (listed under `--bare` in `claude --help` for the pinned CLI, 2.1.325). Each task runs in its own `.ate-worktrees/<id>`, so memories would be written per worktree and never read again. Cross-task knowledge comes from [repo lessons](../lessons.md) instead. Interactive chat sessions do not use `--bare` and keep the normal memory behaviour. When bumping `CLAUDE_CLI_VERSION` in `backend/Dockerfile`, re-check that `claude --help` still lists auto-memory under `--bare`.
+`--bare` also disables native skill discovery and the `Skill` tool, so ate lists the run's enabled, copied skills (name, sanitized description, absolute SKILL.md path; capped) in the system prompt and the agent reads them with `Read`; see [skills](../skills.md#claude). `--bare` also skips Claude Code auto-memory and CLAUDE.md auto-discovery (listed under `--bare` in `claude --help` for the pinned CLI, 2.1.325). Each task runs in its own `.ate-worktrees/<id>`, so memories would be written per worktree and never read again. Cross-task knowledge comes from [repo lessons](../lessons.md) instead. Interactive chat sessions do not use `--bare` and keep the normal memory behaviour. When bumping `CLAUDE_CLI_VERSION` in `backend/Dockerfile`, re-check that `claude --help` still lists auto-memory under `--bare`. Also run `ATE_CLAUDE_CAPTURE=1 go test ./internal/agent/providers -run Capture -v` (backend dir): it runs the real CLI against a local stand-in API (no paid call) and checks the request tools, the skill listing and that CLAUDE.md, repo settings and `.mcp.json` do not reach it.
 
 
 
@@ -118,12 +118,12 @@ See [mcp-tools.md](../mcp-tools.md) for full tool reference.
 
 ## Tool restriction and repo config isolation
 
-Task runs also pass `--tools <builtins> --setting-sources user --system-prompt-snapshot off --strict-mcp-config` (plus `--mcp-config` when ate has servers). `--allowedTools` only auto-approves; `--tools` removes built-ins (EnterWorktree, cron, web tools, etc.). The built-in set is `Edit,Write,Read,Bash,Glob,Grep`; review fan-out passes and PR reviews get the read-only `Read,Glob,Grep,Bash` (and Edit/Write are not auto-approved). Other planning/review agent configs keep the normal set since there is no role field. When plugins are enabled, `Skill` is added (best-effort). A repo's `.mcp.json` and `.claude/settings*.json` are ignored; ate's own `--settings` JSON still applies. `--system-prompt-snapshot off` ensures each resume gets a fresh system prompt. When bumping `CLAUDE_CLI_VERSION`, re-check these flags in `claude --help`.
+Task runs also pass `--tools <builtins> --setting-sources user --system-prompt-snapshot off --strict-mcp-config` (plus `--mcp-config` when ate has servers). `--allowedTools` only auto-approves; `--tools` removes built-ins (EnterWorktree, cron, web tools, etc.). The built-in set is `Edit,Read,Bash` (captured against CLI 2.1.325: under `--bare` Write, Glob, Grep and Skill are not sent to the model even when requested); review fan-out passes and PR reviews get the read-only `Read,Bash` (and Edit is not auto-approved). Other planning/review agent configs keep the normal set since there is no role field. A repo's `.mcp.json` and `.claude/settings*.json` are ignored; ate's own `--settings` JSON still applies. `--system-prompt-snapshot off` ensures each resume gets a fresh system prompt. When bumping `CLAUDE_CLI_VERSION`, re-check these flags in `claude --help`.
 
 ## Allowed Tools (passed via `--allowedTools`)
 
 ```
-Edit, Write, Read, Bash, Glob, Grep
+Edit, Read, Bash
 mcp__task-editor__get_task_transitions
 mcp__task-editor__signal_complete
 mcp__task-editor__request_human
@@ -153,6 +153,7 @@ Each `claude`-provider agent config can select which locally-installed Claude pl
 At run time:
 
 - **Plugins** are enabled/disabled via `--settings '{"enabledPlugins": {...}}'`. This replaces the previous hardcoded `--settings '{"enabledPlugins":{"oh-my-claudecode@omc":false}}'` — the settings payload is now built dynamically: every plugin discovered on the machine defaults to `false`, and only IDs present in `enabled_plugins` are set to `true`.
+- **Plugin skills, commands and hooks are not loaded in task runs** (`--bare`); use the Skills library instead.
 - **MCP servers** selected in `enabled_mcp_servers` have their raw config entries copied from `~/.claude.json`'s global `mcpServers` map into the same `--mcp-config` temp file used for the task-editor sidecar (an MCP config file is generated even if the task-editor sidecar itself is disabled, as long as at least one user MCP server is selected). The reserved name `task-editor` is always skipped to avoid colliding with the sidecar entry.
 
 See [agents.md § Claude Plugins & MCP Servers](../agents.md#claude-plugins--mcp-servers) for more detail. This feature is `claude`-provider-only for now.

@@ -53,6 +53,10 @@ type Job struct {
 	// the pool worker after SetupWorktree so git never runs in the dispatcher
 	// sweep. Nil means no lessons.
 	SelectLessons func(ctx context.Context, workDir, branch string, resuming bool) []RepoLesson
+	// SelectSkills, when non-nil, returns the skills to list in the prompt and
+	// run-log notes (e.g. enabled but missing on disk). It runs in the pool
+	// worker after the worktree is final.
+	SelectSkills func(ctx context.Context, workDir string) (refs []SkillRef, notes []string)
 }
 
 // WorktreeResult is what Job.SetupWorktree reports about the provisioned
@@ -497,6 +501,9 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	if job.SelectLessons != nil {
 		job.Input.RepoLessons = job.SelectLessons(ctx, job.Input.RepoPath, job.Input.Task.Branch, job.Input.ResumeSessionID != "")
 	}
+	if job.SelectSkills != nil {
+		job.Input.Skills, job.Input.SkillNotes = job.SelectSkills(ctx, job.Input.RepoPath)
+	}
 
 	// Prepare the repo's pinned toolchains (mise install / uv venv), if any,
 	// here — in this run's own goroutine, under runCtx (the run's lifecycle
@@ -802,6 +809,9 @@ func (p *Pool) executeProvider(ctx context.Context, job Job) (Result, error) {
 		p.persistLogs(ctx, job.RunID, job.Input.Task.ID, logCh)
 	}()
 
+	for _, n := range job.Input.SkillNotes {
+		logCh <- LogEntry{Type: LogSystem, Content: n, At: time.Now()}
+	}
 	result, err := job.Provider.Run(ctx, job.Input, logCh)
 	close(logCh)
 	<-done

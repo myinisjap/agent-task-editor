@@ -1716,7 +1716,7 @@ func TestBuildClaudeArgs_ToolsRestriction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := claudeArgValue(args, "--tools"); v != "Edit,Write,Read,Bash,Glob,Grep" {
+	if v, _ := claudeArgValue(args, "--tools"); v != "Edit,Read,Bash" {
 		t.Fatalf("tools=%q", v)
 	}
 	if v, _ := claudeArgValue(args, "--setting-sources"); v != "user" {
@@ -1748,7 +1748,7 @@ func TestBuildClaudeArgs_ToolsRestriction(t *testing.T) {
 		}
 		tools, _ := claudeArgValue(args, "--tools")
 		allowed, _ := claudeArgValue(args, "--allowedTools")
-		if tools != "Read,Glob,Grep,Bash" {
+		if tools != "Read,Bash" {
 			t.Fatalf("%s tools=%q", name, tools)
 		}
 		if strings.Contains(allowed, "Edit") || strings.Contains(allowed, "Write") {
@@ -1759,8 +1759,8 @@ func TestBuildClaudeArgs_ToolsRestriction(t *testing.T) {
 	pl := agent.RunInput{}
 	pl.AgentConfig.EnabledPlugins = []string{"p@m"}
 	args, _ = buildClaudeArgs(pl, false, &MCPRunConfig{ConfigFile: "/tmp/x.json"})
-	if v, _ := claudeArgValue(args, "--tools"); !strings.Contains(v, "Skill") {
-		t.Fatalf("plugins tools=%q", v)
+	if v, _ := claudeArgValue(args, "--tools"); strings.Contains(v, "Skill") {
+		t.Fatalf("plugins tools=%q (Skill is not delivered under --bare)", v)
 	}
 	if v, _ := claudeArgValue(args, "--mcp-config"); v != "/tmp/x.json" {
 		t.Fatalf("mcp-config=%q", v)

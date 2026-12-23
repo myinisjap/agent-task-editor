@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- Claude task runs now see attached skills: they are listed in the system prompt with their SKILL.md path (first, resumed and review runs). Docs and capability table corrected for plugin skills and built-in tools (Write/Glob/Grep are not available under `--bare`).
 
 - **Renaming or removing a workflow stage no longer strands its tasks, agents, ask rules or settings, and a failed YAML save no longer renames the workflow.** A label can carry `renamed_from: <old name>` (the graph editor sends it; also YAML, `PUT /workflows/{id}` and MCP `update_workflow`): in the same transaction its tasks (archived too), agent labels, ask rules, rule proposals, design targets and repo, schedule and intake settings follow the new name. A stage removed while any task (archived too) is on it is refused with 409; one that only agents, rules or settings use is refused unless confirmed (`confirm_remove`), and the UI lists them with "Remove anyway". A running agent on the stage blocks the change. The graph editor now lets stages with tasks be renamed. See ADR 0042.
 - **Pricing settings page no longer shows an editable empty table, or lets you wipe every price, after the table fails to load.** Until a load succeeds the page shows only the error and Retry; a failed reload keeps your edits. Saving an empty table asks first. The API refuses an empty or null pricing table unless `?confirm_empty=true`, and rejects saves over a table changed since it was loaded (`ETag`/`If-Match`, 409).

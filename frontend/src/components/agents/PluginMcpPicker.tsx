@@ -30,7 +30,7 @@ export default function PluginMcpPicker({
           onChange={(ids) => onPluginsChange(JSON.stringify(ids))}
           emptyMessage="No plugins found in ~/.claude/plugins/installed_plugins.json."
         />
-        <p className="mt-1 text-xs text-slate-500">Discovered from your Claude home dir. Off by default — toggle to enable per agent.</p>
+        <p className="mt-1 text-xs text-slate-500">Discovered from your Claude home dir. Off by default — toggle to enable per agent. Plugin skills, commands and hooks are not loaded in task runs (Claude runs with --bare); use the Skills library instead.</p>
       </Field>
 
       <Field label="MCP servers" className="sm:col-span-2">

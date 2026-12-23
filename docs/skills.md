@@ -74,3 +74,16 @@ Capability support per provider is tracked in
   agent. An amber note appears if the agent's provider has no skills support.
 - **Repos → Edit → Skills**: attach skills repo-wide (every run on that repo).
   The create form has no picker; attach after creating the repo.
+
+### Claude
+
+Claude runs with `--bare`, which removes native skill discovery and the `Skill`
+tool, so the skills are copied as above and also **listed in the system prompt**
+(name, description, absolute `SKILL.md` path) with an instruction to read the
+file with `Read` when it applies. Only skills that are enabled, attached to the
+agent or repo, and really present in the worktree are listed. The list is
+sent again on resumed runs, review passes and PR reviews. Descriptions are
+flattened to one line, stripped of control characters and fence markers, cut to
+200 characters, and the list is capped (20 entries / 4 KB). A skill that is
+enabled but missing on disk is reported in the run log and not listed. Plugin
+skills are not supported in task runs.

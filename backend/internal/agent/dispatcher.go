@@ -1165,6 +1165,7 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 		SetupWorktree: setup,
 		SetupDesign:   setupDesign,
 		SelectLessons: d.lessonSelector(t, log),
+		SelectSkills:  d.skillSelector(agentCfg.Provider, matched.ID, repo.ID, log),
 		Input: RunInput{
 			RunID:                runID,
 			Task:                 Task{ID: t.ID, Title: t.Title, Description: t.Description, Type: t.Type, Label: t.Label, WorkflowID: t.WorkflowID, AgentNotes: t.AgentNotes, Branch: t.Branch, ParentID: derefStr(t.ParentTaskID), ForeignChild: foreignChild, FileScope: fileScope, RepoPath: repo.Path, Attachments: attachmentRels, Source: t.Source, RelatedRepoIDs: d.relatedRepoIDs(ctx, t.ID)},
@@ -1935,5 +1936,47 @@ func (d *Dispatcher) prWorktreeSetup(t gen.Task, repo gen.Repo, in *PRReviewInpu
 		}
 		d.materializeSkills(ctx, wtPath, provider, agentID, repo.ID, log)
 		return WorktreeResult{Path: wtPath, Branch: branch, BaseRef: base, HeadSHA: head}, nil
+	}
+}
+
+// skillSelector returns the Job.SelectSkills hook: for claude only (whose
+// --bare run hides native skill discovery) it lists the enabled skills for
+// this agent/repo whose SKILL.md really exists in the worktree, and reports
+// the ones that do not as run-log notes.
+func (d *Dispatcher) skillSelector(provider, agentID, repoID string, log *slog.Logger) func(ctx context.Context, workDir string) ([]SkillRef, []string) {
+	if provider != "claude" {
+		return nil
+	}
+	return func(ctx context.Context, workDir string) ([]SkillRef, []string) {
+		base, ok := skills.ProviderDir(provider)
+		if d.skillsDir == "" || workDir == "" || !ok {
+			return nil, nil
+		}
+		list, err := d.q.ListEnabledSkillsForRun(ctx, gen.ListEnabledSkillsForRunParams{AgentConfigID: agentID, RepoID: repoID})
+		if err != nil {
+			log.Warn("dispatcher: list skills for prompt", "err", err)
+			return nil, nil
+		}
+		var refs []SkillRef
+		var notes []string
+		for _, s := range list {
+			if !skills.ValidName(s.Name) {
+				continue
+			}
+			p := filepath.Join(workDir, filepath.FromSlash(base), s.Name, "SKILL.md")
+			fi, err := os.Stat(p)
+			if err != nil || !fi.Mode().IsRegular() {
+				notes = append(notes, "skill "+s.Name+" is enabled but was not found at "+p+"; not listed to the agent")
+				continue
+			}
+			desc := s.Description
+			if md, rerr := os.ReadFile(p); rerr == nil {
+				if m, perr := skills.ParseFrontmatter(md); perr == nil && m.Description != "" {
+					desc = m.Description
+				}
+			}
+			refs = append(refs, SkillRef{Name: s.Name, Description: desc, Path: p})
+		}
+		return refs, notes
 	}
 }
