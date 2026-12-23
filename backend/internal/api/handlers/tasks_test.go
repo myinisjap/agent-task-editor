@@ -238,6 +238,7 @@ func setupCancelRouter(t *testing.T, canceller handlers.RunCanceller) (http.Hand
 	r := chi.NewRouter()
 	r.Post("/tasks/{id}/runs/{run_id}/steer", h.SteerRun)
 	r.Post("/tasks/{id}/runs/{run_id}/cancel", h.CancelRun)
+	r.Post("/tasks/{id}/rerun", h.Rerun)
 	return r, q, wfID, repoID
 }
 
@@ -4252,5 +4253,53 @@ func TestTasks_Bulk_Archive_RunLive_PartialFailure(t *testing.T) {
 	}
 	if got, _ := q.GetTask(ctx, live.ID); got.Archived != 0 {
 		t.Error("live task must not be archived")
+	}
+}
+
+// A run the agent has ended but the server is still verifying (completed +
+// finalizing_since) keeps the task busy: Stop works, Steer and Rerun refuse.
+func TestTasks_FinalizingRunIsLive(t *testing.T) {
+	c := &fakeCanceller{found: map[string]bool{}}
+	r, q, wfID, repoID := setupCancelRouter(t, c)
+	ctx := context.Background()
+	taskID, runID := seedRunningRun(t, q, wfID, repoID, "completed")
+	if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{CurrentAgentRunID: &runID, ActiveAgentRunID: &runID, ID: taskID}); err != nil {
+		t.Fatal(err)
+	}
+	c.found[runID] = true
+	post := func(path string, body string) int {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	base := "/tasks/" + taskID + "/runs/" + runID
+	if code := post(base+"/cancel", ""); code != http.StatusConflict {
+		t.Fatalf("cancel without flag = %d, want 409", code)
+	}
+	if err := q.SetAgentRunFinalizing(ctx, runID); err == nil {
+		// guarded on pending/running, so completed runs are not flagged
+		if run, _ := q.GetAgentRun(ctx, runID); run.FinalizingSince != nil {
+			t.Fatal("completed run must not be flaggable")
+		}
+	}
+	if _, err := q.UpdateAgentRunStatus(ctx, gen.UpdateAgentRunStatusParams{Status: "running", ID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetAgentRunFinalizing(ctx, runID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.UpdateAgentRunStatus(ctx, gen.UpdateAgentRunStatusParams{Status: "completed", ID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	if code := post(base+"/steer", `{"message":"hi"}`); code != http.StatusConflict {
+		t.Errorf("steer = %d, want 409", code)
+	}
+	if code := post("/tasks/"+taskID+"/rerun", ""); code != http.StatusConflict {
+		t.Errorf("rerun = %d, want 409", code)
+	}
+	if code := post(base+"/cancel", ""); code != http.StatusAccepted {
+		t.Errorf("cancel = %d, want 202", code)
 	}
 }

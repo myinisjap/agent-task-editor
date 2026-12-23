@@ -160,3 +160,45 @@ func TestRecoverInterruptedRuns_WaitingHumanNotDispatchable(t *testing.T) {
 		t.Errorf("interrupted task should be dispatchable; got %v", got)
 	}
 }
+
+func TestRecoverInterruptedRuns_ClearsFinalizing(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := storage.SeedDefaultWorkflow(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	sq := db.SQL()
+	var wf string
+	if err := sq.QueryRow(`SELECT id FROM workflows LIMIT 1`).Scan(&wf); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO repos (id,name,path,workflow_id) VALUES ('repo1','repo','/tmp/repo1','` + wf + `')`,
+		`INSERT INTO tasks (id,title,description,type,label,repo_id,workflow_id,active_agent_run_id) VALUES ('t1','t','','feature','work','repo1','` + wf + `','r1')`,
+		`INSERT INTO agent_runs (id,task_id,status,cost_usd,completed_at,finalizing_since) VALUES ('r1','t1','completed',1.5,'2024-01-01 00:00:00',CURRENT_TIMESTAMP)`,
+	} {
+		if _, err := sq.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := storage.RecoverInterruptedRuns(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var fin, active *string
+	var cost float64
+	var done string
+	if err := sq.QueryRow(`SELECT status, finalizing_since, cost_usd, completed_at FROM agent_runs WHERE id='r1'`).Scan(&status, &fin, &cost, &done); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" || fin != nil || cost != 1.5 || done == "" {
+		t.Errorf("status=%q fin=%v cost=%v done=%q", status, fin, cost, done)
+	}
+	if err := sq.QueryRow(`SELECT active_agent_run_id FROM tasks WHERE id='t1'`).Scan(&active); err != nil || active != nil {
+		t.Errorf("lock not cleared: %v err=%v", active, err)
+	}
+}

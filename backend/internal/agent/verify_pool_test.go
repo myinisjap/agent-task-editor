@@ -556,3 +556,105 @@ func TestPool_OnDispatchableFiresWhenRunFinishes(t *testing.T) {
 		t.Fatal("OnDispatchable not called after the run finished")
 	}
 }
+
+// blockingVerifier signals entered, then blocks until released or ctx ends.
+type blockingVerifier struct {
+	entered chan struct{}
+	release chan struct{}
+	ctxDone chan struct{}
+}
+
+func newBlockingVerifier() *blockingVerifier {
+	return &blockingVerifier{entered: make(chan struct{}), release: make(chan struct{}), ctxDone: make(chan struct{})}
+}
+
+func (b *blockingVerifier) Verify(ctx context.Context, _ agent.VerifyRequest) agent.VerifyResult {
+	close(b.entered)
+	select {
+	case <-b.release:
+		return agent.VerifyResult{Status: agent.VerifyPass, ExitCode: intPtr(0)}
+	case <-ctx.Done():
+		close(b.ctxDone)
+		return agent.VerifyResult{Status: agent.VerifyFail}
+	}
+}
+
+func waitCh(t *testing.T, ch chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(pollDeadline):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func TestVerify_RunStaysLiveWhileVerifying(t *testing.T) {
+	v := newBlockingVerifier()
+	f := newVerifyFixture(t, "testing", "slow", v)
+	f.run("testing", "success")
+	waitCh(t, v.entered, "verifier")
+
+	ctx := context.Background()
+	run, err := f.q.GetAgentRun(ctx, f.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.FinalizingSince == nil {
+		t.Fatal("finalizing_since not set during verification")
+	}
+	task, _ := f.q.GetTask(ctx, f.taskID)
+	if !workflow.TaskRunIsLive(ctx, f.q, task) {
+		t.Error("task not live during verification")
+	}
+	if f.pool.Steer(f.runID, agent.SteerRequest{Message: "x"}) {
+		t.Error("steer accepted during verification")
+	}
+
+	close(v.release)
+	f.waitSettled(func(task gen.Task) bool { return task.Label == "agent-review" })
+	deadline := time.Now().Add(pollDeadline)
+	for {
+		run, _ = f.q.GetAgentRun(ctx, f.runID)
+		if run.FinalizingSince == nil || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if run.FinalizingSince != nil {
+		t.Error("finalizing_since not cleared after the label move")
+	}
+	if run.Status != "completed" {
+		t.Errorf("status = %q, want completed", run.Status)
+	}
+}
+
+func TestVerify_StopCancelsVerification(t *testing.T) {
+	v := newBlockingVerifier()
+	f := newVerifyFixture(t, "testing", "slow", v)
+	f.run("testing", "success")
+	waitCh(t, v.entered, "verifier")
+
+	if !f.pool.Cancel(f.runID) {
+		t.Fatal("Cancel returned false during verification")
+	}
+	waitCh(t, v.ctxDone, "verifier ctx cancel")
+	task := f.waitSettled(func(task gen.Task) bool { return task.ActiveAgentRunID == nil })
+	if task.Paused == 0 {
+		t.Error("task not paused after stop")
+	}
+	if task.Label != "testing" {
+		t.Errorf("label = %q, want testing", task.Label)
+	}
+	deadline := time.Now().Add(pollDeadline)
+	var run gen.AgentRun
+	for {
+		run, _ = f.q.GetAgentRun(context.Background(), f.runID)
+		if (run.Status == "cancelled" && run.FinalizingSince == nil) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if run.Status != "cancelled" || run.FinalizingSince != nil {
+		t.Errorf("run status=%q finalizing=%v, want cancelled/nil", run.Status, run.FinalizingSince)
+	}
+}

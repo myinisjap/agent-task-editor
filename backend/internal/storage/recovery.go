@@ -14,6 +14,11 @@ import "context"
 // locks are cleared because nothing is genuinely active in a fresh process,
 // so the interrupted tasks become dispatchable again on the next sweep. It returns the number of runs marked interrupted.
 func RecoverInterruptedRuns(ctx context.Context, db *DB) (int64, error) {
+	// A run still being finalized (verify, label move) when the server died: the
+	// flag is meaningless now; the lock-clear below releases the task.
+	if _, err := db.SQL().ExecContext(ctx, `UPDATE agent_runs SET finalizing_since = NULL WHERE finalizing_since IS NOT NULL`); err != nil {
+		return 0, err
+	}
 	res, err := db.SQL().ExecContext(ctx,
 		`UPDATE agent_runs
 		 SET status='interrupted', completed_at=CURRENT_TIMESTAMP,

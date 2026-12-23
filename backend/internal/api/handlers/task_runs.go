@@ -140,7 +140,7 @@ func (h *TasksHandler) CancelRun(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "run not found")
 		return
 	}
-	if run.Status != "running" {
+	if run.Status != "running" && run.FinalizingSince == nil {
 		Err(w, http.StatusConflict, "run is not running")
 		return
 	}
@@ -276,6 +276,10 @@ func (h *TasksHandler) SteerRun(w http.ResponseWriter, r *http.Request) {
 	run, err := h.q.GetAgentRun(r.Context(), runID)
 	if err != nil || run.TaskID != taskID {
 		Err(w, http.StatusNotFound, "run not found")
+		return
+	}
+	if run.FinalizingSince != nil {
+		Err(w, http.StatusConflict, "the agent has finished and its result is being verified; steering is not available. Stop the run instead.")
 		return
 	}
 	if run.Status != "running" {
