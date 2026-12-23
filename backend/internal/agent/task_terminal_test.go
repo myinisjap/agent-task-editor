@@ -29,7 +29,7 @@ func strPtr(s string) *string { return &s }
 // TestOnTaskTerminal_MergedTaskMissingWorktree_NoErrorNoPush verifies that
 // once a task's PR is confirmed merged (git_state "pr_merged") and its
 // worktree directory no longer exists — the common case once ghsync's
-// cleanupMergedBranch has already torn it down — OnTaskTerminal completes
+// tryMergedCleanup has already torn it down — OnTaskTerminal completes
 // without error, never attempts a push, and clears the stale worktree_path.
 // This is the regression covered by the "Branch push failed" bug: previously
 // the inline OnTerminal hook in cmd/server unconditionally tried to push from
@@ -68,8 +68,10 @@ func TestOnTaskTerminal_MergedTaskMissingWorktree_NoErrorNoPush(t *testing.T) {
 	if pushed {
 		t.Fatalf("expected no push for an already-merged task, but git push was invoked")
 	}
-	if store.calls != 1 || store.clearedID != task.ID {
-		t.Fatalf("expected ClearTaskWorktreePath(%q) to be called once, got calls=%d id=%q", task.ID, store.calls, store.clearedID)
+	// ghsync's durable merge cleanup owns pr_merged worktrees; OnTaskTerminal
+	// must not force-remove them.
+	if store.calls != 0 {
+		t.Fatalf("expected OnTaskTerminal to leave a pr_merged task's worktree to ghsync, got %d ClearTaskWorktreePath calls", store.calls)
 	}
 }
 

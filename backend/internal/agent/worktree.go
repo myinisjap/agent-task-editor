@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -278,7 +279,7 @@ func MergeBranch(ctx context.Context, wtPath, branch, msg, gitName, gitEmail str
 }
 
 // RemoveWorktree tears down the task's worktree directory. The branch is kept.
-// If wtPath no longer exists on disk — e.g. ghsync's cleanupMergedBranch (or a
+// If wtPath no longer exists on disk — e.g. ghsync's tryMergedCleanup (or a
 // crash, or a manual rm) already removed it — this is a no-op that just prunes
 // git's stale worktree administration entry instead of failing; there is
 // nothing left to remove, and `git worktree remove` would otherwise error with
@@ -318,6 +319,55 @@ func DeleteLocalBranch(ctx context.Context, repoPath, branch string) error {
 		return fmt.Errorf("git branch -D: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// WorktreeDirty reports whether the worktree at wtPath has uncommitted
+// changes, untracked files included (git status --porcelain). A directory
+// that no longer exists is not dirty.
+func WorktreeDirty(ctx context.Context, wtPath string) (bool, error) {
+	if wtPath == "" || !gitcmd.DirExists(wtPath) {
+		return false, nil
+	}
+	out, err := git(ctx, wtPath, "status", "--porcelain")
+	if err != nil {
+		return false, fmt.Errorf("git status: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return len(strings.TrimSpace(string(out))) > 0, nil
+}
+
+// UnpushedCommitCount counts commits on the local branch that exist nowhere
+// else: not on any remote-tracking ref and (when mergedHeadSHA is a known
+// commit) not part of the merged PR head. A squash-merged task's branch tip
+// equals the PR head, so it counts 0 even after the remote branch is pruned;
+// only commits made after the PR head and never pushed count. A missing
+// branch counts 0.
+func UnpushedCommitCount(ctx context.Context, repoPath, branch, mergedHeadSHA string) (int, error) {
+	if branch == "" {
+		return 0, nil
+	}
+	ref := "refs/heads/" + branch
+	if _, err := git(ctx, repoPath, "rev-parse", "--verify", "--quiet", ref); err != nil {
+		return 0, nil // branch doesn't exist
+	}
+	args := []string{"rev-list", "--count", ref, "--not", "--remotes"}
+	if mergedHeadSHA != "" {
+		if _, err := git(ctx, repoPath, "cat-file", "-e", mergedHeadSHA+"^{commit}"); err == nil {
+			args = append(args, mergedHeadSHA)
+		}
+	}
+	// Commits already on the default base are safe too.
+	if base, err := defaultBaseRef(ctx, repoPath); err == nil && base != "" {
+		args = append(args, base)
+	}
+	out, err := git(ctx, repoPath, args...)
+	if err != nil {
+		return 0, fmt.Errorf("git rev-list: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("parse rev-list count %q: %w", out, err)
+	}
+	return n, nil
 }
 
 // excludeWorktreeDir appends the worktree dir to the repo's .git/info/exclude so

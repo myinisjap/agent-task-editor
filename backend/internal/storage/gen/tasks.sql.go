@@ -114,6 +114,15 @@ func (q *Queries) ClearActiveAgentRunIfOwner(ctx context.Context, arg ClearActiv
 	return result.RowsAffected()
 }
 
+const clearTaskMergeCleanupPending = `-- name: ClearTaskMergeCleanupPending :exec
+UPDATE task_git SET merge_cleanup_pending = 0 WHERE task_id = ?
+`
+
+func (q *Queries) ClearTaskMergeCleanupPending(ctx context.Context, taskID string) error {
+	_, err := q.db.ExecContext(ctx, clearTaskMergeCleanupPending, taskID)
+	return err
+}
+
 const countActiveRunsByRepo = `-- name: CountActiveRunsByRepo :many
 SELECT t.repo_id, COUNT(*) AS in_use
 FROM tasks t
@@ -649,6 +658,39 @@ func (q *Queries) ListGhSyncEligibleTasks(ctx context.Context) ([]Task, error) {
 	return items, nil
 }
 
+const listPendingMergeCleanups = `-- name: ListPendingMergeCleanups :many
+SELECT task_id, merged_head_sha FROM task_git
+WHERE merge_cleanup_pending = 1 AND git_state = 'pr_merged'
+`
+
+type ListPendingMergeCleanupsRow struct {
+	TaskID        string `json:"task_id"`
+	MergedHeadSha string `json:"merged_head_sha"`
+}
+
+func (q *Queries) ListPendingMergeCleanups(ctx context.Context) ([]ListPendingMergeCleanupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingMergeCleanups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingMergeCleanupsRow
+	for rows.Next() {
+		var i ListPendingMergeCleanupsRow
+		if err := rows.Scan(&i.TaskID, &i.MergedHeadSha); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubtaskRollups = `-- name: ListSubtaskRollups :many
 SELECT
     p.id AS parent_id,
@@ -1095,6 +1137,23 @@ func (q *Queries) ListTasksBySourceRepo(ctx context.Context, arg ListTasksBySour
 		return nil, err
 	}
 	return items, nil
+}
+
+const markTaskMergeCleanupPending = `-- name: MarkTaskMergeCleanupPending :exec
+INSERT INTO task_git (task_id, merge_cleanup_pending, merged_head_sha)
+SELECT id, 1, CAST(?1 AS TEXT) FROM tasks WHERE id = ?2
+ON CONFLICT(task_id) DO UPDATE SET merge_cleanup_pending = 1, merged_head_sha = excluded.merged_head_sha
+`
+
+type MarkTaskMergeCleanupPendingParams struct {
+	MergedHeadSha string `json:"merged_head_sha"`
+	ID            string `json:"id"`
+}
+
+// Durable intent: ghsync still owes this merged task a worktree/branch cleanup.
+func (q *Queries) MarkTaskMergeCleanupPending(ctx context.Context, arg MarkTaskMergeCleanupPendingParams) error {
+	_, err := q.db.ExecContext(ctx, markTaskMergeCleanupPending, arg.MergedHeadSha, arg.ID)
+	return err
 }
 
 const resetTaskFailureCount = `-- name: ResetTaskFailureCount :exec

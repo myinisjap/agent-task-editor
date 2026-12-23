@@ -37,10 +37,23 @@ var RunLiveStatuses = map[string]bool{
 // the run is still live; the dispatcher then starts a second run and two
 // agents end up sharing one worktree (issue #244, ADR 0003).
 func (e *Engine) RunIsLive(ctx context.Context, task gen.Task) bool {
+	return TaskRunIsLive(ctx, e.sq, task)
+}
+
+// RunGetter is the single query TaskRunIsLive needs.
+type RunGetter interface {
+	GetAgentRun(ctx context.Context, id string) (gen.AgentRun, error)
+}
+
+// TaskRunIsLive is the shared "does this task have a live run?" check used by
+// every path that must not pull a worktree/branch out from under an agent
+// (delete, archive, move, ghsync's merged-PR cleanup). A missing active run,
+// or one that can't be read, counts as not live.
+func TaskRunIsLive(ctx context.Context, q RunGetter, task gen.Task) bool {
 	if task.ActiveAgentRunID == nil {
 		return false
 	}
-	run, err := e.sq.GetAgentRun(ctx, *task.ActiveAgentRunID)
+	run, err := q.GetAgentRun(ctx, *task.ActiveAgentRunID)
 	if err != nil {
 		return false
 	}

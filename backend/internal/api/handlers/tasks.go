@@ -582,25 +582,9 @@ func (h *TasksHandler) MoveLabel(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, toTaskResponse(updated))
 }
 
-// runLiveStatuses are the agent-run statuses during which the task's
-// active-run lock is held by a run that is either executing or about to be
-// (i.e. still eligible to execute) and must not be cleared out from under it
-// by a human transition. This is deliberately broader than just "running":
-// a run is created and claims the lock (SetTaskActiveRun) as soon as it's
-// dispatched, while its status is still "pending" — the pool worker doesn't
-// flip it to "running" until it actually dequeues and starts executing the
-// job. A human transition during that pending window is just as unsafe as
-// one during "running": it clears the lock via the transition's CAS, and the
-// pool later executes the (now-orphaned) pending run in a worktree a new
-// dispatch may since be reusing (see issue #244). "waiting_human" is
-// intentionally excluded: it is the parked state a run sits in specifically
-// awaiting this kind of human action (approve/reject/move/reply all
-// legitimately operate on a waiting_human run).
-var runLiveStatuses = workflow.RunLiveStatuses
-
 // errRunLive is the error a human-triggered transition (MoveLabel, Approve,
 // Reject, and the bulk "move" action) fails with when the task's active
-// agent run is still live (see runLiveStatuses). The single-task endpoints
+// agent run is still live (see workflow.RunLiveStatuses). The single-task endpoints
 // render this as a 409 with the same text; the bulk endpoint records it as a
 // per-task failure in bulkResult.
 var errRunLive = workflow.ErrRunLive
@@ -610,7 +594,7 @@ var errRunLive = workflow.ErrRunLive
 var errRunLiveDelete = errors.New("a run is currently active on this task; cancel the run before deleting it")
 
 // taskRunIsLive reports whether task's active agent run (if any) is in a
-// status (see runLiveStatuses) during which clearing active_agent_run_id
+// status (see workflow.RunLiveStatuses) during which clearing active_agent_run_id
 // would race a live run. A missing active run, or one that can't be read,
 // counts as not live — the caller should fall through and let the
 // transition proceed, matching prior behaviour.
@@ -622,16 +606,13 @@ var errRunLiveDelete = errors.New("a run is currently active on this task; cance
 // either gets rejected (stale label) or, worse, clears the *new* run's lock
 // — two agents end up sharing one worktree (see issue #244).
 func (h *TasksHandler) taskRunIsLive(ctx context.Context, task gen.Task) bool {
-	if task.ActiveAgentRunID == nil {
-		return false
-	}
-	run, err := h.q.GetAgentRun(ctx, *task.ActiveAgentRunID)
-	if err != nil {
-		// No run to check against — fall through and let Transition proceed.
-		return false
-	}
-	return runLiveStatuses[run.Status]
+	return workflow.TaskRunIsLive(ctx, h.q, task)
 }
+
+// errRunLiveArchive is the 409 SetArchived returns while the task's active run
+// is still live: archiving reclaims the worktree, which would delete it under
+// the running agent.
+var errRunLiveArchive = errors.New("a run is currently active on this task; cancel the run before archiving it")
 
 // rejectTransitionWhileRunLive guards a human-triggered label transition
 // (MoveLabel, Approve, Reject) against racing a live agent run. It writes a

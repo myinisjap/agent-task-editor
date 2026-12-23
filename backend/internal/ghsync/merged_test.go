@@ -2,6 +2,10 @@ package ghsync
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -131,5 +135,164 @@ func TestSyncTask_MergedWithoutEngineLeavesLabel(t *testing.T) {
 
 	if got, _ := q.GetTask(ctx, task.ID); got.Label != "work" {
 		t.Errorf("label = %q, want work", got.Label)
+	}
+}
+
+// --- deferred merge cleanup (never delete a worktree under a live agent) ---
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commitInWorktree makes a commit in wt and returns its SHA.
+func commitInWorktree(t *testing.T, wt, file string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(wt, file), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "-A")
+	gitIn(t, wt, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-m", file)
+	return gitIn(t, wt, "rev-parse", "HEAD")
+}
+
+// mergedCleanupFixture builds a real repo + worktree for a task whose PR
+// reports merged with head SHA headSHA (set by the caller via *headSHA).
+func mergedCleanupFixture(t *testing.T, headSHA *string) (s *Syncer, q *gen.Queries, task gen.Task, repoPath, wtPath, branch string) {
+	t.Helper()
+	repoPath = initRepo(t)
+	branch = "feature-branch"
+	wtPath = filepath.Join(t.TempDir(), "wt")
+	gitWorktreeAdd(t, repoPath, branch, wtPath)
+	getPRHead := func(ctx context.Context, repo repoInfo, br string) (forge.PRHead, error) {
+		h := fakePRHead("pr_merged", "https://github.com/acme/widgets/pull/1", 1)
+		h.HeadSHA = *headSHA
+		return h, nil
+	}
+	s, q, _ = newTestSyncerFull(t, getPRHead, nil, nil, nil, true)
+	wfID := newMergedTestWorkflow(t, q)
+	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
+	task = newTestTask(t, q, repoID, wfID, "work", branch, wtPath, "pr_open", "")
+	return
+}
+
+func pendingFlag(t *testing.T, q *gen.Queries, taskID string) bool {
+	t.Helper()
+	rows, err := q.ListPendingMergeCleanups(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.TaskID == taskID {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSyncTask_MergedDuringLiveRun_DefersCleanupThenRetries(t *testing.T) {
+	ctx := context.Background()
+	var sha string
+	s, q, task, repoPath, wtPath, branch := mergedCleanupFixture(t, &sha)
+	sha = commitInWorktree(t, wtPath, "work.txt")
+	runID := setActiveRun(t, q, task.ID, "running")
+	task, _ = q.GetTask(ctx, task.ID)
+
+	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+
+	got, _ := q.GetTask(ctx, task.ID)
+	if got.GitState != "pr_merged" {
+		t.Errorf("git_state = %q, want pr_merged", got.GitState)
+	}
+	if _, err := os.Stat(wtPath); err != nil {
+		t.Errorf("worktree must survive a live run: %v", err)
+	}
+	if !branchExists(t, repoPath, branch) {
+		t.Error("branch must survive a live run")
+	}
+	if got.WorktreePath != wtPath {
+		t.Errorf("worktree_path = %q, want kept", got.WorktreePath)
+	}
+	if !pendingFlag(t, q, task.ID) {
+		t.Error("merge_cleanup_pending should be set")
+	}
+
+	// Run ends; the next sweep's retry cleans up and moves the task on.
+	if _, err := q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{Status: "completed", ID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	s.retryMergeCleanups(ctx)
+
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Errorf("worktree should be removed after the run ended, stat err = %v", err)
+	}
+	if branchExists(t, repoPath, branch) {
+		t.Error("branch should be deleted after the run ended")
+	}
+	if pendingFlag(t, q, task.ID) {
+		t.Error("flag should be cleared")
+	}
+	if got, _ := q.GetTask(ctx, task.ID); got.Label != "done" {
+		t.Errorf("label = %q, want done after retry", got.Label)
+	}
+}
+
+func TestSyncTask_MergedDirtyWorktree_Deferred(t *testing.T) {
+	ctx := context.Background()
+	var sha string
+	s, q, task, repoPath, wtPath, branch := mergedCleanupFixture(t, &sha)
+	sha = commitInWorktree(t, wtPath, "work.txt")
+	if err := os.WriteFile(filepath.Join(wtPath, "scratch.txt"), []byte("wip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+
+	if _, err := os.Stat(wtPath); err != nil {
+		t.Errorf("dirty worktree must survive: %v", err)
+	}
+	if !branchExists(t, repoPath, branch) || !pendingFlag(t, q, task.ID) {
+		t.Error("branch must survive and flag stay set")
+	}
+}
+
+func TestSyncTask_MergedUnpushedCommitAfterHead_Deferred(t *testing.T) {
+	ctx := context.Background()
+	var sha string
+	s, q, task, repoPath, wtPath, branch := mergedCleanupFixture(t, &sha)
+	sha = commitInWorktree(t, wtPath, "work.txt")
+	commitInWorktree(t, wtPath, "after-merge.txt")
+
+	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+
+	if _, err := os.Stat(wtPath); err != nil {
+		t.Errorf("worktree with unpushed commit must survive: %v", err)
+	}
+	if !branchExists(t, repoPath, branch) || !pendingFlag(t, q, task.ID) {
+		t.Error("branch must survive and flag stay set")
+	}
+}
+
+func TestSyncTask_MergedSquashStyle_CleanedUpImmediately(t *testing.T) {
+	ctx := context.Background()
+	var sha string
+	s, q, task, repoPath, wtPath, branch := mergedCleanupFixture(t, &sha)
+	// Tip == PR head, commits not reachable from base (squash merge).
+	sha = commitInWorktree(t, wtPath, "work.txt")
+
+	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Errorf("worktree should be removed, stat err = %v", err)
+	}
+	if branchExists(t, repoPath, branch) {
+		t.Error("branch should be deleted")
+	}
+	if pendingFlag(t, q, task.ID) {
+		t.Error("flag should be cleared")
 	}
 }

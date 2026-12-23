@@ -55,6 +55,9 @@ func (h *TasksHandler) SetPaused(w http.ResponseWriter, r *http.Request) {
 // archived=all|only is passed), skipped by the ghsync PR-status sweep, and
 // never dispatched to agents. Archiving does not change the task's label.
 //
+// Archiving is refused with 409 while the task's run is pending/running (a
+// waiting_human run is allowed, as with Delete).
+//
 // Archiving also reclaims the task's worktree (best-effort): a task is
 // typically archived while sitting on a non-terminal label, so none of the
 // other teardown paths (engine.OnTerminal, task delete, ghsync's post-merge
@@ -71,26 +74,47 @@ func (h *TasksHandler) SetArchived(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	archivedVal := int64(0)
-	if body.Archived {
-		archivedVal = 1
-	}
-	task, err := h.q.SetTaskArchived(r.Context(), gen.SetTaskArchivedParams{
-		Archived: archivedVal,
-		ID:       chi.URLParam(r, "id"),
-	})
+	task, err := h.archiveTask(r.Context(), chi.URLParam(r, "id"), body.Archived)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
 			Err(w, http.StatusNotFound, "task not found")
-			return
+		case errors.Is(err, errRunLiveArchive):
+			Err(w, http.StatusConflict, errRunLiveArchive.Error())
+		default:
+			Err(w, http.StatusInternalServerError, err.Error())
 		}
-		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if body.Archived {
-		h.reclaimWorktreeOnArchive(r.Context(), &task)
-	}
 	JSON(w, http.StatusOK, toTaskResponse(task))
+}
+
+// archiveTask archives or unarchives one task. Archiving is refused with
+// errRunLiveArchive while the task's run is pending/running (the worktree
+// reclaim would delete it under the agent). A waiting_human run is NOT live
+// (see workflow.RunLiveStatuses) so archive is allowed and the worktree is
+// reclaimed, consistent with Delete; Dispatcher.ensureWorktree reprovisions
+// one if a reply later resumes the run. Unarchive is never refused.
+func (h *TasksHandler) archiveTask(ctx context.Context, id string, archive bool) (gen.Task, error) {
+	archivedVal := int64(0)
+	if archive {
+		archivedVal = 1
+		cur, err := h.q.GetTask(ctx, id)
+		if err != nil {
+			return gen.Task{}, err
+		}
+		if h.taskRunIsLive(ctx, cur) {
+			return gen.Task{}, errRunLiveArchive
+		}
+	}
+	task, err := h.q.SetTaskArchived(ctx, gen.SetTaskArchivedParams{Archived: archivedVal, ID: id})
+	if err != nil {
+		return task, err
+	}
+	if archive {
+		h.reclaimWorktreeOnArchive(ctx, &task)
+	}
+	return task, nil
 }
 
 // reclaimWorktreeOnArchive removes an archived task's worktree directory,
@@ -106,6 +130,12 @@ func (h *TasksHandler) SetArchived(w http.ResponseWriter, r *http.Request) {
 // itself already succeeded.
 func (h *TasksHandler) reclaimWorktreeOnArchive(ctx context.Context, task *gen.Task) {
 	if task.WorktreePath == "" {
+		return
+	}
+	// Re-check on a fresh read: a run may have started between the archive
+	// check and the archived=1 write.
+	if fresh, err := h.q.GetTask(ctx, task.ID); err == nil && h.taskRunIsLive(ctx, fresh) {
+		slog.Warn("archive: run became live, leaving worktree", "task_id", task.ID)
 		return
 	}
 	repo, err := h.q.GetRepo(ctx, task.RepoID)
@@ -142,8 +172,8 @@ type bulkResult struct {
 // one failure doesn't abort the rest — and the response reports per-task
 // results plus 200 if everything succeeded, 207 otherwise.
 //
-// "move" is refused per-task (recorded as a failed bulkResult, not a request
-// error) when the task has a live agent run (status "pending" or "running"),
+// "move" and "archive" are refused per-task (recorded as a failed bulkResult,
+// not a request error) when the task has a live agent run (status "pending" or "running"),
 // mirroring the 409 that PATCH /tasks/{id}/label returns for the same case —
 // see taskRunIsLive.
 func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
@@ -207,15 +237,7 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 			}
 			_, err = h.q.SetTaskPaused(ctx, gen.SetTaskPausedParams{Paused: paused, ID: id})
 		case "archive", "unarchive":
-			archived := int64(0)
-			if body.Action == "archive" {
-				archived = 1
-			}
-			var task gen.Task
-			task, err = h.q.SetTaskArchived(ctx, gen.SetTaskArchivedParams{Archived: archived, ID: id})
-			if err == nil && body.Action == "archive" {
-				h.reclaimWorktreeOnArchive(ctx, &task)
-			}
+			_, err = h.archiveTask(ctx, id, body.Action == "archive")
 		}
 		res := bulkResult{ID: id, Ok: err == nil}
 		if err == nil {
@@ -255,6 +277,8 @@ func bulkErrorMessage(err error) string {
 		return "task label changed concurrently; refresh and retry"
 	case errors.Is(err, errRunLive):
 		return errRunLive.Error()
+	case errors.Is(err, errRunLiveArchive):
+		return errRunLiveArchive.Error()
 	default:
 		return err.Error()
 	}

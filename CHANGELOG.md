@@ -39,6 +39,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Archiving no longer pulls a worktree out from under a running agent**: archiving a task (single or bulk) is refused (`409` / a failed bulk result) while its agent run is pending/running; a run parked waiting for a human can still be archived.
+- **A merged PR no longer deletes a worktree an agent is still using**: when a PR is merged during a live run, ghsync keeps the task's worktree and branch and retries the cleanup on later sweeps. It also defers while the worktree has uncommitted changes or the branch has commits beyond the merged PR head. Ordinary squash-merged tasks are still cleaned up.
 - **Server restarts no longer drop agent questions**: tasks whose run is waiting for a human (including budget, max-turns and repeated-failure parks) keep their dispatch lock on boot, so they stay in Needs you, can be replied to, and are not re-dispatched without the answer.
 - **Antigravity chat board tools**: Antigravity chat sessions now get the board MCP tools via a per-session workspace `.agents/mcp_config.json` (skipped if the repo tracks its own).
 - **Task delete validates its id**: `DELETE /tasks/{id}` now rejects ids that are not a safe path component (`400`) before touching the task's upload directory.

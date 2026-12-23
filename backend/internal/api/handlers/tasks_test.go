@@ -4104,3 +4104,153 @@ func TestTasks_DismissSideEffects(t *testing.T) {
 		t.Fatalf("after dismiss: %d", c)
 	}
 }
+
+// ---------- Archive vs. live runs ----------
+
+// archiveFixtureTask creates a task with a real git worktree and, when
+// runStatus is non-empty, an active run in that status
+// ("pending"/"running"/"waiting_human").
+func archiveFixtureTask(t *testing.T, q *gen.Queries, wfID, repoID, repoDir, runStatus string) (gen.Task, string) {
+	t.Helper()
+	ctx := context.Background()
+	task, err := q.CreateTask(ctx, gen.CreateTaskParams{
+		ID: uuid.NewString(), Title: "Archive me", WorkflowID: wfID, RepoID: repoID, Label: "work",
+	})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	wtPath, branch, _, err := agent.ProvisionChatWorktree(ctx, repoDir, task.ID, task.Title)
+	if err != nil {
+		t.Fatalf("provision worktree: %v", err)
+	}
+	if err := q.SetTaskWorktree(ctx, gen.SetTaskWorktreeParams{Branch: branch, WorktreePath: wtPath, BaseRef: "main", ID: task.ID}); err != nil {
+		t.Fatalf("set worktree: %v", err)
+	}
+	if runStatus != "" {
+		runID := uuid.NewString()
+		if _, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: runID, TaskID: task.ID}); err != nil {
+			t.Fatalf("create run: %v", err)
+		}
+		switch runStatus {
+		case "running":
+			if _, err := q.SetAgentRunStarted(ctx, runID); err != nil {
+				t.Fatalf("start run: %v", err)
+			}
+		case "waiting_human":
+			if _, err := q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{Status: "waiting_human", ID: runID}); err != nil {
+				t.Fatalf("park run: %v", err)
+			}
+		}
+		if err := q.SetTaskActiveRun(ctx, gen.SetTaskActiveRunParams{CurrentAgentRunID: &runID, ActiveAgentRunID: &runID, ID: task.ID}); err != nil {
+			t.Fatalf("set active run: %v", err)
+		}
+	}
+	return task, wtPath
+}
+
+func archiveRepo(t *testing.T, q *gen.Queries, wfID string) (string, string) {
+	t.Helper()
+	repoDir := t.TempDir()
+	initGitRepo(t, repoDir)
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(context.Background(), gen.CreateRepoParams{ID: repoID, Name: "git-repo", Path: repoDir, WorkflowID: &wfID}); err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+	return repoID, repoDir
+}
+
+func TestTasks_Archive_RunLive_Returns409(t *testing.T) {
+	for _, status := range []string{"pending", "running"} {
+		r, q, wfID, _ := setupTaskRouter(t)
+		ctx := context.Background()
+		repoID, repoDir := archiveRepo(t, q, wfID)
+		task, wtPath := archiveFixtureTask(t, q, wfID, repoID, repoDir, status)
+
+		req := httptest.NewRequest(http.MethodPatch, "/tasks/"+task.ID+"/archive", jsonBody(t, map[string]bool{"archived": true}))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("%s: expected 409, got %d: %s", status, w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), "cancel the run before archiving") {
+			t.Errorf("%s: unexpected body %s", status, w.Body)
+		}
+		got, _ := q.GetTask(ctx, task.ID)
+		if got.Archived != 0 || got.WorktreePath != wtPath {
+			t.Errorf("%s: task must be untouched, archived=%d worktree=%q", status, got.Archived, got.WorktreePath)
+		}
+		if _, err := os.Stat(wtPath); err != nil {
+			t.Errorf("%s: worktree must survive: %v", status, err)
+		}
+	}
+}
+
+func TestTasks_Archive_WaitingHuman_Allowed(t *testing.T) {
+	r, q, wfID, _ := setupTaskRouter(t)
+	ctx := context.Background()
+	repoID, repoDir := archiveRepo(t, q, wfID)
+	task, wtPath := archiveFixtureTask(t, q, wfID, repoID, repoDir, "waiting_human")
+
+	req := httptest.NewRequest(http.MethodPatch, "/tasks/"+task.ID+"/archive", jsonBody(t, map[string]bool{"archived": true}))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body)
+	}
+	got, _ := q.GetTask(ctx, task.ID)
+	if got.Archived != 1 || got.WorktreePath != "" {
+		t.Errorf("archived=%d worktree=%q, want archived and reclaimed", got.Archived, got.WorktreePath)
+	}
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Errorf("worktree should be reclaimed, stat err=%v", err)
+	}
+}
+
+func TestTasks_Bulk_Archive_RunLive_PartialFailure(t *testing.T) {
+	r, q, wfID, _ := setupTaskRouter(t)
+	ctx := context.Background()
+	repoID, repoDir := archiveRepo(t, q, wfID)
+	live, liveWt := archiveFixtureTask(t, q, wfID, repoID, repoDir, "running")
+	idle, idleWt := archiveFixtureTask(t, q, wfID, repoID, repoDir, "")
+
+	req := httptest.NewRequest(http.MethodPost, "/tasks/bulk", jsonBody(t, map[string]any{"ids": []string{live.ID, idle.ID}, "action": "archive"}))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusMultiStatus {
+		t.Fatalf("expected 207, got %d: %s", w.Code, w.Body)
+	}
+	var resp struct {
+		Results []struct {
+			ID    string `json:"id"`
+			Ok    bool   `json:"ok"`
+			Error string `json:"error"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("results = %+v", resp.Results)
+	}
+	if resp.Results[0].ID != live.ID || resp.Results[0].Ok || !strings.Contains(resp.Results[0].Error, "cancel the run before archiving") {
+		t.Errorf("live task result = %+v", resp.Results[0])
+	}
+	if !resp.Results[1].Ok {
+		t.Errorf("idle task result = %+v", resp.Results[1])
+	}
+	if _, err := os.Stat(liveWt); err != nil {
+		t.Errorf("live worktree must survive: %v", err)
+	}
+	if _, err := os.Stat(idleWt); !os.IsNotExist(err) {
+		t.Errorf("idle worktree should be reclaimed, stat err=%v", err)
+	}
+	if got, _ := q.GetTask(ctx, idle.ID); got.Archived != 1 {
+		t.Error("idle task should be archived")
+	}
+	if got, _ := q.GetTask(ctx, live.ID); got.Archived != 0 {
+		t.Error("live task must not be archived")
+	}
+}
