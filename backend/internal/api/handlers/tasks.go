@@ -843,7 +843,7 @@ func (h *TasksHandler) Rerun(w http.ResponseWriter, r *http.Request) {
 		activeID := *rerunTask.ActiveAgentRunID
 		run, err := h.q.GetAgentRun(r.Context(), activeID)
 		switch {
-		case err == nil && (run.Status == "running" || run.Status == "pending"):
+		case err == nil && workflow.RunRowIsLive(run):
 			Err(w, http.StatusConflict, errRerunInProgress)
 			return
 		case err != nil && !errors.Is(err, sql.ErrNoRows):

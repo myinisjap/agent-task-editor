@@ -478,3 +478,10 @@ SELECT provider_config_id AS provider_config_id,
 FROM agent_runs
 WHERE provider_config_id IS NOT NULL AND created_at >= CAST(sqlc.arg(range_start) AS TEXT)
 GROUP BY provider_config_id, day;
+
+-- name: SetAgentRunFinalizing :exec
+UPDATE agent_runs SET finalizing_since = CURRENT_TIMESTAMP
+WHERE id = ? AND status IN ('pending','running');
+
+-- name: ClearAgentRunFinalizing :exec
+UPDATE agent_runs SET finalizing_since = NULL WHERE id = ?;

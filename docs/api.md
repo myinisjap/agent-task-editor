@@ -876,6 +876,7 @@ using the same matcher the importer/scheduler call at runtime.
 | `agent_config_id` | UUID | Agent config used for this run |
 | `status` | string | `pending`, `running`, `completed`, `failed`, `waiting_human`, `cancelled` |
 | `feedback` | string? | Feedback pending for the next run (failure summary, verify failure, PR review / rejection note); a run's inherited feedback is cleared once it succeeds |
+| `finalizing_since` | string? | Set while the server finishes a run the agent already ended (safety-net commit, verify command, label move). The task is still busy: move, rerun, delete and archive return `409`, steer returns `409`, and Stop cancels verification (including child processes). Cleared on boot recovery |
 | `stored_info` | string? | Info stored by the agent via `store_info`; visible in the task UI |
 | `created_at` | RFC3339 | When the run was created |
 | `started_at` | RFC3339? | When the run started executing |
