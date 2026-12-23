@@ -90,12 +90,12 @@ func trustedAssociation(assoc string) bool {
 // Every step is best-effort: a `gh` hiccup on one signal (reviews, comments,
 // checks) is logged and swallowed rather than aborting the others or failing
 // the sweep, mirroring the writeback package's error-handling style. Returns
-// ok=false if any *attempted* (non-gated-out) forge call failed, so the
-// caller (syncTask) can feed per-repo consecutive-error backoff.
-func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoInfo, head forge.PRHead) bool {
+// the first error of any *attempted* (non-gated-out) forge call that failed, so
+// the caller (syncTask) can feed back-off bookkeeping.
+func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoInfo, head forge.PRHead) error {
 	prNumber := head.Number
 	if prNumber == 0 || s.q == nil {
-		return true
+		return nil
 	}
 	log := slog.With("component", "ghsync", "task_id", task.ID, "pr_number", prNumber)
 
@@ -142,24 +142,29 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 
 	var feedbackParts []string
 	changed := false
-	forgeErr := false
+	var forgeErr error
+	noteErr := func(err error) {
+		if err != nil && forgeErr == nil {
+			forgeErr = err
+		}
+	}
 
 	if prChanged {
-		if ok, parts := s.ingestReviews(ctx, task, repo, prNumber, &state, log); !ok {
-			forgeErr = true
+		if parts, err := s.ingestReviews(ctx, task, repo, prNumber, &state, log); err != nil {
+			noteErr(err)
 		} else if len(parts) > 0 {
 			feedbackParts = append(feedbackParts, parts...)
 			changed = true
 		}
-		if ok := s.ingestReviewComments(ctx, task, repo, prNumber, log); ok == commentFetchFailed {
-			forgeErr = true
-		} else if ok == commentFetchInserted {
+		if res, err := s.ingestReviewComments(ctx, task, repo, prNumber, log); err != nil {
+			noteErr(err)
+		} else if res == commentFetchInserted {
 			changed = true
 		}
 	}
 	if checksDue {
-		if ok, parts := s.ingestFailedChecks(ctx, task, repo, prNumber, head.HeadSHA, &state, log); !ok {
-			forgeErr = true
+		if parts, err := s.ingestFailedChecks(ctx, task, repo, prNumber, head.HeadSHA, &state, log); err != nil {
+			noteErr(err)
 		} else {
 			now := time.Now().UTC().Format(time.RFC3339)
 			state.LastChecksPolledAt = &now
@@ -183,7 +188,7 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 	// burn the cursor and permanently lose whatever review/comment arrived in
 	// that window (the next sweep would see head.UpdatedAt as already-seen
 	// and skip fetching again).
-	if prChanged && !forgeErr {
+	if prChanged && forgeErr == nil {
 		updatedAt := head.UpdatedAt
 		state.LastPrUpdatedAt = &updatedAt
 	}
@@ -207,7 +212,7 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 		s.autoTransitionOnFeedback(ctx, task, log)
 	}
 
-	return !forgeErr
+	return forgeErr
 }
 
 // ingestReviews fetches PR reviews and returns feedback text for every
@@ -246,14 +251,13 @@ func (s *Syncer) ingestPRFeedback(ctx context.Context, task gen.Task, repo repoI
 // Returns ok=false if the fetch itself failed (so the caller can avoid
 // advancing the "PR changed" cursor and retry next sweep), and the feedback
 // text for any newly-surfaced, trusted-author changes_requested reviews.
-func (s *Syncer) ingestReviews(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, state *gen.TaskPrReviewState, log *slog.Logger) (ok bool, parts []string) {
+func (s *Syncer) ingestReviews(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, state *gen.TaskPrReviewState, log *slog.Logger) (parts []string, err error) {
 	if s.getReviews == nil {
-		return true, nil
+		return nil, nil
 	}
 	reviews, err := s.getReviews(ctx, repo, prNumber)
 	if err != nil {
-		log.Warn("ghsync: get PR reviews", "err", err)
-		return false, nil
+		return nil, fmt.Errorf("get PR reviews: %w", err)
 	}
 
 	lastSeen := ""
@@ -286,7 +290,7 @@ func (s *Syncer) ingestReviews(ctx context.Context, task gen.Task, repo repoInfo
 	if newest != lastSeen {
 		state.LastReviewSubmittedAt = &newest
 	}
-	return true, parts
+	return parts, nil
 }
 
 // commentFetchResult is ingestReviewComments' tri-state outcome: the fetch
@@ -310,14 +314,13 @@ const (
 // cursor for review comments (dedup is by external_id, not a timestamp
 // watermark), so skipping an untrusted comment is a plain, idempotent no-op:
 // it is simply never inserted, on this sweep or any later one.
-func (s *Syncer) ingestReviewComments(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, log *slog.Logger) commentFetchResult {
+func (s *Syncer) ingestReviewComments(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, log *slog.Logger) (commentFetchResult, error) {
 	if s.getReviewComments == nil {
-		return commentFetchNoChange
+		return commentFetchNoChange, nil
 	}
 	comments, err := s.getReviewComments(ctx, repo, prNumber)
 	if err != nil {
-		log.Warn("ghsync: get PR review comments", "err", err)
-		return commentFetchFailed
+		return commentFetchFailed, fmt.Errorf("get PR review comments: %w", err)
 	}
 
 	sourceName := reviewCommentSourceName(repo)
@@ -384,9 +387,9 @@ func (s *Syncer) ingestReviewComments(ctx context.Context, task gen.Task, repo r
 		})
 	}
 	if inserted {
-		return commentFetchInserted
+		return commentFetchInserted, nil
 	}
-	return commentFetchNoChange
+	return commentFetchNoChange, nil
 }
 
 // reviewCommentSourceName returns the tasks_review_comments.source value to
@@ -424,21 +427,20 @@ const (
 // Returns ok=false if the fetch itself failed (so the caller can avoid
 // advancing last_checks_polled_at and retry sooner rather than waiting out
 // checkPollFloor), and any newly-surfaced failed-check feedback text.
-func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, headSHA string, state *gen.TaskPrReviewState, log *slog.Logger) (ok bool, parts []string) {
+func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo repoInfo, prNumber int, headSHA string, state *gen.TaskPrReviewState, log *slog.Logger) (parts []string, err error) {
 	if s.getFailedChecks == nil {
-		return true, nil
+		return nil, nil
 	}
 	checks, err := s.getFailedChecks(ctx, repo, prNumber)
 	if err != nil {
-		log.Warn("ghsync: get failed checks", "err", err)
-		return false, nil
+		return nil, fmt.Errorf("get failed checks: %w", err)
 	}
 	if len(checks) == 0 {
 		// Nothing failing any more: clear the fingerprint so the stored fact
 		// ("this head has failing checks", read by change-set auto-merge) goes
 		// away on a green re-run at the same head.
 		state.LastFailedCheckSha = nil
-		return true, nil
+		return nil, nil
 	}
 
 	names := make([]string, 0, len(checks))
@@ -458,7 +460,7 @@ func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo rep
 		prev = *state.LastFailedCheckSha
 	}
 	if fingerprint == prev {
-		return true, nil // same failures already surfaced for this commit
+		return nil, nil // same failures already surfaced for this commit
 	}
 	state.LastFailedCheckSha = &fingerprint
 
@@ -493,7 +495,7 @@ func (s *Syncer) ingestFailedChecks(ctx context.Context, task gen.Task, repo rep
 		}
 	}
 
-	return true, []string{fmt.Sprintf("GitHub Actions — failed checks on the current commit:\n%s", strings.Join(lines, "\n"))}
+	return []string{fmt.Sprintf("GitHub Actions — failed checks on the current commit:\n%s", strings.Join(lines, "\n"))}, nil
 }
 
 // ingestMergeConflict records GitHub's mergeability verdict for the task's PR

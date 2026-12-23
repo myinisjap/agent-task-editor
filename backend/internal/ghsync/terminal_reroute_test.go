@@ -71,7 +71,7 @@ func newRerouteFixture(t *testing.T, mode, feedbackLabel string) *rerouteFixture
 
 func (f *rerouteFixture) sync(t *testing.T) string {
 	t.Helper()
-	f.s.syncTask(context.Background(), f.task, f.ri)
+	_ = f.s.syncTask(context.Background(), f.task, f.ri)
 	got, err := f.q.GetTask(context.Background(), f.task.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -851,6 +851,8 @@ couple of seconds of the event instead. Polling is never turned off: it is the
 fallback for missed deliveries. While webhooks are arriving (one received in
 the last 10 minutes) the sweep simply runs at 4x its normal interval.
 
+**Error back-off.** The sweep decides once per repo, before visiting its tasks, whether the repo is in back-off. Only repo-wide errors (bad or missing token, a rate limit, repo not found, the forge unreachable) stop the repo early and back it off, honouring the forge's rate-limit reset time (up to 1h). A task that fails by itself gets its own growing wait (up to 15 minutes) and does not delay the repo's other tasks; if every visited task fails the repo backs off too, and any success clears it. Webhook refreshes ignore both waits. `ate_ghsync_repos_backed_off` counts repos skipped in a sweep because of repo back-off.
+
 Setup:
 
 1. Pick a random secret and set `GITHUB_WEBHOOK_SECRET` on the backend

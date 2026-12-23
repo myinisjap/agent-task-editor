@@ -309,7 +309,7 @@ func TestSyncTask_MergedTriggersCleanup(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -356,7 +356,7 @@ func TestSyncTask_ClosedWithoutMerge_NoCleanup(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -392,7 +392,7 @@ func TestSyncTask_NoStateChange_NoOp(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "https://github.com/acme/widgets/pull/3")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	if len(hub.calls) != 0 {
 		t.Fatalf("expected no publish calls on no-op sync, got %d", len(hub.calls))
@@ -420,7 +420,7 @@ func TestSyncTask_PreservesExistingPRURLOnRegression(t *testing.T) {
 	repoID := newTestRepo(t, q, wfID, repoPath, ghURL())
 	task := newTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "https://github.com/acme/widgets/pull/4")
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	updated, err := q.GetTask(ctx, task.ID)
 	if err != nil {
@@ -605,7 +605,7 @@ func TestSyncTask_Writeback_PROpened(t *testing.T) {
 	task := newSourcedTestTask(t, q, repoID, wfID, label, branch, wtPath, "pushed", "", "acme/widgets#9")
 	repo := s.resolveRepoInfo(ctx, repoID)
 
-	s.syncTask(ctx, task, repo)
+	_ = s.syncTask(ctx, task, repo)
 
 	if len(fwb.commentCalls) != 1 {
 		t.Fatalf("expected 1 PR-opened comment call, got %d: %v", len(fwb.commentCalls), fwb.commentCalls)
@@ -635,7 +635,7 @@ func TestSyncTask_Writeback_PRMerged(t *testing.T) {
 	task := newSourcedTestTask(t, q, repoID, wfID, label, branch, wtPath, "pr_open", "https://github.com/acme/widgets/pull/9", "acme/widgets#9")
 	repo := s.resolveRepoInfo(ctx, repoID)
 
-	s.syncTask(ctx, task, repo)
+	_ = s.syncTask(ctx, task, repo)
 
 	if len(fwb.closeCalls) != 1 {
 		t.Fatalf("expected 1 close-with-comment call, got %d: %v", len(fwb.closeCalls), fwb.closeCalls)
@@ -671,7 +671,7 @@ func TestSyncTask_Writeback_DisabledRepo_NoOp(t *testing.T) {
 	task := newSourcedTestTask(t, q, repoID, wfID, label, branch, wtPath, "pushed", "", "acme/widgets#9")
 	repo := s.resolveRepoInfo(ctx, repoID)
 
-	s.syncTask(ctx, task, repo)
+	_ = s.syncTask(ctx, task, repo)
 
 	if len(fwb.commentCalls) != 0 {
 		t.Fatalf("expected no writeback calls when repo has writeback disabled, got %v", fwb.commentCalls)
@@ -781,7 +781,7 @@ func TestSyncTask_MergedClearsPushAndPRSideEffects(t *testing.T) {
 		}
 	}
 
-	s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
+	_ = s.syncTask(ctx, task, repoInfo{ghName: "acme/widgets", path: repoPath})
 
 	left, err := q.ListDueTaskSideEffects(ctx, gen.ListDueTaskSideEffectsParams{NextAt: time.Now().Add(time.Hour), Limit: 10})
 	if err != nil {
@@ -832,7 +832,7 @@ func TestSyncTask_ForeignChildMergeStatus(t *testing.T) {
 	var hookCalls []string
 	s.OnForeignChildPRChange = func(_ context.Context, parentID string) { hookCalls = append(hookCalls, parentID) }
 	for _, tk := range []gen.Task{foreign, home, top} {
-		s.syncTask(ctx, tk, repoInfo{ghName: "acme/widgets", path: t.TempDir()})
+		_ = s.syncTask(ctx, tk, repoInfo{ghName: "acme/widgets", path: t.TempDir()})
 	}
 	if len(hookCalls) != 1 || hookCalls[0] != parent.ID {
 		t.Errorf("OnForeignChildPRChange calls = %v, want exactly [%s]", hookCalls, parent.ID)
@@ -846,5 +846,219 @@ func TestSyncTask_ForeignChildMergeStatus(t *testing.T) {
 		if got.MergeStatus != ms {
 			t.Errorf("%s merge_status=%q want %q", id, got.MergeStatus, ms)
 		}
+	}
+}
+
+// --- per-repo vs per-task back-off ---
+
+type testAPIErr struct {
+	status int
+	at     time.Time
+}
+
+func (e testAPIErr) Error() string      { return "test api error" }
+func (e testAPIErr) HTTPStatus() int    { return e.status }
+func (e testAPIErr) RateLimited() bool  { return e.status == 429 }
+func (e testAPIErr) RetryAt() time.Time { return e.at }
+
+// branchForge is a getPRHead fake keyed by branch with per-branch call counts.
+type branchForge struct {
+	results map[string]func() (forge.PRHead, error)
+	calls   map[string]int
+}
+
+func newBranchForge() *branchForge {
+	return &branchForge{results: map[string]func() (forge.PRHead, error){}, calls: map[string]int{}}
+}
+
+func (b *branchForge) get(ctx context.Context, repo repoInfo, branch string) (forge.PRHead, error) {
+	b.calls[branch]++
+	if f, ok := b.results[branch]; ok {
+		return f()
+	}
+	return forge.PRHead{}, errTestForgeFailure
+}
+
+func (b *branchForge) total() int {
+	n := 0
+	for _, c := range b.calls {
+		n += c
+	}
+	return n
+}
+
+func (b *branchForge) ok(branch, state string) {
+	b.results[branch] = func() (forge.PRHead, error) {
+		return fakePRHead(state, "https://github.com/acme/widgets/pull/1", 0), nil
+	}
+}
+
+func (b *branchForge) fail(branch string, err error) {
+	b.results[branch] = func() (forge.PRHead, error) { return forge.PRHead{}, err }
+}
+
+func gitState(t *testing.T, q *gen.Queries, id string) string {
+	t.Helper()
+	task, err := q.GetTask(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.GitState
+}
+
+func TestSweep_OneTaskFails_OthersStillUpdate(t *testing.T) {
+	// Whichever position the failing task has in the newest-first order, the
+	// other tasks update, the repo is not backed off, and the failing task
+	// waits on its own.
+	for _, failing := range []string{"b1", "b2", "b3"} {
+		t.Run(failing, func(t *testing.T) {
+			ctx := context.Background()
+			bf := newBranchForge()
+			s, q, _ := newTestSyncer(t, bf.get)
+			s.interval = 30 * time.Second
+			wfID, label := newTestWorkflow(t, q)
+			repoID := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+			ids := map[string]string{}
+			for _, br := range []string{"b1", "b2", "b3"} {
+				ids[br] = newTestTask(t, q, repoID, wfID, label, br, "", "pushed", "").ID
+				bf.ok(br, "pr_merged")
+			}
+			bf.fail(failing, errTestForgeFailure)
+
+			s.sweep(ctx)
+
+			for br, id := range ids {
+				got := gitState(t, q, id)
+				if br == failing && got == "pr_merged" {
+					t.Errorf("%s: failing task updated", br)
+				}
+				if br != failing && got != "pr_merged" {
+					t.Errorf("%s: git_state = %q, want pr_merged", br, got)
+				}
+			}
+			if s.backoffActive(repoID, time.Now()) {
+				t.Error("repo must not be backed off when only one task fails")
+			}
+			if !s.taskBackoffActive(ids[failing], time.Now()) {
+				t.Error("failing task should be in its own back-off")
+			}
+			before := bf.calls[failing]
+			s.sweep(ctx)
+			if bf.calls[failing] != before {
+				t.Error("failing task polled again during its own wait")
+			}
+		})
+	}
+}
+
+func TestSweep_AllTasksFail_RepoBacksOff(t *testing.T) {
+	ctx := context.Background()
+	bf := newBranchForge()
+	s, q, _ := newTestSyncer(t, bf.get)
+	s.interval = 30 * time.Second
+	wfID, label := newTestWorkflow(t, q)
+	repoID := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+	for _, br := range []string{"b1", "b2", "b3"} {
+		newTestTask(t, q, repoID, wfID, label, br, "", "pushed", "")
+	}
+	s.sweep(ctx)
+	if bf.total() != 3 {
+		t.Fatalf("calls = %d, want 3 (all tasks visited)", bf.total())
+	}
+	if !s.backoffActive(repoID, time.Now()) {
+		t.Fatal("repo should be backed off when every task failed")
+	}
+	s.sweep(ctx)
+	if bf.total() != 3 {
+		t.Fatalf("calls = %d after second sweep, want 3", bf.total())
+	}
+}
+
+func TestSweep_RateLimitStopsRepoImmediately_OtherReposUnaffected(t *testing.T) {
+	ctx := context.Background()
+	bf := newBranchForge()
+	s, q, _ := newTestSyncer(t, bf.get)
+	s.interval = 30 * time.Second
+	wfID, label := newTestWorkflow(t, q)
+	repoA := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+	repoB := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+	reset := time.Now().Add(20 * time.Minute)
+	for _, br := range []string{"a1", "a2", "a3"} {
+		newTestTask(t, q, repoA, wfID, label, br, "", "pushed", "")
+		bf.fail(br, testAPIErr{status: 429, at: reset})
+	}
+	tb := newTestTask(t, q, repoB, wfID, label, "bb", "", "pushed", "")
+	bf.ok("bb", "pr_merged")
+
+	s.sweep(ctx)
+
+	if n := bf.calls["a1"] + bf.calls["a2"] + bf.calls["a3"]; n != 1 {
+		t.Fatalf("repo A calls = %d, want 1", n)
+	}
+	n, remaining := s.backoffStatus(repoA, time.Now())
+	if n != 1 || remaining < 19*time.Minute {
+		t.Fatalf("repo A backoff failures=%d remaining=%v, want >=19m", n, remaining)
+	}
+	if s.backoffActive(repoB, time.Now()) {
+		t.Error("repo B must not be backed off")
+	}
+	if gitState(t, q, tb.ID) != "pr_merged" {
+		t.Error("repo B task not synced")
+	}
+}
+
+func TestSweep_FailingTaskRecovers(t *testing.T) {
+	ctx := context.Background()
+	bf := newBranchForge()
+	s, q, _ := newTestSyncer(t, bf.get)
+	s.interval = 30 * time.Second
+	wfID, label := newTestWorkflow(t, q)
+	repoID := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+	task := newTestTask(t, q, repoID, wfID, label, "b1", "", "pushed", "")
+	bf.ok("b1", "pr_merged")
+	s.recordTaskFailure(task.ID, time.Now().Add(-time.Hour))
+
+	s.sweep(ctx)
+
+	if s.taskBackoffActive(task.ID, time.Now()) {
+		t.Error("task back-off still active")
+	}
+	if n, _ := s.taskBackoffStatus(task.ID, time.Now()); n != 0 {
+		t.Errorf("failures = %d, want cleared", n)
+	}
+	if gitState(t, q, task.ID) != "pr_merged" {
+		t.Error("state not updated")
+	}
+}
+
+func TestRefreshTask_DuringTaskBackoff(t *testing.T) {
+	bf := newBranchForge()
+	s, q, _ := newTestSyncer(t, bf.get)
+	s.interval = 30 * time.Second
+	wfID, label := newTestWorkflow(t, q)
+	repoID := newTestRepo(t, q, wfID, initRepo(t), ghURL())
+	task := newTestTask(t, q, repoID, wfID, label, "b1", "", "pushed", "")
+	s.recordTaskFailure(task.ID, time.Now())
+	if !s.taskBackoffActive(task.ID, time.Now()) {
+		t.Fatal("setup: task should be in back-off")
+	}
+
+	// Task-only failure: still calls the forge, grows task wait, no repo back-off.
+	s.refreshTask(task.ID)
+	if bf.calls["b1"] != 1 {
+		t.Fatalf("refresh calls = %d, want 1 despite task back-off", bf.calls["b1"])
+	}
+	if s.backoffActive(repoID, time.Now()) {
+		t.Error("task-only refresh failure must not back off the repo")
+	}
+	if n, _ := s.taskBackoffStatus(task.ID, time.Now()); n != 2 {
+		t.Errorf("task failures = %d, want 2", n)
+	}
+
+	// Success clears the task's back-off.
+	bf.ok("b1", "pr_merged")
+	s.refreshTask(task.ID)
+	if s.taskBackoffActive(task.ID, time.Now()) {
+		t.Error("task back-off should clear on refresh success")
 	}
 }

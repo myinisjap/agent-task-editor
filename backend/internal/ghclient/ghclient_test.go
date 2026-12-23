@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
 )
@@ -661,5 +662,37 @@ func TestAgentEnv_NoToken(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 	if got := AgentEnv(); got != nil {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestAPIError_RateLimitAndRepoNotFound(t *testing.T) {
+	mode := "429"
+	fakeAPI(t, func(r recorded, w http.ResponseWriter, req *http.Request) {
+		switch mode {
+		case "429":
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(429)
+		case "403":
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", "4102444800")
+			w.WriteHeader(403)
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	ctx := context.Background()
+	_, err := listPRsForBranch(ctx, "acme/widgets", "b")
+	if k, at := forge.ClassifyRepoWide(err); k != forge.RepoWideRateLimit || time.Until(at) < 50*time.Second {
+		t.Errorf("429: kind=%q retryAt=%v", k, at)
+	}
+	mode = "403"
+	_, err = listPRsForBranch(ctx, "acme/widgets", "b")
+	if k, at := forge.ClassifyRepoWide(err); k != forge.RepoWideRateLimit || at.Unix() != 4102444800 {
+		t.Errorf("403: kind=%q retryAt=%v", k, at)
+	}
+	mode = "404"
+	_, err = listPRsForBranch(ctx, "acme/widgets", "b")
+	if !errors.Is(err, forge.ErrRepoNotFound) {
+		t.Errorf("404: err=%v, want ErrRepoNotFound", err)
 	}
 }

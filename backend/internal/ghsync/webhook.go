@@ -163,11 +163,21 @@ func (s *Syncer) refreshTask(taskID string) {
 		return
 	}
 	s.syncMu.Lock()
-	ok := s.syncTask(ctx, task, info)
+	err = s.syncTask(ctx, task, info)
 	s.syncMu.Unlock()
-	if ok {
+	switch {
+	case err == nil:
+		s.clearTaskBackoff(task.ID)
 		s.recordForgeSuccess(task.RepoID)
-	} else {
-		s.recordForgeFailure(task.RepoID, time.Now())
+	case ctx.Err() != nil:
+		// timed out / cancelled: not a forge verdict
+	default:
+		now := time.Now()
+		if kind, retryAt := forge.ClassifyRepoWide(err); kind != "" {
+			s.recordRepoFailure(task.RepoID, now, retryAt)
+		} else {
+			s.recordTaskFailure(task.ID, now)
+		}
+		log.Warn("ghsync: webhook refresh failed", "pr", task.PrUrl, "reason", err)
 	}
 }
