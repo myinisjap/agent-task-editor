@@ -9681,7 +9681,7 @@ export interface components {
             label: string;
             /** @enum {string} */
             reason: "waiting_human" | "change_set_partial" | "pr_conflict" | "human_gate" | "auto_approving";
-            /** @description Waiting run feedback or notes text, when present. */
+            /** @description For a waiting_human item, the open question (the agent's question, or the system's reason text for other escalation reasons), falling back to the run's feedback or notes when none is stored. */
             message?: string;
             /**
              * Format: date-time
@@ -11556,6 +11556,8 @@ export interface components {
             stored_info?: string | null;
             /** @description Human/agent notes attached to the run; null when none. */
             notes?: string | null;
+            /** @description The unanswered question; set only while this run is the task's active waiting_human run with no reply yet (the agent's question for escalation_reason agent_question, otherwise the system's reason text). An empty string means no text was given. null otherwise. */
+            open_question?: string | null;
             /**
              * @description Why the run ended in waiting_human; null for runs in any other status and for waiting_human runs that predate this field. The human-readable explanation is in notes (or feedback for agent_question). agent_question = the agent called request_human; auth_required = provider CLI not logged in; repeated_failure = consecutive failures hit the cap; rework_loop = the same rework transition fired repeatedly; cost_budget / cost_unknown = task cost budget exhausted / unenforceable; provider_missing = the agent config's provider is disabled or unknown; config_invalid = a stored command allowlist/denylist is unreadable so the run was not started; runtime_prep = toolchain install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; transient_exhausted = transient-retry budget exhausted; no_outcome = finished without a usable outcome; rejected_transition = requested move refused repeatedly.
              * @enum {string|null}

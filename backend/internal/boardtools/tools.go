@@ -215,7 +215,7 @@ func init() {
 	})
 	register(Tool{
 		Name:        "list_runs",
-		Description: "List a task's agent runs (newest first) with status, feedback, notes and cost. A run with status \"waiting_human\" is blocked on you; answer it with reply_to_run.",
+		Description: "List a task's agent runs (newest first) with status, feedback, notes and cost. open_question holds the unanswered question while the run is the active waiting_human run (null otherwise). A run with status \"waiting_human\" is blocked on you; answer it with reply_to_run.",
 		InputSchema: obj(map[string]any{"task_id": str("Task ID")}, "task_id"),
 		ReadOnly:    true,
 		call: func(c *Client, args json.RawMessage) (string, bool) {

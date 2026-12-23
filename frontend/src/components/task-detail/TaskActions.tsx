@@ -5,6 +5,7 @@ import type { AgentRun } from '../../api/client'
 import { escalationInfo } from '../../lib/escalation'
 import { signInHref } from '../../lib/providerLogin'
 import { useProviderConfigsStore } from '../../stores/providerConfigs'
+import EscalationMessage from './EscalationMessage'
 import { Button, Field, buttonClasses, controlClasses, Icon } from '../ui'
 
 const MOBILE_TAP = 'max-md:min-h-[44px]'
@@ -43,6 +44,7 @@ export default function TaskActions({
   actionError,
   actionPending,
   onJumpToDiffTab,
+  onOpenLogs,
 }: {
   activeRun: AgentRun | undefined
   needsHuman: boolean
@@ -63,6 +65,7 @@ export default function TaskActions({
   actionError?: string
   actionPending: boolean
   onJumpToDiffTab: () => void
+  onOpenLogs?: () => void
 }) {
   const esc = escalationInfo(activeRun?.escalation_reason)
   // For "CLI not logged in" escalations, deep-link to that provider's sign-in
@@ -74,9 +77,12 @@ export default function TaskActions({
   }, [isAuth])
   const authKind = isAuth ? configs.find((c) => c.id === activeRun?.provider_config_id)?.provider : undefined
   const fix = esc.fix && authKind ? { to: signInHref(authKind), text: 'Sign in' } : esc.fix
-  // The stored explanation: the agent's own question lands in feedback, every
-  // other escalation reason in notes.
-  const message = needsHuman ? (activeRun?.feedback || activeRun?.notes) : activeRun?.feedback
+  // The open question (agent question or system reason). null means the run is
+  // waiting_human but no longer the task's open one (answered / superseded).
+  const openQuestion = activeRun?.open_question
+  const showQuestion = needsHuman && openQuestion !== null
+  const questionText = openQuestion ?? activeRun?.feedback ?? activeRun?.notes
+  const message = needsHuman ? undefined : activeRun?.feedback
   const replyIsPrimary = esc.action === 'reply'
   return (
     <div data-testid="task-actions-bar"
@@ -94,6 +100,14 @@ export default function TaskActions({
         <p className="text-xs text-fg-muted mb-3 bg-surface-sunken rounded p-2 whitespace-pre-wrap">
           {message}
         </p>
+      )}
+      {showQuestion && (
+        <EscalationMessage
+          className="mb-3"
+          text={questionText}
+          reason={activeRun?.escalation_reason}
+          onOpenLogs={onOpenLogs}
+        />
       )}
       {needsHuman && !replyIsPrimary && (
         <div className="flex flex-wrap gap-3 items-center mb-3">

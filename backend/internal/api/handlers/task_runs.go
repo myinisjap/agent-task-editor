@@ -72,7 +72,12 @@ func (h *TasksHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 		runs = runs[:limit]
 		w.Header().Set("X-Next-Cursor", runs[len(runs)-1].ID)
 	}
-	JSON(w, http.StatusOK, runs)
+	out, err := h.runsWithOpenQuestion(r.Context(), taskID, runs)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	JSON(w, http.StatusOK, out)
 }
 
 // runVerificationJSON is the wire shape of a run_verifications row
@@ -122,7 +127,12 @@ func (h *TasksHandler) GetRun(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "run not found")
 		return
 	}
-	JSON(w, http.StatusOK, run)
+	out, err := h.runsWithOpenQuestion(r.Context(), run.TaskID, []gen.AgentRun{run})
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	JSON(w, http.StatusOK, out[0])
 }
 
 // CancelRun requests cancellation of an in-flight agent run. It only signals the
@@ -298,4 +308,79 @@ func (h *TasksHandler) SteerRun(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("run steered", "task_id", taskID, "run_id", runID, "actor", actor)
 	JSON(w, http.StatusAccepted, map[string]string{"status": "steering", "run_id": runID})
+}
+
+// runJSON is the wire shape of an agent run: the stored row plus open_question.
+type runJSON struct {
+	gen.AgentRun
+	// OpenQuestion is non-nil only while the run is the task's active
+	// waiting_human run with no reply yet. "" means no text was given.
+	OpenQuestion *string `json:"open_question"`
+}
+
+// runsWithOpenQuestion decorates runs of one task with open_question, using a
+// single query for the task's open human questions.
+func (h *TasksHandler) runsWithOpenQuestion(ctx context.Context, taskID string, runs []gen.AgentRun) ([]runJSON, error) {
+	open, err := h.q.ListOpenHumanQuestionsForTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	byRun := map[string]string{}
+	for _, o := range open {
+		byRun[o.RunID] = o.Question
+	}
+	var activeID string
+	needActive := false
+	for _, r := range runs {
+		if r.Status == "waiting_human" {
+			needActive = true
+			break
+		}
+	}
+	if needActive {
+		t, err := h.q.GetTask(ctx, taskID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && t.ActiveAgentRunID != nil {
+			activeID = *t.ActiveAgentRunID
+		}
+	}
+	answered := map[string]bool{}
+	if needActive {
+		decs, err := h.q.ListTaskHumanDecisions(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range decs {
+			answered[d.RunID] = true
+		}
+	}
+	out := make([]runJSON, len(runs))
+	for i, r := range runs {
+		out[i] = runJSON{AgentRun: r}
+		if r.Status != "waiting_human" || r.ID != activeID {
+			continue
+		}
+		q, hasRow := byRun[r.ID]
+		if !hasRow {
+			if answered[r.ID] {
+				continue
+			}
+		}
+		if q == "" {
+			q = firstNonEmptyPtr(r.Feedback, r.Notes)
+		}
+		out[i].OpenQuestion = &q
+	}
+	return out, nil
+}
+
+func firstNonEmptyPtr(ps ...*string) string {
+	for _, p := range ps {
+		if p != nil && *p != "" {
+			return *p
+		}
+	}
+	return ""
 }

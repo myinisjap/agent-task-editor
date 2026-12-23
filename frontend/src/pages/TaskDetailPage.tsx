@@ -1027,6 +1027,7 @@ export default function TaskDetailPage() {
           setRejectNote={setRejectNote}
           onReject={handleReject}
           onApprove={handleApprove}
+          onOpenLogs={() => setActiveTab('logs')}
           canApprove={humanActions.canApprove}
           canReject={humanActions.canReject}
           actionError={actionError}

@@ -892,6 +892,7 @@ using the same matcher the importer/scheduler call at runtime.
 ### `GET /tasks/{id}/runs`
 List a page of agent runs for a task (newest first) — cursor-paginated on
 `(created_at, id)`, the same convention as `GET /tasks`.
+Each run also carries `open_question`: the unanswered question while the run is the task's active `waiting_human` run (`""` when no text was given), `null` otherwise. The same field is on `GET /tasks/{id}/runs/{run_id}`.
 
 Query params:
 
@@ -1507,7 +1508,7 @@ decision_id, pr_url?, undoable, changed?`; `changed` is the diff size `{files, a
 ```
 
 - `waiting_human` — the task's active run is `waiting_human`; `run_id` and
-  `message` (run feedback, else notes) are set when present.
+  `message` are set when present. `message` is the open question: the agent's question for `escalation_reason` `agent_question`, or the system's reason text for other escalations (turn limit, budget, repeated failures), falling back to the run's feedback, then notes, when none is stored. An answered question, or one whose run is no longer the task's active run, is not reported.
 - `change_set_partial` — reported on a multi-repo **parent** (ADR 0041): at least one foreign child's PR is merged and another failed (PR closed unmerged, or never landed after a permanent push/PR failure). Item carries `message` and `change_set: { merged: [...], failed: [...] }`, each entry `{ task_id, title, repo_id, pr_url?, state }` with `state` `pr_merged`, `pr_closed` or `land_failed`. Shown even when the parent is paused or terminal. ATE never reverts merged work; rerun the failed child or archive it to clear.
 - Design gate: a `human_gate`/`auto_approving` item on a `design_gate` label with at least one revision also carries `design: { revision, docs, mockups, proposed_tasks }` (latest revision; docs = markdown files, mockups = html/image files). Task objects carry a derived `design_revision_number` (latest revision, `0` when none).
 - `pr_conflict` — `git_state` is `pr_open` and `pr_mergeable` is `conflicting`.

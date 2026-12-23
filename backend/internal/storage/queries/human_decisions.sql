@@ -21,3 +21,17 @@ ORDER BY d.replied_at ASC, d.run_id ASC;
 INSERT INTO task_human_decisions (run_id, task_id, label, escalation_reason, question, reply, reply_run_id, replied_at, kind, actor)
 VALUES (?1, ?2, ?3, 'steer', ?4, ?5, ?6, CURRENT_TIMESTAMP, 'steer', ?7)
 ON CONFLICT(run_id) DO UPDATE SET reply = excluded.reply, reply_run_id = excluded.reply_run_id, replied_at = CURRENT_TIMESTAMP, kind = 'steer', actor = excluded.actor;
+
+-- name: ListOpenHumanQuestions :many
+SELECT d.run_id, d.task_id, d.escalation_reason, d.question, d.asked_at
+FROM task_human_decisions d
+JOIN tasks t ON t.active_agent_run_id = d.run_id
+JOIN agent_runs r ON r.id = d.run_id
+WHERE d.reply IS NULL AND d.kind = 'reply' AND r.status = 'waiting_human';
+
+-- name: ListOpenHumanQuestionsForTask :many
+SELECT d.run_id, d.task_id, d.escalation_reason, d.question, d.asked_at
+FROM task_human_decisions d
+JOIN tasks t ON t.active_agent_run_id = d.run_id
+JOIN agent_runs r ON r.id = d.run_id
+WHERE d.task_id = ?1 AND d.reply IS NULL AND d.kind = 'reply' AND r.status = 'waiting_human';
