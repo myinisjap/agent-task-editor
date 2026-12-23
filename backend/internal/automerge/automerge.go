@@ -217,6 +217,9 @@ func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, tas
 	if task.CurrentAgentRunID != nil && *task.CurrentAgentRunID != "" {
 		run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 		if err == nil {
+			if run.FinalizingSince != nil {
+				in.HasLiveRun = true
+			}
 			switch run.Status {
 			case liveRunStatusPending, liveRunStatusRunning, liveRunStatusWaitingHum:
 				in.HasLiveRun = true

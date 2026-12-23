@@ -11445,6 +11445,11 @@ export interface components {
             experiment_arm?: "control" | "candidate" | null;
             /** @enum {string} */
             status: "pending" | "running" | "completed" | "failed" | "waiting_human" | "cancelled" | "interrupted";
+            /**
+             * Format: date-time
+             * @description Set while the server finishes a run the agent has already ended (safety-net commit, verify command, label move). The task is still busy: move, rerun, delete and archive return 409, and Stop cancels verification.
+             */
+            finalizing_since?: string | null;
             feedback?: string | null;
             /** @description Free-form info the agent stored for this run (via the MCP store_info tool); null when none. */
             stored_info?: string | null;

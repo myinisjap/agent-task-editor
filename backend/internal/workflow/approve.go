@@ -57,7 +57,15 @@ func TaskRunIsLive(ctx context.Context, q RunGetter, task gen.Task) bool {
 	if err != nil {
 		return false
 	}
-	return RunLiveStatuses[run.Status]
+	return RunRowIsLive(run)
+}
+
+// RunRowIsLive reports whether a run row is live: pending/running, or still
+// being finalized by the server (safety-net commit, verify command, label
+// move) as marked by finalizing_since, even though its status is already
+// terminal.
+func RunRowIsLive(run gen.AgentRun) bool {
+	return RunLiveStatuses[run.Status] || run.FinalizingSince != nil
 }
 
 // HumanPathTarget returns the destination label of the human transition with

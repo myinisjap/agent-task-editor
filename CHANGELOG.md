@@ -32,6 +32,7 @@ triggers the "Release" workflow the same way.
   ```
   Notes: the compose files now pass `UPLOAD_DIR`/`SKILLS_DIR` through from `.env` (default `/data/uploads`, `/data/skills`), so a host path set there is now used inside the container; non-Docker installs with files in the old working-directory `uploads`/`skills` folder get them copied next to the database on startup (old folder kept). `docs/backup.md` now states that `VACUUM INTO` snapshots do not include uploads or skills.
 - Task image attachments (`.task_attachments/`) are no longer committed to task branches/PRs: ate adds them to the repo's git `info/exclude` (resolved via git, so linked worktrees work) and the safety-net commit unstages them even if force-added; repos that already track that folder are left alone. The worktree-dir exclude now also resolves the path via git.
+- A task is now treated as busy until its verify command and the resulting label move finish. Previously the run showed completed while verification ran, so Re-run, Move, Delete and Archive were accepted, and Re-run could start a second agent in the same worktree. Stop now cancels a running verify command, including its child processes. Steer is refused while verifying (`agent_runs.finalizing_since`).
 
 ### Changed
 

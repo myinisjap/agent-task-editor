@@ -2734,6 +2734,7 @@ components:
         experiment_id: { type: string, nullable: true, description: "A/B experiment the run belonged to; null when none." }
         experiment_arm: { type: string, nullable: true, enum: [control, candidate], description: "Experiment arm; candidate runs have a null agent_config_version until the experiment is promoted." }
         status:           { type: string, enum: [pending, running, completed, failed, waiting_human, cancelled, interrupted] }
+        finalizing_since: { type: string, format: date-time, nullable: true, description: "Set while the server finishes a run the agent has already ended (safety-net commit, verify command, label move). The task is still busy: move, rerun, delete and archive return 409, and Stop cancels verification." }
         feedback:         { type: string, nullable: true }
         stored_info:      { type: string, nullable: true, description: "Free-form info the agent stored for this run (via the MCP store_info tool); null when none." }
         notes:            { type: string, nullable: true, description: "Human/agent notes attached to the run; null when none." }

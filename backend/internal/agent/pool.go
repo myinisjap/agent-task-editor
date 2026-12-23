@@ -193,6 +193,9 @@ type runControl struct {
 	startedAt time.Time
 	// steer is the pending steering request (set under Pool.mu before cancel).
 	steer *SteerRequest
+	// finalizing is set once the agent has exited and the server is persisting,
+	// verifying and moving the task; steering is refused from then on.
+	finalizing atomic.Bool
 }
 
 // NewPool creates a new pool. Call Start to begin accepting jobs.
@@ -583,6 +586,19 @@ func (p *Pool) run(ctx context.Context, job Job) {
 		}
 	}
 
+	// Mark the run live-until-finalized before its status goes terminal, so
+	// liveness checks see no gap while commit, verify and the label move run.
+	bg := context.WithoutCancel(ctx)
+	if err := p.q.SetAgentRunFinalizing(bg, job.RunID); err != nil {
+		log.Warn("pool: mark run finalizing failed", "err", err)
+	}
+	rc.finalizing.Store(true)
+	defer func() {
+		if err := p.q.ClearAgentRunFinalizing(bg, job.RunID); err != nil {
+			log.Warn("pool: clear run finalizing failed", "err", err)
+		}
+	}()
+
 	finalStatus := p.persistRunResult(ctx, job, &result, startedAt, log)
 
 	if ingested != nil && p.pub != nil {
@@ -611,6 +627,11 @@ func (p *Pool) run(ctx context.Context, job Job) {
 		}
 	}
 
+	if reason, ok := cancelledBy(rc, ctx); ok {
+		p.handleCancelled(job, result, startedAt, reason)
+		return
+	}
+
 	// Resolve outcome → next label via workflow transitions.
 	var resolvedLabel string
 	if finalStatus == "completed" && result.Outcome != "" {
@@ -634,6 +655,9 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	}
 
 	p.applyTerminalTransition(ctx, job, result, finalStatus, resolvedLabel, log)
+	if err := p.q.ClearAgentRunFinalizing(bg, job.RunID); err != nil {
+		log.Warn("pool: clear run finalizing failed", "err", err)
+	}
 
 	if !design && finalStatus == "completed" && result.Outcome == "success" && resolvedLabel != "" {
 		p.maybeCapturePreview(ctx, job, resolvedLabel, log)
@@ -1328,7 +1352,7 @@ func (p *Pool) Steer(runID string, req SteerRequest) bool {
 	}
 	p.mu.Lock()
 	rc := p.running[runID]
-	if rc == nil || rc.cancelled.Load() {
+	if rc == nil || rc.cancelled.Load() || rc.finalizing.Load() {
 		p.mu.Unlock()
 		return false
 	}
