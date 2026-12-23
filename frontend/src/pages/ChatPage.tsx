@@ -382,9 +382,15 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
         if (typeof e.data === 'string') term.write(e.data)
         else term.write(new Uint8Array(e.data))
       }
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null }
         if (closedByUs) return
+        // 4001: the server could not start the CLI (e.g. the provider config's
+        // credentials are unusable) and already wrote why. Retrying would loop.
+        if (ev.code === 4001) {
+          term.write('\r\nFix the provider config, then reload to retry.\r\n')
+          return
+        }
         reconnectTimer = setTimeout(connect, 2000)
       }
     }

@@ -35,14 +35,23 @@ import (
 type ChatMCPProvisioner func(provider, sessionID, workDir string) (args []string, env []string, cleanup func(), err error)
 
 // EnvAllowlistFunc returns the allowlisted subset of the backend's own
-// environment for the given provider — the base env for that provider's CLI
-// subprocess. Injected from cmd/server with providers.EnvAllowlistFor so
-// this package stays free of provider-specific allowlists, mirroring
-// ChatMCPProvisioner above. A nil func (the zero value) falls back to
-// os.Environ() for backward compatibility with any caller that doesn't wire
-// it up — see the doc comment on TerminalManager.EnvAllowlist for why this
-// should always be set in production.
+// environment for the given provider (used by the login terminal).
 type EnvAllowlistFunc func(provider string) []string
+
+// ChatEnvFunc builds the full CLI environment for a chat session: the
+// provider's allowlisted server env merged with the provider config's env
+// (cfgEnv), with the same credential rules as task runs. Injected from
+// cmd/server with providers.ProviderEnv so this package stays free of
+// provider-specific code. An error means the config's credentials cannot be
+// used; the chat must not start (and must not fall back to the server account).
+type ChatEnvFunc func(provider string, cfgEnv map[string]string) ([]string, error)
+
+// ChatStartError is returned by Attach when the chat could not be started for a
+// reason the user can act on (e.g. the config's credentials are unusable). The
+// message never contains credential values.
+type ChatStartError struct{ Reason string }
+
+func (e *ChatStartError) Error() string { return e.Reason }
 
 // TerminalManager runs interactive CLI sessions in a PTY, one live process per
 // chat session. Unlike the task Pool (headless `-p` runs), the process stays
@@ -62,15 +71,11 @@ type TerminalManager struct {
 	// session's CLI. Nil disables the feature (no change to the launched CLI).
 	ChatMCP ChatMCPProvisioner
 
-	// EnvAllowlist, when set, scopes each session's CLI subprocess env to
-	// that provider's allowlist (see providers.EnvAllowlistFor) instead of
-	// the backend's full os.Environ() — closing the same backend-secret-leak
-	// path (API_TOKEN, DB creds, etc. otherwise visible to
-	// `env`/`printenv` inside the CLI's Bash tool) that the headless runners
-	// were scoped against in #321. Wired from cmd/server with
-	// providers.EnvAllowlistFor; nil (e.g. in tests that don't set it) falls
-	// back to os.Environ() for backward compatibility.
-	EnvAllowlist EnvAllowlistFunc
+	// ChatEnv builds each new session's CLI env (server allowlist + provider
+	// config env + credential rules). Called once per process start, not on
+	// reattach: a running chat keeps the env it started with. Nil (tests only)
+	// falls back to os.Environ() ignoring the config env.
+	ChatEnv ChatEnvFunc
 
 	// MaxSessions caps the number of concurrent PTY subprocesses this manager
 	// will keep alive at once. Each session holds a live subprocess plus a
@@ -138,7 +143,7 @@ var ErrTooManySessions = errors.New("too many concurrent terminal sessions")
 //
 // Only one connection may be attached at a time; a second attach to the same
 // session takes over output (the previous writer is dropped).
-func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
+func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provider, model string, cfgEnv map[string]string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
 	// Prep runs BEFORE ensure() and its manager-wide lock — mise install / uv
 	// venv can take real time (cold installs), and ensure() holds m.mu for
 	// its whole body, so running prep inside it (or under the lock at all)
@@ -146,7 +151,22 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	// takes. Only needed for a session that isn't already running (an
 	// already-live process keeps whatever toolchain it started with); skip
 	// pins entirely otherwise so a reattach never re-runs mise/uv.
+	var baseEnv []string
 	if !m.isRunning(sessionID) {
+		var eerr error
+		baseEnv, eerr = m.chatEnv(provider, cfgEnv)
+		if eerr != nil {
+			return &ChatStartError{Reason: eerr.Error()}
+		}
+		if provider == "claude" {
+			if key := strings.TrimSpace(cfgEnv["ANTHROPIC_API_KEY"]); key != "" {
+				// See terminal_claude_apikey.go: without this the CLI asks
+				// whether to use the key, and "No" falls back to the server login.
+				if perr := preapproveClaudeAPIKey(baseEnv, key); perr != nil {
+					slog.Warn("chat: could not pre-approve the config API key for claude; it may ask to confirm it", "session_id", sessionID, "err", perr)
+				}
+			}
+		}
 		if err := prepareChatRuntime(ctx, repoID, pins); err != nil {
 			return fmt.Errorf("chat runtime prep failed: %w", err)
 		}
@@ -154,7 +174,7 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 		pins = nil
 	}
 
-	s, err := m.ensure(sessionID, repoPath, provider, model, resume, repoID, pins)
+	s, err := m.ensure(sessionID, repoPath, provider, model, resume, repoID, pins, baseEnv)
 	if err != nil {
 		return err
 	}
@@ -229,6 +249,14 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	}
 }
 
+// chatEnv builds the base CLI env for a new session (see ChatEnvFunc).
+func (m *TerminalManager) chatEnv(provider string, cfgEnv map[string]string) ([]string, error) {
+	if m.ChatEnv == nil {
+		return os.Environ(), nil
+	}
+	return m.ChatEnv(provider, cfgEnv)
+}
+
 // isRunning reports whether sessionID already has a live process, without
 // starting one — used by Attach to decide whether runtime pins need
 // (re-)preparing before ensure() is called.
@@ -245,10 +273,11 @@ func (m *TerminalManager) isRunning(sessionID string) bool {
 // prepareChatRuntime before this is called) wraps the launch command with
 // `mise x` exactly like providers.applyRuntime does for headless task runs —
 // see applyChatRuntime.
-func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin) (*ptySession, error) {
+func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, baseEnv []string) (*ptySession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.sessions[sessionID]; ok {
+		// Already running: keeps the env it started with (baseEnv ignored).
 		return s, nil
 	}
 
@@ -281,19 +310,13 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 		return nil, err
 	}
 
-	// Base env: the provider's allowlisted subset of the backend's own
-	// environment (see EnvAllowlist doc comment / #321), not the full
-	// os.Environ() — a chat session's CLI has the same Bash access as a
-	// headless run, so it must not be able to read backend-only secrets
-	// (API_TOKEN, DB creds, etc.) via `env`/`printenv`/
-	// /proc/self/environ either. Falls back to os.Environ() only when
-	// EnvAllowlist isn't wired up (e.g. some tests), to avoid silently
-	// breaking callers that haven't set it.
-	var baseEnv []string
-	if m.EnvAllowlist != nil {
-		baseEnv = m.EnvAllowlist(provider)
-	} else {
-		baseEnv = os.Environ()
+	// Base env (server allowlist + provider config env + credential rules) was
+	// built by Attach via ChatEnv; see chatEnv.
+	if baseEnv == nil {
+		var eerr error
+		if baseEnv, eerr = m.chatEnv(provider, nil); eerr != nil {
+			return fail(&ChatStartError{Reason: eerr.Error()})
+		}
 	}
 	// Advertise a color-capable terminal. The backend process has no TERM in the
 	// container, so without this the PTY inherits an empty TERM and many CLIs

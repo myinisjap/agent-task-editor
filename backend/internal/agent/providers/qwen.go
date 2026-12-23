@@ -306,11 +306,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	// system settings file (QWEN_CODE_SYSTEM_SETTINGS_PATH, set below).
 	env := mergeEnv(providerBaseEnv(qwenEnvAllowlist), input.AgentConfig.Env)
 	env = withDesignEnv(env, input)
-	if envOverridesKey(input.AgentConfig.Env, "OPENAI_BASE_URL") {
-		// Custom endpoint from the provider config: don't send the backend's
-		// own inherited OpenAI key there (a key the config supplies is kept).
-		env = dropInheritedEnv(env, input.AgentConfig.Env, "OPENAI_API_KEY")
-	}
+	env, _ = CredentialEnv("qwen_code", env, input.AgentConfig.Env, CLIEnvOptions{})
 	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1")
 
 	// Per-run system settings (override user/project settings). Appended last

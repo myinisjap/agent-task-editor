@@ -1135,10 +1135,18 @@ environment.
 
 This scoping also covers the **interactive chat terminal** — the
 `/chat/sessions/{id}/terminal` WebSocket that runs a live `claude`/`codex`/
-`qwen`/`opencode` process in a PTY per chat session (`agent.TerminalManager`
-in `backend/internal/agent/terminal.go`). It has the same Bash access as a
-headless run, so it is launched with the same per-provider allowlist rather
-than the backend's full environment.
+`qwen`/`opencode`/`agy` process in a PTY per chat session
+(`agent.TerminalManager`). It has the same Bash access as a headless run, so it
+is launched with the same per-provider allowlist rather than the backend's full
+environment, **plus the provider config's `env`**, built by the same code and
+with the same credential rules as task runs (a custom base URL or the config's
+own credentials withhold the server's key). A chat process that is already
+running keeps the environment it started with; one that is started again (idle
+reap, Stop, server restart) uses the current config. If the config's
+credentials cannot be read, the chat fails with a message (WebSocket close code
+4001) instead of falling back to the server's account. "Model from env" (empty
+model) works as in tasks: no `--model` is passed and the CLI reads the model
+variable from that env.
 
 **`env` values are write-only over the HTTP API.** `GET`/list responses for
 provider configs (`/api/v1/provider-configs`), and every place a provider

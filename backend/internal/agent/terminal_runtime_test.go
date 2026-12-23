@@ -311,7 +311,7 @@ func TestTerminalManager_Attach_NoPinsNeverWraps(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", false, "repo-1", nil, conn)
+		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", nil, false, "repo-1", nil, conn)
 	}))
 	defer srv.Close()
 

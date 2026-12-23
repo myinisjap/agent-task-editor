@@ -34,7 +34,7 @@ func terminalTestHandler(t *testing.T, m *TerminalManager, sessionID, repoDir st
 			return
 		}
 		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", false, "", nil, conn)
+		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", nil, false, "", nil, conn)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestTerminalManager_ChatMCPInjectsEnv(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", false, "", nil, conn)
+		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", nil, false, "", nil, conn)
 	}))
 	defer srv.Close()
 
@@ -236,9 +236,9 @@ func TestTerminalManager_EnvAllowlistScopesSubprocessEnv(t *testing.T) {
 	defer m.Stop(sessionID)
 
 	var gotProvider string
-	m.EnvAllowlist = func(provider string) []string {
+	m.ChatEnv = func(provider string, _ map[string]string) ([]string, error) {
 		gotProvider = provider
-		return []string{"ATE_TERMINAL_TEST_ALLOWED=yes"}
+		return []string{"ATE_TERMINAL_TEST_ALLOWED=yes"}, nil
 	}
 
 	orig := buildTerminalCommand
@@ -252,7 +252,7 @@ func TestTerminalManager_EnvAllowlistScopesSubprocessEnv(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", false, "", nil, conn)
+		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", nil, false, "", nil, conn)
 	}))
 	defer srv.Close()
 
@@ -271,7 +271,7 @@ func TestTerminalManager_EnvAllowlistScopesSubprocessEnv(t *testing.T) {
 	}
 	out := readUntil(t, ctx, conn, "ALLOWED=yes")
 	if !strings.Contains(out, "ALLOWED=yes") {
-		t.Errorf("EnvAllowlist's env did not reach the PTY; got:\n%s", out)
+		t.Errorf("ChatEnv env did not reach the PTY; got:\n%s", out)
 	}
 
 	// The backend-only secret must NOT reach the PTY.
@@ -284,7 +284,7 @@ func TestTerminalManager_EnvAllowlistScopesSubprocessEnv(t *testing.T) {
 	}
 
 	if gotProvider != "claude" {
-		t.Errorf("EnvAllowlist called with provider=%q, want claude", gotProvider)
+		t.Errorf("ChatEnv called with provider=%q, want claude", gotProvider)
 	}
 }
 
@@ -303,7 +303,7 @@ func TestTerminalManager_MaxSessionsCapsNewSessionsOnly(t *testing.T) {
 	repoDir := t.TempDir()
 
 	// First session starts fine (0 < cap 1).
-	s1, err := m.ensure("sess-1", repoDir, "claude", "", false, "", nil)
+	s1, err := m.ensure("sess-1", repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("first session should start under the cap: %v", err)
 	}
@@ -313,13 +313,13 @@ func TestTerminalManager_MaxSessionsCapsNewSessionsOnly(t *testing.T) {
 	}
 
 	// A second, *new* session is refused: starting it would exceed the cap.
-	if _, err := m.ensure("sess-2", repoDir, "claude", "", false, "", nil); !errors.Is(err, ErrTooManySessions) {
+	if _, err := m.ensure("sess-2", repoDir, "claude", "", false, "", nil, nil); !errors.Is(err, ErrTooManySessions) {
 		t.Fatalf("expected ErrTooManySessions for a new session over the cap, got %v", err)
 	}
 
 	// Reattaching to the *existing* session (sess-1) must still succeed even
 	// though the manager is at capacity.
-	if _, err := m.ensure("sess-1", repoDir, "claude", "", false, "", nil); err != nil {
+	if _, err := m.ensure("sess-1", repoDir, "claude", "", false, "", nil, nil); err != nil {
 		t.Fatalf("reattach to an existing session must never be refused by the cap: %v", err)
 	}
 }
@@ -337,11 +337,11 @@ func TestTerminalManager_ReapIdleOnceStopsDetachedSessionsPastTimeout(t *testing
 
 	repoDir := t.TempDir()
 
-	idle, err := m.ensure("idle-sess", repoDir, "claude", "", false, "", nil)
+	idle, err := m.ensure("idle-sess", repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure idle-sess: %v", err)
 	}
-	fresh, err := m.ensure("fresh-sess", repoDir, "claude", "", false, "", nil)
+	fresh, err := m.ensure("fresh-sess", repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure fresh-sess: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestTerminalManager_ReapIdleOnceDisabledByDefault(t *testing.T) {
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
-	s, err := m.ensure("never-idle", repoDir, "claude", "", false, "", nil)
+	s, err := m.ensure("never-idle", repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestTerminalManager_OutputPumpDeleteIsOwnerScoped(t *testing.T) {
 	repoDir := t.TempDir()
 	const sessionID = "owner-scoped-sess"
 
-	oldSession, err := m.ensure(sessionID, repoDir, "claude", "", false, "", nil)
+	oldSession, err := m.ensure(sessionID, repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure (old): %v", err)
 	}
@@ -438,7 +438,7 @@ func TestTerminalManager_OutputPumpDeleteIsOwnerScoped(t *testing.T) {
 	// delete before we insert the new session under the same id.
 	time.Sleep(20 * time.Millisecond)
 
-	newSession, err := m.ensure(sessionID, repoDir, "claude", "", false, "", nil)
+	newSession, err := m.ensure(sessionID, repoDir, "claude", "", false, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure (new): %v", err)
 	}
@@ -491,7 +491,7 @@ func TestTerminalManager_AttachUnblocksOnProcessExit(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", false, "", nil, conn)
+		_ = m.Attach(r.Context(), sessionID, repoDir, "claude", "", nil, false, "", nil, conn)
 		close(attachReturned)
 	}))
 	defer srv.Close()
@@ -572,7 +572,7 @@ func TestTerminalManager_StopKillsChildProcesses(t *testing.T) {
 	}
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
-	if _, err := m.ensure("kill-sess", tmp, "claude", "", false, "", nil); err != nil {
+	if _, err := m.ensure("kill-sess", tmp, "claude", "", false, "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	var childPid int
@@ -603,4 +603,91 @@ func TestTerminalManager_StopKillsChildProcesses(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("child %d still alive after Stop", childPid)
+}
+
+func waitScrollback(t *testing.T, s *ptySession, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		out := string(s.scrollback)
+		s.mu.Unlock()
+		if strings.Contains(out, want) {
+			return out
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q", want)
+	return ""
+}
+
+// A provider config's env must not undo the vars the terminal forces.
+func TestTerminalManager_ForcedVarsWinOverConfigEnv(t *testing.T) {
+	m := NewTerminalManager()
+	m.ChatEnv = func(string, map[string]string) ([]string, error) {
+		return []string{"PATH=" + os.Getenv("PATH"), "TERM=dumb", "DISABLE_AUTOUPDATER=0", "ANTHROPIC_MODEL=m-1"}, nil
+	}
+	orig := buildTerminalCommand
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) {
+		return "sh", []string{"-c", `echo "T=$TERM U=$DISABLE_AUTOUPDATER M=$ANTHROPIC_MODEL END"; exec cat`}, nil
+	}
+	t.Cleanup(func() { buildTerminalCommand = orig })
+	s, err := m.ensure("forced", t.TempDir(), "claude", "", false, "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop("forced")
+	out := waitScrollback(t, s, "END")
+	if !strings.Contains(out, "T=xterm-256color U=1 M=m-1 END") {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestTerminalManager_ChatEnvErrorStartsNothing(t *testing.T) {
+	m := NewTerminalManager()
+	m.ChatEnv = func(string, map[string]string) ([]string, error) { return nil, errors.New("no usable login") }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*"}})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+		aerr := m.Attach(r.Context(), "env-err", t.TempDir(), "claude", "", map[string]string{"K": "secret"}, false, "", nil, conn)
+		var se *ChatStartError
+		if !errors.As(aerr, &se) || strings.Contains(se.Reason, "secret") {
+			t.Errorf("Attach err = %v", aerr)
+		}
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = conn.Read(ctx)
+	if m.isRunning("env-err") {
+		t.Fatal("process started despite env error")
+	}
+}
+
+func TestTerminalManager_ReattachKeepsRunningEnv(t *testing.T) {
+	m := NewTerminalManager()
+	calls := 0
+	m.ChatEnv = func(string, map[string]string) ([]string, error) {
+		calls++
+		return os.Environ(), nil
+	}
+	orig := buildTerminalCommand
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
+	t.Cleanup(func() { buildTerminalCommand = orig })
+	s1, err := m.ensure("keep", t.TempDir(), "claude", "", false, "", nil, []string{"A=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop("keep")
+	s2, err := m.ensure("keep", t.TempDir(), "claude", "", false, "", nil, []string{"A=2"})
+	if err != nil || s1 != s2 || calls != 0 {
+		t.Fatalf("reattach should reuse the process: err=%v same=%v calls=%d", err, s1 == s2, calls)
+	}
 }
