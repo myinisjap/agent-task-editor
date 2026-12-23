@@ -64,6 +64,10 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel})))
 
+	if strings.TrimSpace(os.Getenv("GITEA_HOST")) != "" {
+		slog.Warn("GITEA_HOST is set: Gitea is not supported yet. The Gitea integration is incomplete, and auto-merge is disabled for Gitea repos")
+	}
+
 	cfgPath := os.Getenv("CONFIG_FILE")
 	// Decide whether agent subprocesses run as a separate unprivileged user
 	// (must precede anything that spawns an agent). Never fails startup.

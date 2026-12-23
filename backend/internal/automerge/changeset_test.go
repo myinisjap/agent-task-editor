@@ -93,7 +93,7 @@ func (f *csFixture) assessC(t *testing.T) automerge.Decision {
 	ctx := context.Background()
 	c, _ := f.q.GetTask(ctx, f.c.ID)
 	ff := &fakeForge{checks: green()}
-	d, err := automerge.Reconcile(ctx, f.q, nil, nil, automerge.ForgeSource{Forge: ff, RepoName: "o/c"}, c, f.repoC, openHead())
+	d, err := automerge.Reconcile(ctx, f.q, nil, nil, automerge.ForgeSource{Forge: ff, RepoName: "o/c"}, nil, c, f.repoC, openHead())
 	if err != nil {
 		t.Fatal(err)
 	}

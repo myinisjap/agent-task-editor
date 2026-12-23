@@ -56,6 +56,8 @@ const (
 	ReasonNoChecks         = "no_checks"
 	ReasonHeadMoved        = "head_moved"
 	ReasonMergeRefused     = "merge_refused"
+	// ReasonForgeUnsupported: the repo's forge is not supported for auto-merge (Gitea).
+	ReasonForgeUnsupported = "forge_unsupported"
 	// ReasonChangeSetOrder: a predecessor in the change set has not merged yet.
 	ReasonChangeSetOrder = "change_set_order"
 	// ReasonChangeSetSiblingFailed: a sibling PR is closed unmerged or failing.
@@ -98,7 +100,11 @@ type Input struct {
 	NoChecksSettled bool
 	// ChangeSet holds stored change-set facts (zero for single-repo tasks).
 	ChangeSet ChangeSetFacts
+	// ForgeUnsupported is the forge's UnsupportedReason ("" = supported).
+	ForgeUnsupported string
 }
+
+func unsupportedMessage(msg string) string { return "Auto-merge is not available: " + msg }
 
 // Mode returns the repo's effective mode (empty reads as off).
 func Mode(r gen.Repo) string {
@@ -123,6 +129,9 @@ func Method(r gen.Repo) forge.MergeMethod {
 func Precheck(in Input) Decision {
 	if Mode(in.Repo) != ModeWhenGreen || in.Task.Archived != 0 || in.Task.Branch == "" || in.PR.Number == 0 || in.PR.State != "pr_open" {
 		return Decision{}
+	}
+	if in.ForgeUnsupported != "" {
+		return blocked(ReasonForgeUnsupported, unsupportedMessage(in.ForgeUnsupported))
 	}
 	switch {
 	case in.Task.Paused != 0:
@@ -203,8 +212,8 @@ type Source interface {
 
 // Assess gathers the inputs for a task's PR and evaluates them, making forge
 // calls only when the local preconditions already pass.
-func Assess(ctx context.Context, q *gen.Queries, src Source, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
-	in := Input{Task: task, Repo: repo, PR: head}
+func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
+	in := Input{Task: task, Repo: repo, PR: head, ForgeUnsupported: forge.UnsupportedReason(fg)}
 	if task.CurrentAgentRunID != nil && *task.CurrentAgentRunID != "" {
 		run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
 		if err == nil {
@@ -255,8 +264,8 @@ type Publisher interface {
 // Reconcile assesses the task's PR, records the verdict for the UI and, when
 // the PR is eligible, enqueues the merge through the outbox. Called by ghsync
 // on every PR refresh. Returns the decision.
-func Reconcile(ctx context.Context, q *gen.Queries, enq Enqueuer, pub Publisher, src Source, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
-	d, err := Assess(ctx, q, src, task, repo, head)
+func Reconcile(ctx context.Context, q *gen.Queries, enq Enqueuer, pub Publisher, src Source, fg forge.Forge, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
+	d, err := Assess(ctx, q, src, fg, task, repo, head)
 	if err != nil {
 		return d, err
 	}
@@ -320,6 +329,8 @@ func (s ForgeSource) PRReviews(ctx context.Context, n int) ([]forge.Review, erro
 //   - The forge refused (branch protection, required review): a Permanent error
 //     carrying the forge's explanation, so the task shows up in Needs you with
 //     Retry/Dismiss instead of looping.
+//   - The forge is not supported (Gitea): no merge, nil (no retry); the task
+//     shows reason forge_unsupported.
 //   - Transient errors are returned as-is and retried with backoff.
 //
 // A successful merge is recorded in label history (actor auto-merge); the
@@ -329,6 +340,17 @@ func Merge(ctx context.Context, q *gen.Queries, pub Publisher, f forge.Forge, re
 		return nil
 	}
 	log := slog.With("component", "automerge", "task_id", task.ID)
+	if msg := forge.UnsupportedReason(f); msg != "" {
+		log.Warn("auto-merge refused: forge not supported", "forge", f.Name())
+		headSHA := ""
+		if row, err := q.GetTaskAutoMerge(ctx, task.ID); err == nil {
+			headSHA = row.HeadSha
+		}
+		_ = q.UpsertTaskAutoMerge(ctx, gen.UpsertTaskAutoMergeParams{TaskID: task.ID, State: StateWaiting,
+			Reason: ReasonForgeUnsupported, Message: unsupportedMessage(msg), HeadSha: headSHA})
+		publishUpdated(pub, task.ID)
+		return nil
+	}
 	head, err := f.PRHead(ctx, repoName, task.Branch)
 	if err != nil {
 		return fmt.Errorf("get PR head: %w", err)
@@ -336,7 +358,7 @@ func Merge(ctx context.Context, q *gen.Queries, pub Publisher, f forge.Forge, re
 	if head.State != "pr_open" || head.Number == 0 {
 		return nil
 	}
-	d, err := Assess(ctx, q, ForgeSource{Forge: f, RepoName: repoName}, task, repo, head)
+	d, err := Assess(ctx, q, ForgeSource{Forge: f, RepoName: repoName}, f, task, repo, head)
 	if err != nil {
 		return err
 	}

@@ -139,6 +139,19 @@ type CheckDetailer interface {
 	FailedCheckDetail(ctx context.Context, repoName string, c Check, maxBytes int) (CheckDetail, error)
 }
 
+// Unsupported is an OPTIONAL interface a Forge implements when its integration
+// exists but is not supported yet. Features that can do damage (auto-merge)
+// refuse to run on such forges.
+type Unsupported interface{ UnsupportedReason() string }
+
+// UnsupportedReason returns f's not-supported message, or "" when f is nil or supported.
+func UnsupportedReason(f Forge) string {
+	if u, ok := f.(Unsupported); ok {
+		return u.UnsupportedReason()
+	}
+	return ""
+}
+
 // MergeMethod is how a PR/MR is merged.
 type MergeMethod string
 

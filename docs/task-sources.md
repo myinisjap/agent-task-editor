@@ -1,8 +1,15 @@
-# Task Sources — Issue Import (GitHub / Gitea)
+# Task Sources — Issue Import (GitHub; Gitea not supported yet)
+
+> **Gitea is not supported yet.** The Gitea code exists but is incomplete and
+> unsupported. Known problems: PR review comments are not ingested, PR
+> checks/signals can be misread, and private HTTPS clones can fail.
+> **Auto-merge is disabled on Gitea repos**: the server refuses it whatever the
+> repo's `auto_merge_mode` is. Do not rely on Gitea.
 
 Tasks are normally created by hand on the board, but they can also be
-**imported from an external tracker**. Two sources ship today: **GitHub
-Issues** and **Gitea Issues** (against a self-hosted Gitea instance). A
+**imported from an external tracker**. **GitHub Issues** is the
+supported source. A Gitea Issues importer also exists in the code, but Gitea
+is not supported yet. A
 background poller (`internal/tasksource`) sweeps every repo that has issue
 sync enabled, creates a board task for each matching open issue, and keeps
 existing tasks in step with their issue afterwards — see
@@ -12,9 +19,8 @@ Internally, issue import, PR-state sync (`internal/ghsync`), and PR
 creation/write-back all go through a `Forge` interface
 (`internal/forge`) rather than talking to a specific provider directly.
 GitHub (via its REST API, `internal/ghclient`) and Gitea (via its REST API,
-`internal/forge/gitea`) are the two implementations shipped today — every
-prerequisite below that's phrased in terms of GitHub applies equally to
-Gitea unless noted otherwise. The seam exists so an additional self-hosted
+`internal/forge/gitea`) are the two implementations in the code. GitHub is the supported one;
+Gitea is experimental and not supported yet. The seam exists so an additional self-hosted
 forge (e.g. GitLab) can be added as another `forge.Forge` implementation
 without changing `tasksource`/`ghsync`/write-back themselves. Tasks imported
 from a given forge carry that forge's name in `tasks.source` (`"github"` or
@@ -22,13 +28,13 @@ from a given forge carry that forge's name in `tasks.source` (`"github"` or
 per sweep based on which forge recognises its remote URL, so a single
 importer handles repos on either forge side by side.
 
-Gitea support is configured via environment variables rather than per-repo
+The (unsupported) Gitea integration is configured via environment variables rather than per-repo
 UI fields, since which Gitea instance(s) exist is host-level configuration,
 not something that varies per repo the way `issue_sync_label` does:
 
 | Env var | Meaning |
 |---|---|
-| `GITEA_HOST` | Required to enable Gitea support at all. Comma-separated host(s) this instance should recognise (e.g. `git.example.com` or `git.example.com,gitea.internal:3000`). With this unset, `GiteaIssues`/the Gitea `forge.Forge` are inert — no remotes match, and this is a safe no-op for anyone not running Gitea. |
+| `GITEA_HOST` | **Gitea is not supported yet.** Enables the incomplete Gitea integration (a startup warning is logged; auto-merge is disabled for Gitea repos). Comma-separated host(s) this instance should recognise (e.g. `git.example.com` or `git.example.com,gitea.internal:3000`). With this unset, `GiteaIssues`/the Gitea `forge.Forge` are inert — no remotes match, and this is a safe no-op for anyone not running Gitea. |
 | `GITEA_TOKEN` | A personal access token with repo read/write scope. |
 | `GITEA_BASE_URL` | Optional override for the API base URL (defaults to `https://<first GITEA_HOST>`) — set this if the instance's API is reached at a different scheme/host/port than what appears in git remote URLs. |
 
@@ -77,9 +83,8 @@ Two prerequisites are enforced when enabling:
 
 1. **`remote_url`** must be set and point at a recognised forge — GitHub
    (issues fetched via the GitHub REST API; same auth as PR sync: `GH_TOKEN`/`GITHUB_TOKEN` or `gh auth login`
-   or `GITHUB_TOKEN`), or a self-hosted Gitea instance whose host is listed
-   in `GITEA_HOST` (see above; issues fetched via Gitea's REST API using
-   `GITEA_TOKEN`).
+   or `GITHUB_TOKEN`), or (Gitea is not supported yet) a self-hosted Gitea instance whose host is listed
+   in `GITEA_HOST` (see above).
 2. **A workflow** must be assigned to the repo — imported issues become tasks
    in that workflow.
 
@@ -532,10 +537,10 @@ did not write. Off by default (`pr_review_enabled`); set on the repo edit form.
   COLLABORATOR; empty or unknown is rejected), optional forge label, skip
   drafts (default on). Bot authors and `ate-` head branches are always skipped.
 - **Trigger.** GitHub `pull_request` webhook (subscribe to *Pull requests*)
-  plus a polling sweep fallback. Gitea is polling only; draft comes from the
+  plus a polling sweep fallback. Gitea is not supported yet (polling only); draft comes from the
   `draft` field or a `WIP:`/`Draft:` title prefix, association from
   collaborator/owner checks.
-- **Dedupe and re-review.** One task per PR (`source=github_pr`/`gitea_pr`,
+- **Dedupe and re-review.** One task per PR (`source=github_pr`; `gitea_pr` exists but Gitea is not supported yet,
   `source_ref=owner/repo#N`). A new head commit moves the finished task back to
   `pr-review` and posts a new review listing resolved earlier findings.
 - **Workflow.** Seeded "PR review": `pr-review` (agent) -> `done`, plus
@@ -581,7 +586,7 @@ On every sweep, for each task with a resolved PR number, the syncer:
    capped at 6 KB per check and 12 KB total and fenced as
    `--- BEGIN CI LOG EXCERPT (untrusted command output) ---` / `--- END CI LOG EXCERPT ---`.
    This happens once per new failure set (never on repeat sweeps). A fetch
-   failure, a non-GHA link, or a Gitea repo falls back to the link-only form.
+   failure, a non-GHA link, or a Gitea repo (not supported yet) falls back to the link-only form.
    The token needs `actions:read` (fine-grained PATs: "Actions: read");
    without it the log call 403s and feedback stays link-only.
 4. **Checks whether the PR still merges cleanly** into its base branch
@@ -610,7 +615,7 @@ the loop. Feedback and comments from authors without write access are
 **dropped entirely, not fenced**: they never reach `task_review_comments` or
 the run's `Feedback` column at all. Each drop is logged
 (`ghsync: skipping ... from author without write access`) so an operator can
-see why expected feedback didn't show up. Gitea, which has no
+see why expected feedback didn't show up. Gitea (not supported yet), which has no
 `author_association`-equivalent API field, derives the same COLLABORATOR/NONE
 classification via a per-author collaborator-status check, mirroring how it
 already does this for issue comments.
@@ -688,7 +693,7 @@ By default the pipeline ends at "PR open" and you merge yourself. A repo can opt
 | `auto_merge_mode` | `off` (default) or `when_green` |
 | `auto_merge_method` | `squash` (default), `merge` or `rebase` |
 
-Auto-merge is per repo (there is no per-label switch). It is re-evaluated whenever the task's PR state is refreshed (GitHub webhook, or the polling fallback), never in its own loop. A PR is merged only when **all** of these hold: the PR was opened for the task's branch and is open; it is not a draft and the forge reports it mergeable (no conflicts); every check on the head commit has passed (none pending or failed); no reviewer's latest decisive review is "changes requested"; the task has no live agent run and is not paused, archived or marked `always_ask`. A repo that reports no checks at all is treated as having no CI after a ~3 minute grace period.
+Auto-merge is GitHub-only: on a Gitea repo (not supported yet) it never runs, whatever the repo setting, and the task shows reason `forge_unsupported` ("Auto-merge is not available: Gitea is not supported yet"). Auto-merge is per repo (there is no per-label switch). It is re-evaluated whenever the task's PR state is refreshed (GitHub webhook, or the polling fallback), never in its own loop. A PR is merged only when **all** of these hold: the PR was opened for the task's branch and is open; it is not a draft and the forge reports it mergeable (no conflicts); every check on the head commit has passed (none pending or failed); no reviewer's latest decisive review is "changes requested"; the task has no live agent run and is not paused, archived or marked `always_ask`. A repo that reports no checks at all is treated as having no CI after a ~3 minute grace period.
 
 The merge goes through the side-effect outbox and is pinned to the evaluated head SHA, so a push between the check and the merge fails safely and is simply re-evaluated. If the forge refuses (branch protection, a required review) the failure is not retried: it shows in **Needs you** with the forge's message and Retry/Dismiss. CI failures and conflicts keep flowing through the PR-feedback path above. After the merge, the normal merged-PR sync moves the task to its terminal label and cleans up. The merge is recorded in label history with trigger `human` and reserved actor `auto-merge` (also reserved in `API_TOKENS`); like `pr-feedback-sync` it is not counted as a human decision.
 
@@ -765,7 +770,7 @@ characters, plus the short SHA of the pushed head. Details:
   (`task_review_comments.reply_posted_at`), so retries never double-post.
 - With `review_reply_resolve_enabled`, the thread is also marked resolved
   (GitHub, via GraphQL). This is best-effort: a failure is logged, not retried.
-- Gitea has no reply-in-thread API, so the reply is a PR conversation comment
+- Gitea (not supported yet) has no reply-in-thread API, so the reply is a PR conversation comment
   referencing the review comment id, and threads are never resolved.
 - ATE's replies are recognised (recorded reply id, or a hidden marker in the
   body) and never re-ingested as review feedback.
@@ -781,7 +786,7 @@ a parent. Single-repo PRs (no foreign children) are unchanged.
   parent title and a board link, one line per member (repo, title, PR URL or
   "not opened yet", "(this PR)" on the current one), and the intended merge
   order when dependency edges between the children define one. Links are plain
-  URLs, so a change set spanning GitHub and Gitea works.
+  URLs, (Gitea is not supported yet).
 - **Board link.** Built from `NOTIFY_BASE_URL` (`<base>/tasks/<parent id>`).
   Without it the section shows the parent task id instead of a link.
 - **Markers.** The section sits between `<!-- ate:change-set:begin -->` and
@@ -851,7 +856,7 @@ dropped, and bursts of events for one task coalesce into a single refresh
 (2s debounce). The `ate_github_webhook_events_total{event,result}` metric
 counts deliveries.
 
-Gitea has no equivalent receiver yet; Gitea repos keep using polling only.
+Gitea is not supported yet and has no equivalent receiver.
 
 ## Intake webhooks (signed inbound events)
 

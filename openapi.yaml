@@ -940,8 +940,8 @@ components:
           type: string
           description: >
             Where the task was imported from ("github" for the GitHub Issues
-            importer, "gitea" for the Gitea Issues importer against a
-            self-hosted instance, "webhook" for an intake webhook endpoint,
+            importer, "gitea" for the Gitea Issues importer (Gitea is not
+            supported yet), "webhook" for an intake webhook endpoint,
             "github_pr"/"gitea_pr" for a review-only PR task, whose source_ref
             is owner/repo#N).
             Empty for manually created tasks.
@@ -1180,7 +1180,7 @@ components:
             auto_merge_mode is when_green. null when it does not apply.
           properties:
             state: { type: string, enum: [waiting, merging], description: "waiting = blocked (see reason/message); merging = merge queued" }
-            reason: { type: string, description: "Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing); empty when merging" }
+            reason: { type: string, description: "Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing); empty when merging" }
             message: { type: string, description: Human-readable explanation of reason }
           required: [state, reason, message]
         merge_order_pending:
@@ -2352,13 +2352,13 @@ components:
             true = when an agent resolves a review comment ingested from the
             forge (resolve_comment), reply on that comment's review thread with
             the resolution text and pushed short SHA, once the branch is
-            pushed. Default false. Gitea has no thread-reply API, so the reply
-            is a PR conversation comment. See docs/task-sources.md.
+            pushed. Default false. GitHub only; Gitea is not supported yet.
+            See docs/task-sources.md.
         review_reply_resolve_enabled:
           type: boolean
           description: >
             true = also mark the thread resolved after replying (GitHub only;
-            ignored on Gitea). Requires review_reply_enabled. Default false.
+            Gitea is not supported yet). Requires review_reply_enabled. Default false.
         issue_sync_update_policy:
           type: string
           enum: [gate, always, never]

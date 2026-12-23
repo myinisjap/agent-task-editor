@@ -106,7 +106,8 @@ services:
       # gh CLI picks this up automatically; set it here to enable PR state sync
       # without mounting the gh config directory.
       - GITHUB_TOKEN=${GH_TOKEN:-}
-      # Optional: self-hosted Gitea support. GITEA_HOST is what enables it at
+      # Gitea is NOT SUPPORTED YET (incomplete; auto-merge is disabled for it).
+      # GITEA_HOST enables the experimental integration at
       # all — comma-separated host(s) whose git remotes should be handled by the
       # Gitea forge (e.g. git.example.com,gitea.internal:3000). GITEA_TOKEN is a
       # PAT with repo read/write scope; GITEA_BASE_URL optionally overrides the

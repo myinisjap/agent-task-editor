@@ -153,7 +153,7 @@ func init() {
 // are the REST API's own field names, so arguments are forwarded as-is.
 func repoProps(create bool) map[string]any {
 	p := map[string]any{
-		"name":                   str("Display name (derived from a GitHub/Gitea remote_url when omitted)"),
+		"name":                   str("Display name (derived from a GitHub remote_url when omitted)"),
 		"remote_url":             str("Git remote, https:// or git@ (on update, empty string clears it)"),
 		"workflow_id":            str("Workflow new tasks in this repo use (from list_workflows; on update, empty string clears it)"),
 		"verify_command":         str("Shell command run in the task's worktree after an agent reports success, e.g. \"make test\"; non-zero exit sends the work back. Empty disables it."),
