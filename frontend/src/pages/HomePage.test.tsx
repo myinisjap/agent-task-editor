@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, renderHook, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, renderHook, fireEvent, within, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import HomePage from './HomePage'
 import { useNeedsMeStore } from '../stores/needsMe'
@@ -8,8 +8,10 @@ import { useHealthStore } from '../stores/health'
 import { useWorkflowStore } from '../stores/workflow'
 
 let dashValue: Record<string, unknown>
+let dashError: string | null = null
+const refreshDash = vi.fn()
 vi.mock('../lib/useDashboard', () => ({
-  useDashboard: () => ({ dash: dashValue, refresh: () => {} }),
+  useDashboard: () => ({ dash: dashValue, error: dashError, refresh: refreshDash }),
 }))
 vi.mock('../components/TaskFactory', () => ({ default: () => <div data-testid="scene" /> }))
 vi.mock('../components/FactoryLine', () => ({ default: () => <div data-testid="scene" /> }))
@@ -37,6 +39,8 @@ const agent = (n: number) => ({ run_id: `r${n}`, task_id: `t${n}`, task_title: `
 
 beforeEach(() => {
   localStorage.clear()
+  dashError = null
+  refreshDash.mockReset()
   dashValue = { label_counts: { review: 2 }, workflow_label_counts: {}, active_agents: [], repo_concurrency: [], cost_by_day: [] }
   const old = new Date(Date.now() - 2 * 3600_000).toISOString()
   const item = { task_id: 'a', task_title: 'Approve A', repo_id: 'r', workflow_id: 'w', label: 'l', reason: 'human_gate', since: old }
@@ -60,6 +64,37 @@ afterEach(() => vi.unstubAllGlobals())
 const renderPage = () => render(<MemoryRouter><HomePage /></MemoryRouter>)
 
 describe('HomePage', () => {
+  it('with a failing dashboard shows the error + Retry, still renders Needs you, and a neutral dispatch pill', () => {
+    dashValue = null as never
+    dashError = 'boom'
+    useHealthStore.setState({ paused: [], loaded: true } as never)
+    renderPage()
+    expect(screen.getByRole('alert')).toHaveTextContent(/boom/)
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(screen.getByTestId('needs-you-panel')).toBeInTheDocument()
+    expect(screen.getByTestId('dispatch-pill')).toHaveTextContent(/unknown/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refreshDash).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Loading… (not an error) while the dashboard is still loading, with Needs you rendered', () => {
+    dashValue = null as never
+    renderPage()
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.getByTestId('needs-you-panel')).toBeInTheDocument()
+    expect(screen.getByTestId('dispatch-pill')).toHaveTextContent(/unknown/i)
+  })
+
+  it('says the task was deleted when the open entry disappears because its task was deleted', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /Approve A/ }))
+    await screen.findByRole('dialog', { name: 'Needs you review' })
+    act(() => {
+      useNeedsMeStore.getState().markDeleted('a')
+    })
+    expect(await screen.findByText('This task was deleted.')).toBeInTheDocument()
+  })
+
   it('opens the review popup from a row and closes it with Escape', async () => {
     render(<MemoryRouter><HomePage /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: /Approve A/ }))

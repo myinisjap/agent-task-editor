@@ -218,6 +218,20 @@ describe('WSClient', () => {
     expect(handler).toHaveBeenCalledWith({ type: 'resync', payload: {} })
   })
 
+  it('emits resync on the first open after a failed first connection attempt', async () => {
+    const { wsClient } = await import('./ws')
+    const handler = vi.fn()
+    wsClient.on(handler)
+
+    await wsClient.connect()
+    FakeWebSocket.instances[0].triggerClose() // backend down: never opened
+    await vi.runOnlyPendingTimersAsync()
+    FakeWebSocket.instances[1].triggerOpen()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler).toHaveBeenCalledWith({ type: 'resync', payload: {} })
+  })
+
   it('on() returns an unsubscribe function that stops future delivery', async () => {
     const { wsClient } = await import('./ws')
     const handler = vi.fn()

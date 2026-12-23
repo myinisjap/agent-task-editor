@@ -10,6 +10,7 @@ import { healthSummary } from '../../lib/healthTiers'
 import type { WSStatus } from '../../api/ws'
 import { useNeedsMeSync } from '../../lib/useNeedsMeSync'
 import { useInboxSync } from '../../lib/useInboxSync'
+import { useCatalogSync } from '../../lib/useCatalogSync'
 import { useInboxCount } from '../../stores/inbox'
 import { useCommandPaletteStore } from '../../stores/commandPalette'
 import { shortcutHint, shortcutKeys, formatKeys, isMacPlatform } from '../../lib/shortcuts'
@@ -108,6 +109,7 @@ export default function NavSidebar({ open = false, onOpenChange }: NavSidebarPro
   const wsStatus = useWsStatus()
   useNeedsMeSync()
   useInboxSync()
+  useCatalogSync()
   const inboxCount = useInboxCount()
   const healthChecks = useHealthStore((s) => s.checks)
   const healthSnoozed = useHealthStore((s) => s.snoozed)

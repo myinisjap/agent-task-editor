@@ -44,6 +44,7 @@ func (h *TasksHandler) SetPaused(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishTaskUpdated(task.ID)
 	if !body.Paused {
 		h.wakeDispatcher()
 	}
@@ -86,6 +87,7 @@ func (h *TasksHandler) SetArchived(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	h.publishTaskUpdated(task.ID)
 	JSON(w, http.StatusOK, toTaskResponse(task))
 }
 
@@ -212,6 +214,7 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 	results := make([]bulkResult, 0, len(body.IDs))
 	allOk := true
 	anyOk := false
+	var changed []string
 	for _, id := range body.IDs {
 		var err error
 		switch body.Action {
@@ -235,9 +238,30 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 			if body.Action == "pause" {
 				paused = 1
 			}
-			_, err = h.q.SetTaskPaused(ctx, gen.SetTaskPausedParams{Paused: paused, ID: id})
+			var cur gen.Task
+			cur, err = h.q.GetTask(ctx, id)
+			if err != nil {
+				break
+			}
+			if cur.Paused == paused {
+				break // already in the requested state: nothing changed, no event
+			}
+			if _, err = h.q.SetTaskPaused(ctx, gen.SetTaskPausedParams{Paused: paused, ID: id}); err == nil {
+				changed = append(changed, id)
+			}
 		case "archive", "unarchive":
-			_, err = h.archiveTask(ctx, id, body.Action == "archive")
+			archive := body.Action == "archive"
+			var cur gen.Task
+			cur, err = h.q.GetTask(ctx, id)
+			if err != nil {
+				break
+			}
+			if (cur.Archived != 0) == archive {
+				break // already in the requested state: nothing changed, no event
+			}
+			if _, err = h.archiveTask(ctx, id, archive); err == nil {
+				changed = append(changed, id)
+			}
 		}
 		res := bulkResult{ID: id, Ok: err == nil}
 		if err == nil {
@@ -248,6 +272,9 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 			res.Error = bulkErrorMessage(err)
 		}
 		results = append(results, res)
+	}
+	for _, id := range changed {
+		h.publishTaskUpdated(id)
 	}
 	if anyOk && body.Action != "pause" {
 		// move is covered by the engine hook; resume/unarchive make tasks dispatchable.

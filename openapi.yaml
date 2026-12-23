@@ -3464,6 +3464,7 @@ components:
         - $ref: "#/components/schemas/WsTaskSourceCommentAddedEvent"
         - $ref: "#/components/schemas/WsTaskCreatedEvent"
         - $ref: "#/components/schemas/WsTaskCreatedBulkEvent"
+        - $ref: "#/components/schemas/WsTaskDeletedEvent"
         - $ref: "#/components/schemas/WsRepoCloneDoneEvent"
         - $ref: "#/components/schemas/WsRepoCloneFailedEvent"
         - $ref: "#/components/schemas/WsAgentLogEvent"
@@ -3501,6 +3502,7 @@ components:
           task.source_comment_added: "#/components/schemas/WsTaskSourceCommentAddedEvent"
           task.created: "#/components/schemas/WsTaskCreatedEvent"
           task.created_bulk: "#/components/schemas/WsTaskCreatedBulkEvent"
+          task.deleted: "#/components/schemas/WsTaskDeletedEvent"
           repo.clone_done: "#/components/schemas/WsRepoCloneDoneEvent"
           repo.clone_failed: "#/components/schemas/WsRepoCloneFailedEvent"
           agent.log: "#/components/schemas/WsAgentLogEvent"
@@ -4049,7 +4051,8 @@ components:
     WsTaskCreatedPayload:
       type: object
       description: >-
-        A task was created by a schedule or as a subtask. A subset of Task
+        A task was created by a schedule, as a subtask, through POST /tasks or as a
+        design follow-up. A subset of Task
         fields; refetch the task for full data.
       properties:
         id:         { type: string }
@@ -4060,6 +4063,21 @@ components:
         source_ref: { type: string, description: "Present for schedule-created tasks." }
         parent_id:  { type: string, description: "Present for subtasks." }
       required: [id, title, label, repo_id]
+
+    WsTaskDeletedEvent:
+      type: object
+      properties:
+        type: { type: string, enum: [task.deleted] }
+        payload: { $ref: "#/components/schemas/WsTaskDeletedPayload" }
+      required: [type, payload]
+    WsTaskDeletedPayload:
+      type: object
+      description: >-
+        A task was deleted. Drop it from lists; any open view of it should say
+        it was deleted.
+      properties:
+        id: { type: string }
+      required: [id]
 
     WsTaskCreatedBulkEvent:
       type: object

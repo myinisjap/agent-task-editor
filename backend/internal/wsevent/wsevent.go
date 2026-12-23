@@ -38,6 +38,7 @@ const (
 	TypeTaskSourceCommentAdded   = "task.source_comment_added"
 	TypeTaskCreated              = "task.created"
 	TypeTaskCreatedBulk          = "task.created_bulk"
+	TypeTaskDeleted              = "task.deleted"
 	TypeRepoCloneDone            = "repo.clone_done"
 	TypeRepoCloneFailed          = "repo.clone_failed"
 	TypeAgentLog                 = "agent.log"
@@ -205,6 +206,12 @@ type TaskCreated struct {
 	Source    *string `json:"source,omitempty"`
 	SourceRef *string `json:"source_ref,omitempty"`
 	ParentID  string  `json:"parent_id,omitempty"`
+}
+
+// TaskDeleted is the payload of task.deleted: the task row no longer exists, so
+// clients drop it from lists and mark any open view of it as deleted.
+type TaskDeleted struct {
+	ID string `json:"id"`
 }
 
 // TaskCreatedBulk is the payload of task.created_bulk.

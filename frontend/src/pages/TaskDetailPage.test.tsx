@@ -3,11 +3,11 @@
 // data-testid hooks added to those components for testability) and hides
 // the other tabs' content.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom'
 import TaskDetailPage from './TaskDetailPage'
-import type { Task, Workflow, AgentRun } from '../api/client'
+import { ApiError, type Task, type Workflow, type AgentRun } from '../api/client'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
@@ -798,5 +798,59 @@ describe('TaskDetailPage ?tab deep link', () => {
       </MemoryRouter>,
     )
     expect(await screen.findByTestId('diff-review-pane')).toBeInTheDocument()
+  })
+})
+
+describe('TaskDetailPage deleted / failed load', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    wsHandlers.clear()
+    vi.mocked(api.tasks.listLabelHistory).mockResolvedValue([])
+    vi.mocked(api.tasks.sourceComments).mockResolvedValue([])
+    vi.mocked(api.repos.list).mockResolvedValue([])
+    vi.mocked(api.agents.list).mockResolvedValue([])
+  })
+
+  it('task.deleted for the open task shows the deleted message, with no Loading and no inputs', async () => {
+    renderPage(task())
+    await screen.findByText('A detailed task')
+    act(() => fireWsEvent({ type: 'task.deleted', payload: { id: 'task-1' } }))
+    expect(await screen.findByText('This task was deleted.')).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    expect(screen.getByRole('link', { name: /back to the board/i })).toBeInTheDocument()
+  })
+
+  it('task.deleted for another task is ignored', async () => {
+    renderPage(task())
+    await screen.findByText('A detailed task')
+    act(() => fireWsEvent({ type: 'task.deleted', payload: { id: 'other' } }))
+    expect(screen.queryByText('This task was deleted.')).toBeNull()
+  })
+
+  it('a 404 on load shows the deleted message instead of Loading…', async () => {
+    vi.mocked(api.tasks.get).mockRejectedValue(new ApiError('not found', 404, {}))
+    vi.mocked(api.tasks.runs).mockResolvedValue({ items: [], nextCursor: null })
+    render(
+      <MemoryRouter initialEntries={['/tasks/task-1']}>
+        <Routes><Route path="/tasks/:id" element={<TaskDetailPage />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('This task was deleted.')).toBeInTheDocument()
+  })
+
+  it('a non-404 load failure shows an error with Retry that reloads', async () => {
+    vi.mocked(api.tasks.get).mockRejectedValueOnce(new Error('server down'))
+    vi.mocked(api.tasks.runs).mockResolvedValue({ items: [], nextCursor: null })
+    vi.mocked(api.workflows.get).mockResolvedValue(workflow())
+    render(
+      <MemoryRouter initialEntries={['/tasks/task-1']}>
+        <Routes><Route path="/tasks/:id" element={<TaskDetailPage />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(/server down/)
+    vi.mocked(api.tasks.get).mockResolvedValue(task())
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('A detailed task')).toBeInTheDocument()
   })
 })
