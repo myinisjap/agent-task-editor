@@ -75,7 +75,7 @@ func sanitizeArgs(args []string) []string {
 // *_BASE_URL / *_API_BASE are deliberately NOT blocked here: the provider
 // config env is the only place an operator can point a CLI at LiteLLM,
 // OpenRouter, etc. Credential exfiltration through a custom base URL is
-// instead handled in claude.go by withholding backend-held Anthropic
+// instead handled by ClaudeCredentialEnv (claude_auth.go), withholding backend-held Anthropic
 // credentials when the env overrides ANTHROPIC_BASE_URL.
 var dangerousEnvKeys = map[string]bool{
 	"PATH": true, "HOME": true, "SHELL": true, "IFS": true,
@@ -222,7 +222,7 @@ func withCommonBase(extra ...string) map[string]bool {
 // claudeEnvAllowlist is the set of env var names passed through from the
 // backend's own environment to the claude CLI subprocess, in addition to
 // operator-supplied AgentConfig.Env. ANTHROPIC_AUTH_TOKEN is also injected
-// explicitly at run time from ~/.claude/.credentials.json (see claude.go);
+// explicitly at run time from ~/.claude/.credentials.json (see ClaudeCredentialEnv in claude_auth.go);
 // keeping it here too lets an operator-set value work the same way.
 var claudeEnvAllowlist = withCommonBase(
 	"ANTHROPIC_API_KEY",

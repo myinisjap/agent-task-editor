@@ -314,14 +314,9 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 
 	env := mergeEnv(providerBaseEnv(claudeEnvAllowlist), input.AgentConfig.Env)
 	env = withDesignEnv(env, input)
-	if envOverridesKey(input.AgentConfig.Env, "ANTHROPIC_BASE_URL") {
-		// The provider config redirects the CLI to a custom endpoint
-		// (LiteLLM, OpenRouter, ...). Never send backend-held Anthropic
-		// credentials there: drop the inherited ones and skip the host OAuth
-		// token. Credentials the provider config itself supplies are kept.
-		env = dropInheritedEnv(env, input.AgentConfig.Env, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-	} else if tok := ClaudeOAuthAccessToken(); tok != "" {
-		env = append(env, "ANTHROPIC_AUTH_TOKEN="+tok)
+	env, err = ClaudeCredentialEnv(env, input.AgentConfig.Env)
+	if err != nil {
+		return agent.Result{Status: "failed"}, info, err
 	}
 	// Force-disabled: the CLI self-updating mid-run inside a container we
 	// version and rebuild ourselves (CLAUDE_CLI_VERSION in backend/Dockerfile)

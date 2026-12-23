@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 )
@@ -48,12 +49,15 @@ func UsagePoolKey(providerConfigID, provider string, env map[string]string) stri
 		return providerConfigID
 	}
 	for _, k := range ownEnv {
-		if env[k] != "" {
+		if envGetFold(env, k) != "" {
 			return providerConfigID
 		}
 	}
+	// Credential-less configs all use the same server credential (login or
+	// server-env key), so they share one pool. For claude this follows
+	// providers.ClaudeCredentialEnv.
 	key := provider + ":login"
-	if dir := env[usagePoolLoginDirEnv[provider]]; dir != "" {
+	if dir := envGetFold(env, usagePoolLoginDirEnv[provider]); dir != "" {
 		key += ":" + dir
 	}
 	return key
@@ -123,4 +127,15 @@ func (c AgentConfig) usagePool() string {
 		return c.UsagePool
 	}
 	return c.ID
+}
+
+// envGetFold returns the trimmed value of key, matching names
+// case-insensitively like the runners do.
+func envGetFold(env map[string]string, key string) string {
+	for k, v := range env {
+		if strings.EqualFold(k, key) && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

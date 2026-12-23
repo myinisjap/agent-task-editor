@@ -75,10 +75,28 @@ func ClaudeOAuthAccessToken() string {
 // claudeOAuthAccessTokenFrom is the testable core of ClaudeOAuthAccessToken,
 // accepting an explicit home directory.
 func claudeOAuthAccessTokenFrom(home string) string {
+	return claudeOAuthAccessTokenAt(filepath.Join(home, ".claude", ".credentials.json"))
+}
+
+// ClaudeConfigDirAccessToken returns a valid access token from
+// <dir>/.credentials.json (a CLAUDE_CONFIG_DIR login), refreshing like the
+// host login. Errors if the file is missing or holds no token.
+func ClaudeConfigDirAccessToken(dir string) (string, error) {
+	path := filepath.Join(dir, ".credentials.json")
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("credentials file not readable: %w", err)
+	}
+	tok := claudeOAuthAccessTokenAt(path)
+	if tok == "" {
+		return "", fmt.Errorf("no valid access token in credentials file")
+	}
+	return tok, nil
+}
+
+func claudeOAuthAccessTokenAt(path string) string {
 	claudeCredsMu.Lock()
 	defer claudeCredsMu.Unlock()
 
-	path := filepath.Join(home, ".claude", ".credentials.json")
 	creds, err := readClaudeOAuthCreds(path)
 	if err != nil || creds.AccessToken == "" {
 		return ""
