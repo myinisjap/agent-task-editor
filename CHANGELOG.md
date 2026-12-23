@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Security
 
+- **A Claude provider config with its own credentials (API key, auth token, OAuth token, `CLAUDE_CONFIG_DIR`) no longer gets the server's Claude login token added.** A `CLAUDE_CONFIG_DIR` login is read from that directory, and the run fails with a clear message if there is none. The server login token is also no longer sent to a custom `ANTHROPIC_BASE_URL` set in the server environment; **operators relying on the host login with such a URL must set an explicit key.** Usage pool keys now match env names case-insensitively.
+
 - **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
 
 ### Changed

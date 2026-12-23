@@ -56,7 +56,11 @@ volumes:
   - /usr/local/bin/claude:/usr/local/bin/claude:ro
 ```
 
-The `ANTHROPIC_AUTH_TOKEN` is auto-injected from `~/.claude/.credentials.json` at run time.
+The `ANTHROPIC_AUTH_TOKEN` is auto-injected from `~/.claude/.credentials.json` at run time, only when the config supplies no credential and no custom base URL is in effect.
+
+#### Per-config credentials
+
+Precedence: a credential in the provider config (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, Bedrock/Vertex flags) > a `CLAUDE_CONFIG_DIR` login > the server login. When the config has its own credential the server token is not added and inherited server credentials are dropped. `--bare` runs do not read a login directory, so the server reads `<CLAUDE_CONFIG_DIR>/.credentials.json` and injects it; if there is no login the run fails instead of falling back to the server login. Login tokens are never sent to a custom `ANTHROPIC_BASE_URL` (config or server env); `CLAUDE_CONFIG_DIR` with a custom URL is an error. API keys the operator put in the server environment next to a server-env base URL keep working, and a config's own key goes to that URL. Credential values are never logged. The usage pool follows the same rule.
 
 Task runs use `--bare`, which never reads the credentials file itself, so they depend on this injected token. The server must be able to read the file. A Health page sign-in runs `claude auth login` as the agent user, and that leaves the file owner-only to the agent. So before reading it, the server re-grants group read/write, running `chmod` as the agent user when it doesn't own the file. Interactive chat (no `--bare`) reads the file directly.
 
