@@ -151,7 +151,11 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 	defer finish()
 
 	tmp := gitcmd.CloneTempDir(destPath, repoID)
-	cleanup := func() { _ = os.RemoveAll(tmp) }
+	cleanup := func() {
+		if h.insideBase(tmp) { // only ever remove our scratch dir under repoBaseDir
+			_ = os.RemoveAll(filepath.Clean(tmp))
+		}
+	}
 
 	fail := func(msg string) {
 		cleanup()
@@ -165,6 +169,10 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 		h.publishRepoEvent(wsevent.TypeRepoCloneFailed, repoID, "error", msg)
 	}
 
+	if !h.insideBase(tmp) || !h.insideBase(destPath) {
+		fail("clone destination is outside the allowed base directory")
+		return
+	}
 	cleanup()
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		fail(fmt.Sprintf("failed to create parent directory: %v", err))
@@ -306,4 +314,10 @@ func (h *ReposHandler) beginCreateClone(r *http.Request, repo *gen.Repo, remoteU
 	if err := h.startAsyncClone(repo.ID, remoteURL, destPath); err != nil {
 		middleware.LoggerFromContext(r.Context()).Warn("failed to start clone", "repo_id", repo.ID, "err", err)
 	}
+}
+
+// insideBase reports whether p, lexically, lies strictly inside repoBaseDir.
+func (h *ReposHandler) insideBase(p string) bool {
+	return h.repoBaseDir != "" &&
+		strings.HasPrefix(filepath.Clean(p), filepath.Clean(h.repoBaseDir)+string(os.PathSeparator))
 }
