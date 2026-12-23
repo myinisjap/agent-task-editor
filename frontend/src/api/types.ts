@@ -9699,7 +9699,7 @@ export interface components {
             max_cost_usd?: number | null;
         };
         AutonomyReason: {
-            /** @description mode_ask, always_ask, verify_failed, cost_exceeded, no_diff, flag_raised, undone, ask_rule, auto_policy or no_blocking_flags. */
+            /** @description mode_ask, always_ask, verify_failed, cost_exceeded, no_diff, flag_raised, undone, review_comment (re-check only), ask_rule, auto_policy or no_blocking_flags. */
             code: string;
             /** @description The matching ask rule (code ask_rule only). */
             rule_id?: string;

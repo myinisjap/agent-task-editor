@@ -188,6 +188,7 @@ func (h *AutonomyRulesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	recheckPendingAutonomy("")
 	JSON(w, http.StatusCreated, toAskRuleResponse(row))
 }
 
@@ -265,6 +266,7 @@ func (h *AutonomyRulesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	recheckPendingAutonomy("")
 	JSON(w, http.StatusOK, toAskRuleResponse(row))
 }
 

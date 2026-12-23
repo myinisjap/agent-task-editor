@@ -108,6 +108,9 @@ func (h *TasksHandler) SetAlwaysAsk(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if body.AlwaysAsk {
+		recheckPendingAutonomy(id)
+	}
 	JSON(w, http.StatusOK, toTaskResponse(task))
 }
 

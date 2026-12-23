@@ -163,7 +163,8 @@ func (r *Recorder) CheckStepDown(ctx context.Context, workflowID, label string) 
 	if err := ResetCounter(ctx, r.q, workflowID, label, ch.ID); err != nil {
 		slog.Warn("autonomy step-down: reset counter failed", "err", err)
 	}
-	// The policy does not re-check the gate's mode when a hold ends, so cancel
+	// The policy now re-checks the gate when a hold ends too; this supersede is
+	// the immediate, specific cause. Cancel
 	// pending auto-approvals here and tell a person.
 	note := fmt.Sprintf("Auto-approval cancelled: gate stepped down to %s", to)
 	pend, err := r.q.SupersedePendingAtGate(ctx, gen.SupersedePendingAtGateParams{Note: &note, OutcomeAt: &now, WorkflowID: workflowID, Label: label})

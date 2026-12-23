@@ -13,6 +13,7 @@ const (
 	ReasonAutoPolicy      = "auto_policy"
 	ReasonNoBlockingFlags = "no_blocking_flags"
 	ReasonUndone          = "undone"
+	ReasonReviewComment   = "review_comment"
 	DecisionApprove       = "approve"
 	DecisionAsk           = "ask"
 	verifyPass            = "pass"
@@ -31,6 +32,9 @@ type Input struct {
 	// Undone is set when the task is landing on this gate because a person
 	// undid an auto-approval; the policy must not re-approve it.
 	Undone bool
+	// NewReviewComments is the number of open review comments left since the
+	// decision (set by the pending-approval re-check only).
+	NewReviewComments int
 	// Rules are the ask rules applicable to this gate and task; Facts are what
 	// they are matched against.
 	Rules []AskRule
@@ -61,6 +65,9 @@ func Evaluate(in Input) Decision {
 	}
 	if in.AlwaysAsk {
 		reasons = append(reasons, Reason{Code: ReasonAlwaysAsk, Detail: "task is marked always_ask"})
+	}
+	if in.NewReviewComments > 0 {
+		reasons = append(reasons, Reason{Code: ReasonReviewComment, Detail: fmt.Sprintf("%d open review comment(s) since the decision", in.NewReviewComments)})
 	}
 	if in.VerifyStatus != "" && in.VerifyStatus != verifyPass {
 		reasons = append(reasons, Reason{Code: ReasonVerifyFailed, Detail: "verification status: " + in.VerifyStatus})

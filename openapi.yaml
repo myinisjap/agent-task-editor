@@ -279,7 +279,7 @@ components:
     AutonomyReason:
       type: object
       properties:
-        code: { type: string, description: "mode_ask, always_ask, verify_failed, cost_exceeded, no_diff, flag_raised, undone, ask_rule, auto_policy or no_blocking_flags." }
+        code: { type: string, description: "mode_ask, always_ask, verify_failed, cost_exceeded, no_diff, flag_raised, undone, review_comment (re-check only), ask_rule, auto_policy or no_blocking_flags." }
         rule_id: { type: string, description: The matching ask rule (code ask_rule only). }
         detail: { type: string }
       required: [code, detail]
