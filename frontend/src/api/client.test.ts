@@ -85,3 +85,26 @@ describe('client.ts Authorization header (#138)', () => {
     expect(headers.get('Content-Type')).toBe('application/yaml')
   })
 })
+
+describe('client.ts 413 handling', () => {
+  const originalFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  it('turns nginx\'s HTML 413 into a message naming the limits', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 413,
+      statusText: 'Request Entity Too Large',
+      json: async () => {
+        throw new SyntaxError('Unexpected token <')
+      },
+      headers: new Headers({ 'content-type': 'text/html' }),
+    })
+    const { api, ApiError } = await import('./client')
+    const err = await api.tasks.create(new FormData()).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect((err as Error).message).toMatch(/10 MB each and 50 MB per task/)
+  })
+})

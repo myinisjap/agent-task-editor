@@ -6,6 +6,8 @@ import HelpModal from '../components/shared/HelpModal'
 import { HealthHelp } from '../components/shared/pageHelp'
 import { useHealthStore } from '../stores/health'
 import { healthTier, isSnoozable, visibleIssues } from '../lib/healthTiers'
+import WorkStoppedCard from '../components/health/WorkStoppedCard'
+import { stopReasons } from '../lib/workStopped'
 import ProviderLoginModal from '../components/health/ProviderLoginModal'
 import ApiKeyForm from '../components/health/ApiKeyForm'
 import { isInstalled, needsSignIn, providerForCheck, supportsCliLogin } from '../lib/providerLogin'
@@ -57,6 +59,9 @@ export default function HealthPage() {
   const snoozed = useHealthStore((s) => s.snoozed)
   const setSnoozed = useHealthStore((s) => s.setSnoozed)
   const paused = useHealthStore((s) => s.paused)
+  const globalCost = useHealthStore((s) => s.globalCost)
+  const usageLimits = useHealthStore((s) => s.usageLimits)
+  const inUseProviders = useHealthStore((s) => s.inUseProviders)
   const [searchParams, setSearchParams] = useSearchParams()
   const signinParam = searchParams.get('signin')
   // ?signin=<provider> (links from auth failures) opens that provider's login
@@ -111,7 +116,7 @@ export default function HealthPage() {
     api.health.providers()
       .then((r) => {
         setChecks(r.checks ?? [])
-        void useHealthStore.getState().fetch()
+        useHealthStore.getState().apply(r)
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
@@ -245,6 +250,11 @@ export default function HealthPage() {
   }, [])
 
   const problems = visibleIssues(checks ?? [], snoozed).length
+  const stop = stopReasons({ globalCost, paused, usageLimits, inUseProviders })
+  const resumeProvider = async (p: string) => {
+    await useHealthStore.getState().resume(p)
+    load()
+  }
 
   return (
     <PageFrame
@@ -270,10 +280,22 @@ export default function HealthPage() {
         </div>
       )}
 
+      {checks && !error && stop.items.length > 0 && (
+        <WorkStoppedCard
+          items={stop.items}
+          allStopped={stop.allStopped}
+          onResume={(p) => void resumeProvider(p)}
+          onSignIn={(p) => { setLoginReauth(true); setLoginProvider(p) }}
+          onUseKey={(p) => setKeyProvider(p)}
+        />
+      )}
+
       {checks && !error && (
         <div className="mb-4 text-sm text-fg-muted">
-          {problems === 0
+          {problems === 0 && stop.items.length === 0
             ? <span className="text-green-400">All checks passing.</span>
+            : problems === 0
+            ? <span className="text-danger">Checks pass, but work is held up — see above.</span>
             : <span>{problems} {problems === 1 ? 'item needs' : 'items need'} attention.</span>}
         </div>
       )}
@@ -316,6 +338,11 @@ export default function HealthPage() {
                 )}
                 {prov && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {paused.some((p) => p.provider === prov) && (
+                      <Button size="sm" variant="primary" data-testid={`row-resume-${prov}`} onClick={() => void resumeProvider(prov)}>
+                        Resume
+                      </Button>
+                    )}
                     {canLogin && prov && (
                       <Button
                         size="sm"

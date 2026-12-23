@@ -613,6 +613,38 @@ func main() {
 		slog.Info("github webhook receiver enabled", "path", "/api/v1/github/webhook")
 	}
 
+	// Automatic local backups: optional. When BACKUP_DIR is set, periodically
+	// writes a rotated VACUUM INTO snapshot to that directory. Always
+	// available regardless of this setting: GET /api/v1/backup (on-demand)
+	// and the Health page's "Download backup" button. See docs/backup.md.
+	//
+	// Interval/keep are DB-backed (backup_settings, seeded from
+	// cfg.BackupInterval/cfg.BackupKeep on first migration) and editable at
+	// runtime via PUT /api/v1/backup/settings (or the Health page), without a
+	// restart — the scheduler re-reads them from the DB before every run
+	// (see backup.NewWithSettingsFunc). BACKUP_DIR itself remains a
+	// deploy-time-only choice (enabling/disabling the scheduler requires a
+	// restart), since it names a filesystem location.
+	var backupScheduler *backup.Scheduler
+	if cfg.BackupDir != "" {
+		backupScheduler = backup.NewWithSettingsFunc(db, cfg.BackupDir, func() (time.Duration, int) {
+			row, err := termQ.GetBackupSettings(context.Background())
+			if err != nil {
+				slog.Warn("backup: failed to load settings from DB; falling back to config defaults", "err", err)
+				return cfg.BackupInterval, cfg.BackupKeep
+			}
+			return time.Duration(row.IntervalSeconds) * time.Second, int(row.Keep)
+		})
+		backupScheduler.SetStatusStore(backup.NewSQLStatusStore(termQ))
+		slog.Info("automatic local backups enabled", "dir", cfg.BackupDir)
+	} else {
+		slog.Info("automatic local backups disabled; set BACKUP_DIR to enable (see docs/backup.md)")
+	}
+	// Assign only when non-nil so the interface stays nil when BACKUP_DIR is unset.
+	var backupSchedulerDep handlers.BackupScheduler
+	if backupScheduler != nil {
+		backupSchedulerDep = backupScheduler
+	}
 	listenAddr := fmt.Sprintf(":%s", cfg.Port)
 	router := api.NewRouter(api.RouterDeps{
 		PRService:           prSvc,
@@ -647,6 +679,7 @@ func main() {
 		LogArchiveDir:       cfg.LogArchiveDir,
 		BackupInterval:      cfg.BackupInterval,
 		BackupKeep:          cfg.BackupKeep,
+		BackupScheduler:     backupSchedulerDep,
 		Version:             Version,
 		CheckForUpdates:     cfg.UpdateCheckEnabled,
 		MaxWorkers:          maxWorkers,
@@ -723,33 +756,6 @@ func main() {
 	// against a repo, deduped by an open task from a prior firing.
 	taskScheduler := schedule.New(db.SQL(), pub, cfg.ScheduleInterval)
 	slog.Info("task schedule sweep enabled", "interval", cfg.ScheduleInterval)
-
-	// Automatic local backups: optional. When BACKUP_DIR is set, periodically
-	// writes a rotated VACUUM INTO snapshot to that directory. Always
-	// available regardless of this setting: GET /api/v1/backup (on-demand)
-	// and the Health page's "Download backup" button. See docs/backup.md.
-	//
-	// Interval/keep are DB-backed (backup_settings, seeded from
-	// cfg.BackupInterval/cfg.BackupKeep on first migration) and editable at
-	// runtime via PUT /api/v1/backup/settings (or the Health page), without a
-	// restart — the scheduler re-reads them from the DB before every run
-	// (see backup.NewWithSettingsFunc). BACKUP_DIR itself remains a
-	// deploy-time-only choice (enabling/disabling the scheduler requires a
-	// restart), since it names a filesystem location.
-	var backupScheduler *backup.Scheduler
-	if cfg.BackupDir != "" {
-		backupScheduler = backup.NewWithSettingsFunc(db, cfg.BackupDir, func() (time.Duration, int) {
-			row, err := termQ.GetBackupSettings(context.Background())
-			if err != nil {
-				slog.Warn("backup: failed to load settings from DB; falling back to config defaults", "err", err)
-				return cfg.BackupInterval, cfg.BackupKeep
-			}
-			return time.Duration(row.IntervalSeconds) * time.Second, int(row.Keep)
-		})
-		slog.Info("automatic local backups enabled", "dir", cfg.BackupDir)
-	} else {
-		slog.Info("automatic local backups disabled; set BACKUP_DIR to enable (see docs/backup.md)")
-	}
 
 	// Agent-log retention: periodically deletes agent_logs rows for
 	// terminal-status runs (completed/failed/waiting_human) whose

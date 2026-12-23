@@ -405,7 +405,7 @@ Each item is sized for one ate task (plan → work → test → review). Ordinal
 ### Phase 2: Review UI
 
 6. **Design tab: file list and markdown viewer.** Tab on design-workflow tasks, revision selector, file list with change dots, rendered/source views. Depends on 4.
-7. **Sandboxed HTML viewer.** `srcdoc` iframe with `sandbox="allow-scripts"`, injected CSP meta, viewport toggle, zoom-to-fit, open in new tab. Include a test that the iframe never gets `allow-same-origin`. Depends on 6.
+7. **Sandboxed HTML viewer.** (Note: the embedded frame inherits the app CSP, so scripts in mockups are blocked; mockups are static.) `srcdoc` iframe with `sandbox="allow-scripts"`, injected CSP meta, viewport toggle, zoom-to-fit, open in new tab. Include a test that the iframe never gets `allow-same-origin`. Depends on 6.
 8. **Revision compare.** Changes mode for markdown using `parseDiff` + `FileDiffViewer`; side-by-side for HTML. Depends on 6.
 9. **Design comments.** Extend diff comments with `design_revision_id` + `artifact_path`, line comments on markdown, whole-file comments on HTML, `OPEN REVIEW COMMENTS` includes paths, `resolve_comment` works for them. Depends on 6, 2.
 10. **ReviewLayout at the design gate.** Design tab as the main pane, critic summary in the rail, needs-me summary text, Design chip on board cards. Depends on 6.

@@ -126,6 +126,15 @@ export type NeedsMeReason = NeedsMeItem['reason']
 export type OutcomeQuality = Schemas['OutcomeQuality']
 export type ProviderCheck = Schemas['ProviderCheck']
 export type PausedProvider = Schemas['PausedProvider']
+export type GlobalCostStatus = Schemas['GlobalCostStatus']
+export type UsageLimitHold = Schemas['UsageLimitHold']
+export type ProvidersResponse = {
+  checks: ProviderCheck[]
+  paused_providers?: PausedProvider[]
+  global_cost?: GlobalCostStatus
+  usage_limits?: UsageLimitHold[]
+  in_use_providers?: string[]
+}
 
 // Narrowed alias for the ProviderCheck.status enum, kept for callers that
 // annotate a status value directly.
@@ -236,12 +245,18 @@ async function request<T>(path: string, init?: RequestInit & { isFormData?: bool
     headers: { ...headers, ...init?.headers },
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }))
+    // nginx answers an over-limit body with an HTML 413, so json() fails.
+    const err = await res.json().catch(() => ({ error: res.status === 413 ? TOO_LARGE_MESSAGE : res.statusText }))
     throw new ApiError(err.error ?? res.statusText, res.status, err)
   }
   if (res.status === 204) return undefined as T
   return res.json()
 }
+
+/** Upload limits enforced by the server (and nginx client_max_body_size). */
+export const MAX_IMAGE_MB = 10
+export const MAX_REQUEST_MB = 50
+export const TOO_LARGE_MESSAGE = `Upload too large: images are limited to ${MAX_IMAGE_MB} MB each and ${MAX_REQUEST_MB} MB per task`
 
 /** Error from a non-2xx API response. `message` is the server's `error` text; `body` is the whole JSON body (e.g. a workflow save's 409 stage conflict). */
 export class ApiError extends Error {
@@ -792,7 +807,7 @@ export const api = {
     authStatus: () => request<{ authed: boolean; note: string }>('/github/auth-status'),
   },
   health: {
-    providers: () => request<{ checks: ProviderCheck[]; paused_providers?: PausedProvider[] }>('/health/providers'),
+    providers: () => request<ProvidersResponse>('/health/providers'),
     resumeProvider: (provider: string) =>
       request<{ resumed: boolean }>(`/health/providers/${encodeURIComponent(provider)}/resume`, { method: 'POST' }),
   },

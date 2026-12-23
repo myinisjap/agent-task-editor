@@ -23,6 +23,11 @@ expected to show warnings/errors since CI has no LLM credentials. The one
 route it skips is `/tasks/:id`, which needs a real task id and is already
 covered end-to-end by `board.spec.ts`.
 
+`attachments.spec.ts` attaches a 2 MB random-noise PNG on the New Task modal and
+checks the preview and the Task page attachment really display (blob: images
+under the nginx CSP), the upload passes nginx's body limit, and no CSP
+violation is reported.
+
 ## Running locally
 
 1. Create a demo repo directory under `REPO_BASE_DIR` (defaults to

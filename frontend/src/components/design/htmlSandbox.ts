@@ -1,3 +1,7 @@
+// NOTE: scripts in mockups do NOT run in the Docker/nginx build. A srcdoc (or
+// blob:) document inherits the embedding app's CSP (`script-src 'self'`), and
+// policies stack, so this meta CSP cannot loosen it. The sandbox and this meta
+// CSP remain as extra layers; mockups should be static HTML/CSS.
 // Never add allow-same-origin: it would let mockup scripts reach the app's
 // origin (localStorage, API token).
 export const IFRAME_SANDBOX = 'allow-scripts'

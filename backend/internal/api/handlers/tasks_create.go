@@ -79,6 +79,11 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		// Parse multipart form (max 50 MB total)
 		if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+			var mbe *http.MaxBytesError
+			if errors.As(err, &mbe) {
+				Err(w, http.StatusRequestEntityTooLarge, "request exceeds 50 MB upload limit")
+				return
+			}
 			Err(w, http.StatusBadRequest, "failed to parse multipart form: "+err.Error())
 			return
 		}
