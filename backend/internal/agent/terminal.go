@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -431,9 +432,7 @@ func (m *TerminalManager) Stop(sessionID string) {
 	if s == nil {
 		return
 	}
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
+	killSessionGroup(s.cmd)
 	_ = s.tty.Close()
 }
 
@@ -837,4 +836,19 @@ func writeQwenChatSettings() (string, func(), error) {
 		return "", nil, err
 	}
 	return path, cl, nil
+}
+
+// killSessionGroup SIGKILLs the session's whole process group, then the main
+// process directly. pty.Start sets Setsid, so the child's pid is also its
+// session and process-group id; killing -pid takes out dev servers and other
+// children too. Under agentuser isolation (setpriv execs in place, so the pid
+// is still the leader) the server's CAP_KILL lets it signal the agent user's
+// group. Processes that setsid/daemonize themselves escape (same caveat as
+// providers/preview.go).
+func killSessionGroup(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	_ = cmd.Process.Kill()
 }

@@ -9377,10 +9377,16 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Delete a chat session and its worktree */
+        /**
+         * Delete a chat session and its worktree
+         * @description Refuses with 409 (changing nothing: terminal keeps running, worktree and row stay) when the worktree holds uncommitted changes (tracked or untracked, excluding ignored files and files ate writes itself), commits found on no other branch or remote, or when the check itself fails (check_error). Pass force=true to delete anyway. A worktree folder that no longer exists counts as clean. The chat branch (ate-<title>-<id>) is never deleted. Stopping the terminal kills its whole process group.
+         */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Delete even when the worktree has work that would be lost. */
+                    force?: boolean;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -9402,6 +9408,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description Worktree has work that would be lost (or could not be checked) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChatDeleteConflict"];
+                    };
                 };
             };
         };
@@ -10100,6 +10115,24 @@ export interface components {
             credit_reset_day: number;
             created_at: string;
             updated_at: string;
+        };
+        /** @description Work in a chat worktree that deleting it would lose. */
+        ChatWorktreeWork: {
+            /** @description Checked-out branch ("" if detached). Never deleted. */
+            branch: string;
+            modified_count: number;
+            untracked_count: number;
+            /** @description Commits on HEAD found on no other branch or remote. */
+            unpushed_commits: number;
+            /** @description First up to 10 changed paths. */
+            files: string[];
+            commit_subjects: string[];
+            /** @description Set when git failed; treat as possibly holding work. */
+            check_error?: string;
+        };
+        ChatDeleteConflict: {
+            error: string;
+            work: components["schemas"]["ChatWorktreeWork"];
         };
         ChatSession: {
             id: string;

@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { api, type ChatSession, type Repo, type ProviderConfig } from '../api/client'
+import { api, ChatDeleteConflictError, type ChatSession, type ChatWorktreeWork, type Repo, type ProviderConfig } from '../api/client'
+import ConfirmDialog from '../components/shared/ConfirmDialog'
 import { wsTicketParam } from '../api/ws'
 import HelpModal from '../components/shared/HelpModal'
 import HelpButton from '../components/shared/HelpButton'
@@ -62,10 +63,25 @@ export default function ChatPage() {
     setActiveId(sess.id)
   }
 
-  async function deleteSession(id: string) {
-    await api.chat.delete(id).catch(() => {})
-    setSessions((prev) => prev.filter((s) => s.id !== id))
-    if (activeId === id) setActiveId(null)
+  // Delete always asks first. Step 1 is a plain confirm; if the server refuses
+  // (409) because the worktree holds work, step 2 lists what would be lost.
+  const [pendingDelete, setPendingDelete] = useState<{ session: ChatSession; work?: ChatWorktreeWork } | null>(null)
+
+  async function confirmDelete(force: boolean) {
+    if (!pendingDelete) return
+    const { session } = pendingDelete
+    try {
+      await api.chat.delete(session.id, force ? { force: true } : undefined)
+    } catch (e) {
+      if (e instanceof ChatDeleteConflictError) {
+        setPendingDelete({ session, work: e.work })
+        return
+      }
+      throw e // ConfirmDialog shows it inline; the chat stays in the list
+    }
+    setSessions((prev) => prev.filter((s) => s.id !== session.id))
+    if (activeId === session.id) setActiveId(null)
+    setPendingDelete(null)
   }
 
   const active = sessions.find((s) => s.id === activeId)
@@ -139,7 +155,7 @@ export default function ChatPage() {
                   <div className="text-fg-subtle text-[11px] truncate">{pc?.provider ?? ''}{repo ? ` · ${repo.name}` : ''}</div>
                 </div>
                 <button
-                  onClick={(e) => { e.stopPropagation(); deleteSession(s.id) }}
+                  onClick={(e) => { e.stopPropagation(); setPendingDelete({ session: s }) }}
                   aria-label="Delete chat"
                   className="opacity-100 md:opacity-0 md:group-hover:opacity-100 text-fg-subtle hover:text-danger text-sm px-1"
                 >
@@ -206,9 +222,57 @@ export default function ChatPage() {
           <ChatHelp />
         </HelpModal>
       )}
+
+      {pendingDelete && <DeleteChatDialog
+        key={pendingDelete.work ? 'risk' : 'ask'}
+        session={pendingDelete.session}
+        work={pendingDelete.work}
+        onConfirm={() => confirmDelete(!!pendingDelete.work)}
+        onCancel={() => setPendingDelete(null)}
+      />}
     </div>
   )
 }
+
+function DeleteChatDialog({ session, work, onConfirm, onCancel }: {
+  session: ChatSession
+  work?: ChatWorktreeWork
+  onConfirm: () => Promise<void>
+  onCancel: () => void
+}) {
+  const name = session.title || 'Chat'
+  if (!work) {
+    return (
+      <ConfirmDialog title="Delete chat?" confirmLabel="Delete chat" destructive onConfirm={onConfirm} onCancel={onCancel}>
+        <p>"{name}" and its terminal will be closed and its worktree removed.</p>
+      </ConfirmDialog>
+    )
+  }
+  const changes = work.modified_count + work.untracked_count
+  const shown = work.files ?? []
+  const label = changes > 0
+    ? `Discard ${changes} change${changes === 1 ? '' : 's'} and delete`
+    : work.branch ? `Delete anyway (keeps branch ${work.branch})` : 'Delete anyway'
+  return (
+    <ConfirmDialog title="Delete chat with unsaved work?" confirmLabel={label} destructive onConfirm={onConfirm} onCancel={onCancel}>
+      <p>"{name}" has work that would be lost:</p>
+      <ul className="list-disc pl-5">
+        {work.modified_count > 0 && <li>{work.modified_count} changed file{work.modified_count === 1 ? '' : 's'}</li>}
+        {work.untracked_count > 0 && <li>{work.untracked_count} untracked file{work.untracked_count === 1 ? '' : 's'}</li>}
+        {work.unpushed_commits > 0 && <li>{work.unpushed_commits} commit{work.unpushed_commits === 1 ? '' : 's'} not on any other branch</li>}
+      </ul>
+      {shown.length > 0 && (
+        <ul className="font-mono text-xs">
+          {shown.map((f) => <li key={f}>{f}</li>)}
+          {changes > shown.length && <li>and more…</li>}
+        </ul>
+      )}
+      {work.check_error && <p>Couldn't verify the worktree: {work.check_error}. Treat it as possibly holding unsaved work.</p>}
+      {work.branch && <p>Commits stay on branch <code>{work.branch}</code>; uncommitted changes will be lost for good.</p>}
+    </ConfirmDialog>
+  )
+}
+
 
 // TerminalView mounts an xterm.js terminal bound to one chat session's PTY over
 // a dedicated WebSocket. The backend keeps the process alive across disconnects

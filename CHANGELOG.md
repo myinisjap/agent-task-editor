@@ -28,6 +28,9 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
+### Fixed
+
+- **Deleting a chat no longer silently discards its work.** The Chat page now asks before deleting. `DELETE /chat/sessions/{id}` refuses with `409` (changing nothing) when the worktree has uncommitted or untracked changes or commits found on no other branch, or when the check itself fails; the dialog lists what would be lost, and `?force=true` deletes anyway. The chat's `ate-…` branch is always kept and named. Stopping or deleting a chat now also kills the CLI's child processes (its whole process group), such as dev servers. Delete errors are shown instead of swallowed.
 
 ### Changed
 

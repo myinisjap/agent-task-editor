@@ -14,6 +14,17 @@ type Schemas = components['schemas']
 export type ProviderConfig = Schemas['ProviderConfig']
 export type ProviderCreditUsage = Schemas['ProviderCreditUsage']
 export type ChatSession = Schemas['ChatSession']
+export type ChatWorktreeWork = Schemas['ChatWorktreeWork']
+
+/** Thrown by api.chat.delete when the server refuses (409) because the worktree has work that would be lost. */
+export class ChatDeleteConflictError extends Error {
+  work: ChatWorktreeWork
+  constructor(work: ChatWorktreeWork, message = 'chat has work that would be lost') {
+    super(message)
+    this.name = 'ChatDeleteConflictError'
+    this.work = work
+  }
+}
 export type Task = Schemas['Task']
 export type ChangeSet = Schemas['ChangeSet']
 export type ChangeSetChild = Schemas['ChangeSetChild']
@@ -767,7 +778,14 @@ export const api = {
     create: (body: { repo_id: string; provider_config_id: string; title?: string }) =>
       request<ChatSession>('/chat/sessions', { method: 'POST', body: JSON.stringify(body) }),
     get: (id: string) => request<{ session: ChatSession; provider_config?: ProviderConfig }>(`/chat/sessions/${id}`),
-    delete: (id: string) => request<void>(`/chat/sessions/${id}`, { method: 'DELETE' }),
+    delete: async (id: string, opts?: { force?: boolean }): Promise<void> => {
+      const q = opts?.force ? '?force=true' : ''
+      const res = await authedRawFetch(`${BASE}/chat/sessions/${id}${q}`, { method: 'DELETE' })
+      if (res.ok) return
+      const body = await res.json().catch(() => ({ error: res.statusText }))
+      if (res.status === 409 && body.work) throw new ChatDeleteConflictError(body.work, body.error)
+      throw new Error(body.error ?? res.statusText)
+    },
   },
   runs: {
     // Raw gzip download; fetch via authedRawFetch (see backup.url).
