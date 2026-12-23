@@ -56,7 +56,7 @@ type Config struct {
 	PreviewCaptureScript string        `yaml:"preview_capture_script"`
 	GitHubSyncInterval   time.Duration `yaml:"github_sync_interval"`
 	IssueSyncInterval    time.Duration `yaml:"issue_sync_interval"`
-	// SkillsDir (SKILLS_DIR) holds skill folders; default "skills".
+	// SkillsDir (SKILLS_DIR) holds skill folders; default `skills` next to DB_PATH.
 	SkillsDir string `yaml:"skills_dir"`
 	// ScheduleInterval is how often the task-schedule sweep runs (see
 	// internal/schedule.Scheduler), checking every enabled task_schedule for

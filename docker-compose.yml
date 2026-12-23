@@ -64,6 +64,10 @@ services:
     environment:
       - PORT=8080
       - DB_PATH=/data/agent-task-editor.db
+      # Attachments/preview screenshots and the skills library live on the db_data
+      # volume so upgrades/recreates keep them (they used to be in /app, inside the container).
+      - UPLOAD_DIR=${UPLOAD_DIR:-/data/uploads}
+      - SKILLS_DIR=${SKILLS_DIR:-/data/skills}
       - CORS_ORIGINS=http://localhost:5173
       # Optional: extra Host header values accepted while API_TOKEN is unset
       # (DNS-rebinding protection), e.g. ALLOWED_HOSTS=ate.lan. See

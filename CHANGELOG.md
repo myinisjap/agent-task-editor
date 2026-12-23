@@ -21,6 +21,16 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Task attachments, preview screenshots and skills were lost whenever the backend container was recreated** (upgrade, `run.sh stop`/`restart`, config change): they lived in `/app/uploads` and `/app/skills` inside the container, and only `/data` is a volume. They now default to the database file's directory (`/data/uploads` and `/data/skills` in Docker); explicit `UPLOAD_DIR`/`SKILLS_DIR` still win. `run.sh` and `dev.sh` copy the old files out of the existing container into the volume before removing it (never overwriting newer files; they stop with an error if the copy fails). **Plain `docker compose` users must copy the files before recreating the container** (works on a stopped container too):
+  ```sh
+  docker compose cp backend:/app/uploads ./ate-uploads
+  docker compose cp backend:/app/skills  ./ate-skills
+  docker compose pull && docker compose up -d
+  docker compose cp ./ate-uploads/. backend:/data/uploads/
+  docker compose cp ./ate-skills/.  backend:/data/skills/
+  docker compose exec -u root backend chown -R node:node /data/uploads /data/skills
+  ```
+  Notes: the compose files now pass `UPLOAD_DIR`/`SKILLS_DIR` through from `.env` (default `/data/uploads`, `/data/skills`), so a host path set there is now used inside the container; non-Docker installs with files in the old working-directory `uploads`/`skills` folder get them copied next to the database on startup (old folder kept). `docs/backup.md` now states that `VACUUM INTO` snapshots do not include uploads or skills.
 - Task image attachments (`.task_attachments/`) are no longer committed to task branches/PRs: ate adds them to the repo's git `info/exclude` (resolved via git, so linked worktrees work) and the safety-net commit unstages them even if force-added; repos that already track that folder are left alone. The worktree-dir exclude now also resolves the path via git.
 
 ### Changed

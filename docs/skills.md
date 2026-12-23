@@ -12,7 +12,7 @@ chat), so an agent cannot create or change skills.
 
 ## Storage
 
-Skill folders live on disk under `SKILLS_DIR` (default `skills`, next to the
+Skill folders live on disk under `SKILLS_DIR` (default `skills` in the `DB_PATH` directory, `/data/skills` in Docker; next to the
 database / `UPLOAD_DIR`) as `<SKILLS_DIR>/<name>/SKILL.md` + files. Back this
 directory up together with the database. The `skills` table indexes them
 (`name` unique slug, `description` from frontmatter, `enabled`), and the join

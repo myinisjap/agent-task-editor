@@ -74,7 +74,7 @@ chown_if_needed() {
 # left alone — they're already owned by the host user that PUID should match.
 # /home/node/.cache covers uv's cache (UV_CACHE_DIR=.cache/uv); /home/node/.local
 # covers mise's data dir (MISE_DATA_DIR=.local/share/mise) — see docs/runtime.md.
-chown_if_needed /data /app /home/node/go /home/node/.cache /home/node/.local
+chown_if_needed /data /data/uploads /data/skills /app /home/node/go /home/node/.cache /home/node/.local
 # QWEN_HOME dir is auto-created root-owned by the settings.json bind mount; qwen
 # writes siblings (output-language.md, logs) there, so it must be node-writable.
 chown node:node /home/node/qwen-home 2>/dev/null || true

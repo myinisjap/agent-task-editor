@@ -118,24 +118,21 @@ func main() {
 	} else {
 		slog.Info("repo base dir enforced", "path", cfg.RepoBaseDir)
 	}
-	// Resolve upload directory — defaults to "uploads" next to the database.
-	uploadDir := cfg.UploadDir
-	if uploadDir == "" {
-		uploadDir = "uploads"
-	}
-	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+	// Resolve upload and skills directories — default to "uploads"/"skills" next
+	// to the database (legacy CWD-relative folders are copied across, see
+	// config.ResolveDataDir).
+	uploadDir, err := config.ResolveDataDir(cfg.UploadDir, cfg.DBPath, "uploads", slog.Default())
+	if err != nil {
 		slog.Error("failed to create upload directory", "path", uploadDir, "err", err)
 		os.Exit(1)
 	}
 	slog.Info("upload directory ready", "path", uploadDir)
-	skillsDir := cfg.SkillsDir
-	if skillsDir == "" {
-		skillsDir = "skills"
-	}
-	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+	skillsDir, err := config.ResolveDataDir(cfg.SkillsDir, cfg.DBPath, "skills", slog.Default())
+	if err != nil {
 		slog.Error("failed to create skills directory", "path", skillsDir, "err", err)
 		os.Exit(1)
 	}
+	slog.Info("skills directory ready", "path", skillsDir)
 	if cfg.MCPBinary == "" {
 		slog.Warn("MCP_SERVER_PATH is not set; signal_complete/update_task_notes unavailable to claude/qwen agents")
 	} else {

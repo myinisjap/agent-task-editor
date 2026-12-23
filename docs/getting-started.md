@@ -141,9 +141,32 @@ Outbound webhook notifications when a task needs a human — see [websocket.md#o
 | Variable | Default | Description |
 |---|---|---|
 | `REPO_BASE_DIR` | _(empty)_ | Restrict repo registration to paths under this directory. Supports `~/` prefix. If unset, any host path can be registered (not recommended in production). |
-| `UPLOAD_DIR` | `uploads` (next to DB) | Directory for task attachment uploads |
+| `UPLOAD_DIR` | `uploads` in the `DB_PATH` directory (`/data/uploads` in the compose files) | Directory for task attachments and preview screenshots. In Docker this is on the `db_data` volume, so it survives upgrades. |
 | `PREVIEW_CAPTURE_SCRIPT` | `/opt/preview-capture/capture.mjs` | Playwright script used for [preview screenshots](runtime.md#preview-screenshots) |
-| `SKILLS_DIR` | `skills` (next to DB) | Directory holding the skills library (see [skills.md](skills.md)) |
+| `SKILLS_DIR` | `skills` in the `DB_PATH` directory (`/data/skills` in the compose files) | Directory holding the skills library (see [skills.md](skills.md)) |
+
+### Upgrading from a version that kept uploads in the container
+
+Older images stored attachments, preview screenshots and skills in `/app/uploads`
+and `/app/skills` inside the backend container, which is not a volume, so
+recreating the container deleted them. They now default to `/data/uploads` and
+`/data/skills` on the `db_data` volume. `run.sh` and `dev.sh` copy the old files
+across automatically (never overwriting newer files, and aborting before the
+container is removed if the copy fails). With plain `docker compose`, copy them
+out **before** recreating the container (works on a stopped container too):
+
+```bash
+docker compose cp backend:/app/uploads ./ate-uploads
+docker compose cp backend:/app/skills  ./ate-skills
+docker compose pull && docker compose up -d
+docker compose cp ./ate-uploads/. backend:/data/uploads/
+docker compose cp ./ate-skills/.  backend:/data/skills/
+docker compose exec -u root backend chown -R node:node /data/uploads /data/skills
+```
+
+Non-Docker installs: if the new default folder (next to the database) is
+missing or empty and the old `uploads`/`skills` folder in the working directory
+has files, they are copied across on startup; the old folder is kept.
 
 ### Forge / Gitea (not supported yet)
 

@@ -20,10 +20,16 @@ self-consistent copy safe to take while the app is running.
   container (`DB_PATH`, default `/data/agent-task-editor.db` in
   `docker-compose.yml`/`docker-compose.release.yml`), backed by the named
   volume `db_data`.
-- Task attachments live in a separate directory (`UPLOAD_DIR`, default
-  `/data/uploads` in the YAML config example — see
-  [getting-started.md](getting-started.md)). If attachments matter to you,
-  back up that directory too — none of the mechanisms below cover it.
+- Task attachments, preview screenshots and skills live in `/data/uploads`
+  and `/data/skills` (`UPLOAD_DIR` / `SKILLS_DIR`) on the same `db_data`
+  volume, so upgrades and container recreation keep them. A **volume-level**
+  backup (tar of `db_data`) includes them. The `VACUUM INTO` snapshots
+  (`GET /api/v1/backup`, `BACKUP_DIR`) cover only the database and do **not**
+  include uploads or skills — back those folders up separately.
+- Containers created by an older version kept them in `/app/uploads` and
+  `/app/skills` (lost on recreate). `run.sh`/`dev.sh` migrate them
+  automatically; for plain compose see
+  [the upgrade steps](getting-started.md#upgrading-from-a-version-that-kept-uploads-in-the-container).
 
 ## On-demand backup: `GET /api/v1/backup`
 
