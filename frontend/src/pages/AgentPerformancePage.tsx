@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { PageFrame } from '../components/ui'
 import { useDashboard } from '../lib/useDashboard'
 import { formatDuration } from '../lib/format'
+import { formatCost } from '../lib/cost'
 import HelpModal from '../components/shared/HelpModal'
 import { PerformanceHelp } from '../components/shared/pageHelp'
 import { api, type OutcomeQuality, type OutcomeQualityGroupBy, type Repo } from '../api/client'
@@ -201,9 +202,9 @@ export default function AgentPerformancePage() {
                   <th className="text-left px-4 py-2">Agent config</th>
                   <th className="text-left px-4 py-2">Provider</th>
                   <th className="text-right px-4 py-2">Runs</th>
-                  <HeaderHint align="right" hint="Completed/failed/waiting-human counts. Measures whether a run exited cleanly, not whether the work stuck.">Success rate</HeaderHint>
+                  <HeaderHint align="right" hint="Completed/failed/waiting-human counts, then cancelled and interrupted when there are any. Measures whether a run exited cleanly, not whether the work stuck.">Success rate</HeaderHint>
                   <th className="text-right px-4 py-2">Avg duration</th>
-                  <th className="text-right px-4 py-2">P90 duration</th>
+                  <HeaderHint align="right" hint="90th percentile over completed, failed and waiting-human runs. Cancelled and interrupted runs are left out on purpose: they stopped early.">P90 duration</HeaderHint>
                   <HeaderHint align="right" hint="agent_runs rows per done task (dispatch/retry cycles), not LLM turns capped by Max turns. Credit is split across every config that contributed a run.">Avg runs/task</HeaderHint>
                   <HeaderHint align="right" hint="Snapshot of the task’s current retry counter, attributed to its last run’s config. Resets on success or escalation; not a lifetime count.">Retries</HeaderHint>
                   <th className="text-right px-4 py-2">Cost</th>
@@ -211,9 +212,17 @@ export default function AgentPerformancePage() {
               </thead>
               <tbody>
                 {dash.agent_config_stats.map((s) => (
-                  <tr key={s.agent_config_id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2.5 text-fg">{s.agent_name}</td>
-                    <td className="px-4 py-2.5 text-fg-muted text-xs">{s.provider}</td>
+                  <tr key={s.agent_config_id || 'deleted-agent'} className="border-b border-border last:border-0">
+                    <td className="px-4 py-2.5 text-fg">
+                      {s.deleted || !s.agent_name ? (
+                        <span title="Runs of agent configs that were later deleted.">Deleted agent</span>
+                      ) : (
+                        s.agent_name
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-fg-muted text-xs">
+                      {(s.providers?.length ? s.providers : [s.provider]).map((p) => p || 'unattributed').join(', ')}
+                    </td>
                     <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{s.run_count.toLocaleString()}</td>
                     <td className="px-4 py-2.5 text-xs text-right">
                       <span
@@ -228,7 +237,10 @@ export default function AgentPerformancePage() {
                         {s.success_rate_percent.toFixed(0)}%
                       </span>
                       <span className="text-fg-subtle ml-1">
-                        ({s.completed_count}/{s.failed_count}/{s.waiting_human_count})
+                        ({s.completed_count}/{s.failed_count}/{s.waiting_human_count}
+                        {s.cancelled_count > 0 || s.interrupted_count > 0
+                          ? ` · ${s.cancelled_count} cancelled · ${s.interrupted_count} interrupted`
+                          : ''})
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-fg-muted text-xs text-right">{formatDuration(s.avg_duration_secs)}</td>
@@ -244,7 +256,7 @@ export default function AgentPerformancePage() {
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-fg text-xs text-right">
-                      {s.cost_usd > 0 ? `$${s.cost_usd.toFixed(4)}` : '$0.00'}
+                      {formatCost(s.cost_usd, s.unknown_count)}
                     </td>
                   </tr>
                 ))}
@@ -252,6 +264,13 @@ export default function AgentPerformancePage() {
             </table>
           </div>
         </section>
+      )}
+
+      {dash && dash.agent_config_stats && dash.agent_config_stats.length > 0 && (
+        <p className="text-xs text-fg-subtle -mt-5 mb-8">
+          Runs, cost and tokens cover every run that used tokens, so the rows add up to the usage total. P90 duration
+          and turns exclude cancelled and interrupted runs.
+        </p>
       )}
 
       {dash && (!dash.agent_config_stats || dash.agent_config_stats.length === 0) && (

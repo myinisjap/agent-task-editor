@@ -527,6 +527,12 @@ func (p *Pool) run(ctx context.Context, job Job) {
 		if reason == CancelReasonShutdown || reason == CancelReasonSteer {
 			// Keep the provider session so the re-dispatch can resume it.
 			p.persistRunSession(job, result, log)
+		} else if job.Input.ResumeSessionID != "" && result.SessionID == job.Input.ResumeSessionID {
+			// A cancelled run that resumed an existing session leaves that
+			// session's id and cumulative cost on its row. Which session the
+			// next run resumes is unchanged, but the baseline must include the
+			// cancelled run's share, or the next resume would bill it again.
+			p.persistRunSession(job, result, log)
 		}
 		p.handleCancelled(job, result, startedAt, reason)
 		return
@@ -994,10 +1000,6 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 	// zeroes consecutive_failure_count), which is what "completed and advanced"
 	// means.
 
-	costUnknown := int64(0)
-	if result.CostUnknown {
-		costUnknown = 1
-	}
 	var escReason *string
 	if finalStatus == "waiting_human" {
 		if result.EscalationReason == "" {
@@ -1007,25 +1009,16 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 		r := string(result.EscalationReason)
 		escReason = &r
 	}
-	if _, err := p.q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{
+	completeParams := gen.SetAgentRunCompletedParams{
 		Status:           finalStatus,
 		StoredInfo:       result.StoredInfo,
 		Notes:            runNotes,
-		InputTokens:      result.InputTokens,
-		OutputTokens:     result.OutputTokens,
-		CostUsd:          result.CostUSD,
-		CostUnknown:      costUnknown,
-		CostModel:        result.PricedModel,
-		TurnsUsed:        result.TurnsUsed,
 		EscalationReason: escReason,
 		ID:               job.RunID,
-	}); err != nil {
-		log.Error("pool: set run completed", "err", err)
 	}
-	if result.SessionCostUSD > 0 {
-		if err := p.q.SetAgentRunSessionCost(ctx, gen.SetAgentRunSessionCostParams{SessionCostUsd: &result.SessionCostUSD, ID: job.RunID}); err != nil {
-			log.Warn("pool: set run session cost", "err", err)
-		}
+	applyRunUsage(&completeParams, *result)
+	if _, err := p.q.SetAgentRunCompleted(ctx, completeParams); err != nil {
+		log.Error("pool: set run completed", "err", err)
 	}
 	if finalStatus == "waiting_human" {
 		q := ""

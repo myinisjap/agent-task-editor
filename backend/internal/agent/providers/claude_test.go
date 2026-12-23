@@ -104,6 +104,13 @@ func TestMain(m *testing.M) {
 		// treated as a normal "completed" run.
 		fmt.Println(`{"type":"result","subtype":"error_max_turns","is_error":true,"result":"reached max turns","session_id":"max-turns-session","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":20}}`)
 		os.Exit(0)
+	case "partial_usage_hang":
+		// Simulate: assistant usage streamed (1M in / 1M out) on session
+		// "partial-session", then the process hangs until the test cancels it,
+		// so no terminal "result" event ever arrives.
+		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000000,"output_tokens":1000000}},"session_id":"partial-session"}`)
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
 	case "cost_watchdog_kill":
 		// Simulate: a long-running agent whose incremental per-turn usage
 		// (assistant-message usage, real CLIs never report total_cost_usd on
@@ -367,6 +374,10 @@ func TestMain(m *testing.M) {
 		// regression coverage for the same dropped-usage bug on qwen.go's
 		// timeout return path (runCtx.Err() == context.DeadlineExceeded).
 		fmt.Println(`{"type":"result","subtype":"success","session_id":"qwen-timeout-usage-session","total_cost_usd":1.25,"usage":{"input_tokens":250,"output_tokens":75}}`)
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	case "partial_usage_hang":
+		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000000,"output_tokens":1000000}},"session_id":"partial-session"}`)
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "cost_watchdog_kill":

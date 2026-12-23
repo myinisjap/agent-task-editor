@@ -1,11 +1,7 @@
 import type { Dashboard } from '../../api/client'
 import { Card } from '../ui'
+import { formatCost } from '../../lib/cost'
 import { CostBudgetBar, UsageBar, MonthlyCreditsBar, claudeUsageWindows } from '../insights/UsageBars'
-
-/** UTC calendar day, matching the server's date(completed_at) bucketing. */
-export function utcToday(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10)
-}
 
 /** "75%" for passed/total, or an en dash when nothing was verified. */
 export function verifyPassRate(today?: { verify_total: number; verify_passed: number } | null): string {
@@ -33,12 +29,16 @@ export default function TodayPanel({ dash }: { dash: Dashboard }) {
   const budget = dash.global_cost_budget
   const hasDaily = !!budget && budget.daily_limit_usd > 0
   const hasMonthly = !!budget && budget.monthly_limit_usd > 0
-  const today = (dash.cost_by_day ?? []).find((d) => d.day === utcToday())
+  const spend = dash.today
   const usage = dash.claude_usage
   const cw = claudeUsageWindows(usage)
   return (
     <Card as="section" padding="md" aria-label="Today" data-testid="today-panel" className="flex flex-col gap-3">
-      <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide">Today</h2>
+      <h2 className="text-xs font-medium text-fg-subtle uppercase tracking-wide">Today (UTC)</h2>
+      <p data-testid="today-spend" className="text-sm text-fg">
+        <span className="text-2xl font-semibold font-mono">{formatCost(spend?.cost_usd ?? 0, spend?.unknown_count, 2)}</span>{' '}
+        <span className="text-fg-muted">today (UTC){spend ? ` · ${spend.run_count} run${spend.run_count === 1 ? '' : 's'}` : ''}</span>
+      </p>
       {budget && (hasDaily || hasMonthly) ? (
         <div className="flex flex-col gap-3">
           {hasDaily && (
@@ -48,12 +48,7 @@ export default function TodayPanel({ dash }: { dash: Dashboard }) {
             <CostBudgetBar label="Spend this month" spent={budget.monthly_spent_usd} limit={budget.monthly_limit_usd} forecast={budget.monthly_forecast_usd} showForecastMarker />
           )}
         </div>
-      ) : (
-        <p data-testid="today-spend" className="text-sm text-fg">
-          <span className="text-2xl font-semibold font-mono">${(today?.cost_usd ?? 0).toFixed(2)}</span>{' '}
-          <span className="text-fg-muted">today{today ? ` · ${today.run_count} run${today.run_count === 1 ? '' : 's'}` : ''}</span>
-        </p>
-      )}
+      ) : null}
       <TodayOutcomes today={dash.today} />
       {cw.any && usage && (
         <div className="flex flex-col gap-3">

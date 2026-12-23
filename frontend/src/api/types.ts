@@ -7733,7 +7733,7 @@ export interface paths {
         };
         /**
          * Per-task cost rollup (full, uncapped)
-         * @description Returns { task_id, input_tokens, output_tokens, cost_usd } for every task with at least one agent_runs row, across every run status (not just terminal ones — see docs/agents.md#cost-budgets). Unlike Dashboard.cost_by_task this has no top-N cap and omits task_title; it backs the Board page's "Filtered cost" badge, which needs a cost figure for every currently-visible task, not just the most expensive ones.
+         * @description Returns { task_id, input_tokens, output_tokens, cost_usd, run_count, unknown_count } for every task with at least one spend run (a run that used tokens), whatever its ending — see docs/agents.md#cost-budgets. Unlike Dashboard.cost_by_task this has no top-N cap and omits task_title; it backs the Board page's "Filtered cost" badge, which needs a cost figure for every currently-visible task, not just the most expensive ones.
          */
         get: {
             parameters: {
@@ -7755,6 +7755,9 @@ export interface paths {
                             output_tokens?: number;
                             /** Format: double */
                             cost_usd?: number;
+                            run_count?: number;
+                            /** @description Runs with no known price; not in cost_usd. */
+                            unknown_count?: number;
                         }[];
                     };
                 };
@@ -10525,7 +10528,7 @@ export interface components {
                  * @enum {string}
                  */
                 state: "waiting" | "merging";
-                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing), awaiting_approval (the task sits at a human review gate and has not been approved; the repo has not enabled auto_merge_without_approval), in_progress (the task is in a working stage), rejected (changes were requested and the task has not passed review again); empty when merging */
+                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, checks_unreadable (the token cannot read checks), reviews_unreadable (the token cannot read reviews), merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing), awaiting_approval (the task sits at a human review gate and has not been approved; the repo has not enabled auto_merge_without_approval), in_progress (the task is in a working stage), rejected (changes were requested and the task has not passed review again); empty when merging */
                 reason: string;
                 /** @description Human-readable explanation of reason */
                 message: string;
@@ -11762,31 +11765,45 @@ export interface components {
                 message: string | null;
                 created_at: string;
             }[];
-            /** @description Aggregate token/cost usage across all runs in a terminal state (completed, failed, waiting_human). */
+            /** @description Aggregate token/cost usage across every spend run: every run that used tokens (or has a cost), whatever its ending (completed, failed, waiting_human, cancelled, interrupted, still running). This one definition is shared by every total, the spend caps, the credits and get_costs. */
             cost_total: {
                 input_tokens: number;
                 output_tokens: number;
                 /** Format: double */
                 cost_usd: number;
+                run_count: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             };
-            /** @description Per-provider breakdown of token/cost usage, sorted by cost descending. Runs whose agent_config was later deleted are excluded (agent_config_id is set NULL on delete, so they can no longer be attributed to a provider). */
+            /** @description Per-provider breakdown of token/cost usage, sorted by cost descending, by the provider each run really used (fallbacks included). Runs with no recorded provider (older runs, or a provider config deleted before the provider was recorded) form one row with provider "" and unattributed true, so the rows add up to cost_total. */
             cost_by_provider: {
                 provider: string;
+                /** @description True for the row of runs with no recorded provider (provider is empty). */
+                unattributed: boolean;
                 input_tokens: number;
                 output_tokens: number;
                 /** Format: double */
                 cost_usd: number;
                 run_count: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             }[];
-            /** @description Per-agent-config run analytics, sorted by run_count descending. Only runs in a terminal status (completed/failed/waiting_human) with a still-existing agent_config are included, same filtering as cost_by_provider. Two caveats: (1) avg_runs_per_task is a proportional split — each done task contributes 1.0 "task credit" divided across every config that ran on it, weighted by that config's share of the task's total runs — while the retry fields are still attributed entirely to a task's *last* run's agent config; (2) avg_transient_retries and tasks_with_retries are a live snapshot of tasks.transient_retry_count, which resets to 0 on success or escalation to a human — not a lifetime/historical retry count. */
+            /** @description Per-agent-config run analytics, sorted by run_count descending. Counts every spend run (same definition as cost_total), so the rows add up to the total; runs of a deleted agent share one row with deleted true and an empty agent_config_id and agent_name. p90_duration_secs and p90_turns_used deliberately leave out cancelled and interrupted runs (they stopped early). Two caveats: (1) avg_runs_per_task is a proportional split — each done task contributes 1.0 "task credit" divided across every config that ran on it, weighted by that config's share of the task's total runs — while the retry fields are still attributed entirely to a task's *last* run's agent config; (2) avg_transient_retries and tasks_with_retries are a live snapshot of tasks.transient_retry_count, which resets to 0 on success or escalation to a human — not a lifetime/historical retry count. */
             agent_config_stats: {
                 agent_config_id: string;
                 agent_name: string;
+                /** @description True for the single row of runs whose agent config was deleted. */
+                deleted: boolean;
+                /** @description First provider type the runs used; see providers for all of them. */
                 provider: string;
+                /** @description Every provider type the runs really used (fallbacks included); an empty string means runs with no recorded provider. */
+                providers: string[];
                 run_count: number;
                 completed_count: number;
                 failed_count: number;
                 waiting_human_count: number;
+                cancelled_count: number;
+                interrupted_count: number;
                 /** Format: double */
                 success_rate_percent: number;
                 /** Format: double */
@@ -11814,18 +11831,22 @@ export interface components {
                 output_tokens: number;
                 /** Format: double */
                 cost_usd: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             }[];
-            /** @description Daily token/cost/run-count rollup, most recent day first, capped at the last 30 days with recorded activity. Same terminal-status filtering as cost_total. */
+            /** @description Daily token/cost/run-count rollup, most recent day first, capped at the last 30 days with recorded activity. Same spend definition as cost_total. Days are UTC calendar days of the run's created_at, the same boundary the spend cap uses. */
             cost_by_day: {
-                /** @description ISO date (YYYY-MM-DD) */
+                /** @description UTC date (YYYY-MM-DD) */
                 day: string;
                 input_tokens: number;
                 output_tokens: number;
                 /** Format: double */
                 cost_usd: number;
                 run_count: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             }[];
-            /** @description Top 20 tasks by cumulative recorded cost. Unlike cost_total / cost_by_provider / agent_config_stats, this includes runs in EVERY status (not just terminal ones) — a cost rollup should reflect every run that ran, including ones still in flight or that failed, matching the same filtering the dispatcher's cost-budget guard uses (see docs/agents.md#cost-budgets). */
+            /** @description Top 20 tasks by cumulative recorded cost, over the same spend definition as cost_total (every run that used tokens, whatever its ending), which is also what the dispatcher's cost-budget guard counts (see docs/agents.md#cost-budgets). */
             cost_by_task: {
                 task_id: string;
                 task_title: string;
@@ -11833,8 +11854,11 @@ export interface components {
                 output_tokens: number;
                 /** Format: double */
                 cost_usd: number;
+                run_count: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             }[];
-            /** @description Per-repo token/cost rollup, sorted by cost descending -- the companion to cost_by_task for answering "which repo is expensive" before setting a per-repo repos.max_concurrent_runs limit. Like cost_by_task, includes runs in EVERY status (not just terminal ones), joined through tasks since agent_runs has no repo_id of its own. */
+            /** @description Per-repo token/cost rollup, sorted by cost descending -- the companion to cost_by_task for answering "which repo is expensive" before setting a per-repo repos.max_concurrent_runs limit. Same spend definition as cost_total, joined through tasks since agent_runs has no repo_id of its own. */
             cost_by_repo: {
                 repo_id: string;
                 repo_name: string;
@@ -11843,6 +11867,8 @@ export interface components {
                 /** Format: double */
                 cost_usd: number;
                 run_count: number;
+                /** @description Runs in this figure with no known price; their cost is not in cost_usd. Show 'unknown' or '+ n unpriced' rather than $0.00. */
+                unknown_count: number;
             }[];
             /** @description Live Claude account rate-limit usage from Anthropic's OAuth usage endpoint (5-hour rolling window, weekly window and monthly credit limit). `available` is false when the server has no Claude OAuth credentials or the fetch failed; other fields are zero/absent in that case. */
             claude_usage: {
@@ -11896,6 +11922,10 @@ export interface components {
                 daily_spent_usd: number;
                 /** Format: double */
                 monthly_spent_usd: number;
+                /** @description Runs today (UTC) with no known price; their cost is not in daily_spent_usd. */
+                daily_unknown_count: number;
+                /** @description Runs this UTC month with no known price; their cost is not in monthly_spent_usd. */
+                monthly_unknown_count: number;
                 tripped: boolean;
                 /**
                  * @description Which cap tripped first. Absent when tripped is false.
@@ -11913,8 +11943,19 @@ export interface components {
                  */
                 monthly_forecast_usd?: number;
             } | null;
-            /** @description Activity since local midnight in the server's timezone (window is [midnight, next midnight)). Feeds the control-room Today panel. */
+            /** @description Activity since UTC midnight (window is [midnight, next midnight) UTC), the same day boundary as the spend cap and cost_by_day. Feeds the control-room Today panel. */
             today: {
+                /** @description The UTC date (YYYY-MM-DD) these figures cover. */
+                day: string;
+                /**
+                 * Format: double
+                 * @description Today's spend over every spend run created today (any ending), whether or not a cap is set.
+                 */
+                cost_usd: number;
+                /** @description Spend runs created today. */
+                run_count: number;
+                /** @description Of run_count, runs with no known price; not in cost_usd. */
+                unknown_count: number;
                 /** @description Distinct non-archived tasks that entered a terminal (is_terminal) label today, counted from task label history. A task that reached done more than once today counts once. */
                 done_count: number;
                 /** @description Verification results recorded today (run_verifications rows; same source as the task.verification WS event). */
@@ -11924,6 +11965,11 @@ export interface components {
                 /** @description Agent runs whose started_at is today. */
                 runs_started: number;
             };
+            /**
+             * @description The day boundary of today and every by-day figure: always UTC, the same as the spend cap.
+             * @enum {string}
+             */
+            cost_day_boundary: "UTC";
         };
         /** @description Per-agent-config outcome-quality analytics: did the work stick, not just did the run exit cleanly. See [docs/api.md#dashboard](../docs/api.md#dashboard) for full metric definitions, attribution rules, and caveats. */
         OutcomeQuality: {
@@ -12035,6 +12081,10 @@ export interface components {
             daily_spent_usd: number;
             /** Format: double */
             monthly_spent_usd: number;
+            /** @description Runs today (UTC) with no known price; not in daily_spent_usd. */
+            daily_unknown_count: number;
+            /** @description Runs this UTC month with no known price; not in monthly_spent_usd. */
+            monthly_unknown_count: number;
             tripped: boolean;
             /** @description daily, monthly, or omitted when not tripped */
             tripped_reason?: string;

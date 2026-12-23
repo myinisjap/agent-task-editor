@@ -287,11 +287,11 @@ func TestSumCostRangeBoundaries(t *testing.T) {
 	}
 	ds, de, ms, me := costPeriodBounds(time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC))
 	day, err := f.q.SumCostForDay(ctx, gen.SumCostForDayParams{RangeStart: ds, RangeEnd: de})
-	if err != nil || day != 2 {
+	if err != nil || day.CostUsd != 2 {
 		t.Fatalf("day = %v, %v; want 2", day, err)
 	}
 	month, err := f.q.SumCostForMonth(ctx, gen.SumCostForMonthParams{RangeStart: ms, RangeEnd: me})
-	if err != nil || month != 3 {
+	if err != nil || month.CostUsd != 3 {
 		t.Fatalf("month = %v, %v; want 3", month, err)
 	}
 }

@@ -26,7 +26,11 @@ VALUES (?, ?, ?, 'pending', ?)
 RETURNING *;
 
 -- name: SetAgentRunProviderConfig :exec
-UPDATE agent_runs SET provider_config_id = ? WHERE id = ?;
+-- Also records the provider type the run really used (fallbacks included).
+UPDATE agent_runs
+SET provider_config_id = ?1,
+    provider = (SELECT pc.provider FROM provider_configs pc WHERE pc.id = ?1)
+WHERE agent_runs.id = ?2;
 
 -- name: SetAgentRunConfigVersion :exec
 -- Tags a run with the config latest version (stays NULL if it has none).
@@ -78,11 +82,6 @@ WHERE ar.task_id = ?1 AND ar.agent_config_id = ?2 AND ar.session_id != ''
 ORDER BY ar.created_at DESC, ar.id DESC
 LIMIT 1;
 
--- name: SetAgentRunSessionCost :exec
--- Records the provider's cumulative session cost reported at the end of the
--- run (see migration 071). Written only when the provider reported one.
-UPDATE agent_runs SET session_cost_usd = ? WHERE id = ?;
-
 -- name: GetSessionCostBaseline :one
 -- The cumulative session cost recorded by the latest earlier run of this
 -- session, subtracted from a resumed run's reported total so cost_usd holds
@@ -93,8 +92,11 @@ ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
 -- name: SetAgentRunCompleted :one
+-- session_cost_usd is the provider's cumulative session cost (migration 071);
+-- a NULL argument keeps the value already stored, so it is never wiped.
 UPDATE agent_runs
-SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?, completed_at = CURRENT_TIMESTAMP
+SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?,
+    session_cost_usd = COALESCE(?, session_cost_usd), completed_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 
@@ -234,136 +236,130 @@ ORDER BY ar.created_at DESC;
 
 -- name: SumTaskCost :one
 -- Cumulative recorded cost for a task, across ALL runs regardless of status
--- (unlike SumUsageTotal/SumUsageByProvider/RunStatsByAgentConfig below,
--- which only count terminal-status runs). A cost budget must count spend
+-- (the spend_runs definition shared by every total). A cost budget must count spend
 -- from every run that ran, including ones that failed or are mid-flight,
 -- so a failing-then-retrying task cannot dodge its budget by never
 -- reaching a terminal status. Used by the dispatcher's pre-dispatch
 -- budget guard (see dispatch.go).
 SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs WHERE task_id = ?;
+FROM spend_runs WHERE task_id = ?;
 
 -- name: SumChildrenTaskCost :one
 -- Cost of every run of every child of a parent (archived children included,
 -- the money was spent). Added to the parent's own SumTaskCost for the
 -- rolled-up cost on a multi-repo parent (ADR 0041).
 SELECT CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs ar JOIN tasks c ON c.id = ar.task_id
+FROM spend_runs ar JOIN tasks c ON c.id = ar.task_id
 WHERE c.parent_task_id = ?;
 
 -- name: SumUsageByDay :many
 -- Daily token/cost/run-count rollup for the dashboard's cost-by-day table,
 -- most recent day first, capped at the last 30 days with recorded activity.
-SELECT date(ar.completed_at) AS day,
+-- Days are UTC calendar days of created_at, the same boundary the spend cap
+-- uses. Counts every spend run (see the spend_runs view).
+SELECT CAST(substr(ar.created_at,1,10) AS TEXT) AS day,
        CAST(COALESCE(SUM(ar.input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(ar.output_tokens),0) AS INTEGER) AS output_tokens,
        CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd,
-       COUNT(*) AS run_count
-FROM agent_runs ar
-WHERE ar.status IN ('completed','failed','waiting_human') AND ar.completed_at IS NOT NULL
-GROUP BY date(ar.completed_at)
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs ar
+GROUP BY substr(ar.created_at,1,10)
 ORDER BY day DESC
 LIMIT 30;
 
 -- name: SumUsageByTask :many
--- Per-task token/cost rollup, across ALL runs regardless of status (see
--- SumTaskCost above for why - a task's "cost so far" should count every
--- run, not just terminal ones). Ordered by cost descending so the caller
--- can cheaply take a top-N slice for a "top tasks by cost" view.
+-- Per-task token/cost rollup over every spend run (see SumTaskCost above).
+-- Ordered by cost descending so the caller can cheaply take a top-N slice.
 SELECT ar.task_id AS task_id,
        CAST(COALESCE(SUM(ar.input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(ar.output_tokens),0) AS INTEGER) AS output_tokens,
-       CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs ar
+       CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd,
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs ar
 GROUP BY ar.task_id
 ORDER BY cost_usd DESC;
 
 -- name: SumUsageTotal :one
 SELECT CAST(COALESCE(SUM(input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(output_tokens),0) AS INTEGER) AS output_tokens,
-       CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs
-WHERE status IN ('completed','failed','waiting_human');
+       CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs;
 
 -- name: SumUsageByProvider :many
-SELECT pc.provider AS provider,
+-- Grouped by the provider type the run really used (agent_runs.provider,
+-- fallbacks included). The empty-string group is "unattributed": runs from
+-- before the column existed, or whose provider config was deleted.
+SELECT CAST(COALESCE(ar.provider,'') AS TEXT) AS provider,
        CAST(COALESCE(SUM(ar.input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(ar.output_tokens),0) AS INTEGER) AS output_tokens,
        CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd,
-       COUNT(*) AS run_count
-FROM agent_runs ar
-JOIN agent_configs ac ON ac.id = ar.agent_config_id
-JOIN provider_configs pc ON pc.id = ac.provider_config_id
-WHERE ar.status IN ('completed','failed','waiting_human')
-GROUP BY pc.provider
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs ar
+GROUP BY COALESCE(ar.provider,'')
 ORDER BY cost_usd DESC;
 
 -- name: RunStatsByAgentConfig :many
 -- Per-agent-config run outcome, duration, and token/cost aggregates for the
--- dashboard's per-agent-config analytics table. Only runs in a terminal
--- status (completed/failed/waiting_human) with a still-existing agent_config
--- (agent_config_id IS NOT NULL - it's set NULL on config delete, see
--- agent_runs_new migration) are included, matching SumUsageByProvider's
--- filtering above. Duration is only averaged over rows that actually have
--- both started_at and completed_at (e.g. a run that failed before starting
--- has neither and would otherwise skew the average toward zero). Likewise
--- avg_turns_used averages only over runs that actually reported a turn count
--- (turns_used > 0, via NULLIF): 0 means "not reported" for providers that
--- expose no count, and averaging those in would understate the real figure.
--- max_turns is the config's currently-configured cap, returned alongside so
--- the dashboard can show "avg used vs. cap" without a second lookup; it is a
--- live value, not the cap in force when the historical runs executed.
-SELECT ac.id AS agent_config_id,
-       ac.name AS agent_name,
-       pc.provider AS provider,
+-- Performance table. Counts every spend run (the spend_runs view), so the
+-- rows add up to the usage total. Runs whose agent was deleted share one row
+-- with an empty agent_config_id and agent_name. providers lists the provider
+-- types the runs really used. Duration is only averaged over rows that have
+-- both started_at and completed_at. avg_turns_used averages only runs that
+-- reported a turn count (turns_used > 0). max_turns is the config's current
+-- cap (0 for a deleted agent), not the cap in force when the runs executed.
+SELECT CAST(COALESCE(ar.agent_config_id,'') AS TEXT) AS agent_config_id,
+       CAST(COALESCE(ac.name,'') AS TEXT) AS agent_name,
+       CAST(COALESCE(GROUP_CONCAT(DISTINCT COALESCE(ar.provider,'')),'') AS TEXT) AS providers,
        COUNT(*) AS run_count,
        CAST(COALESCE(SUM(CASE WHEN ar.status = 'completed' THEN 1 ELSE 0 END),0) AS INTEGER) AS completed_count,
        CAST(COALESCE(SUM(CASE WHEN ar.status = 'failed' THEN 1 ELSE 0 END),0) AS INTEGER) AS failed_count,
        CAST(COALESCE(SUM(CASE WHEN ar.status = 'waiting_human' THEN 1 ELSE 0 END),0) AS INTEGER) AS waiting_human_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.status = 'cancelled' THEN 1 ELSE 0 END),0) AS INTEGER) AS cancelled_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.status = 'interrupted' THEN 1 ELSE 0 END),0) AS INTEGER) AS interrupted_count,
        CAST(COALESCE(AVG(CASE WHEN ar.started_at IS NOT NULL AND ar.completed_at IS NOT NULL
                 THEN (julianday(ar.completed_at) - julianday(ar.started_at)) * 86400.0
                 ELSE NULL END), 0) AS REAL) AS avg_duration_secs,
        CAST(COALESCE(SUM(ar.input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(ar.output_tokens),0) AS INTEGER) AS output_tokens,
        CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd,
+       CAST(COALESCE(SUM(CASE WHEN ar.cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count,
        CAST(COALESCE(AVG(NULLIF(ar.turns_used, 0)), 0) AS REAL) AS avg_turns_used,
-       ac.max_turns AS max_turns
-FROM agent_runs ar
-JOIN agent_configs ac ON ac.id = ar.agent_config_id
-JOIN provider_configs pc ON pc.id = ac.provider_config_id
-WHERE ar.status IN ('completed','failed','waiting_human')
-GROUP BY ac.id, ac.name, pc.provider, ac.max_turns
+       CAST(COALESCE(ac.max_turns, 0) AS INTEGER) AS max_turns
+FROM spend_runs ar
+LEFT JOIN agent_configs ac ON ac.id = ar.agent_config_id
+GROUP BY COALESCE(ar.agent_config_id,''), ac.name, ac.max_turns
 ORDER BY run_count DESC;
 
 -- name: ListRunDurationsByAgentConfig :many
--- Raw per-run duration (seconds) for terminal-state runs with a
--- still-existing agent_config, ordered by agent_config then duration
--- ascending so the caller can slice out a p90 per group in Go (SQLite has no
--- built-in percentile aggregate). Only rows with both started_at and
--- completed_at set are included - see RunStatsByAgentConfig for why.
-SELECT ar.agent_config_id AS agent_config_id,
+-- Raw per-run duration (seconds) for completed, failed and waiting_human
+-- runs, ordered by agent_config then duration ascending so the caller can
+-- slice out a p90 per group in Go. Cancelled and interrupted runs are left
+-- out ON PURPOSE: they stopped early and would skew the p90. Rows need both
+-- started_at and completed_at.
+SELECT CAST(COALESCE(ar.agent_config_id,'') AS TEXT) AS agent_config_id,
        CAST((julianday(ar.completed_at) - julianday(ar.started_at)) * 86400.0 AS REAL) AS duration_secs
-FROM agent_runs ar
+FROM spend_runs ar
 WHERE ar.status IN ('completed','failed','waiting_human')
-  AND ar.agent_config_id IS NOT NULL
   AND ar.started_at IS NOT NULL
   AND ar.completed_at IS NOT NULL
-ORDER BY ar.agent_config_id, duration_secs ASC;
+ORDER BY COALESCE(ar.agent_config_id,''), duration_secs ASC;
 
 -- name: ListRunTurnsByAgentConfig :many
--- Raw per-run turn count for terminal-state runs with a still-existing
--- agent_config, ordered by agent_config then turns ascending so the caller
--- can slice out a p90 per group in Go (same shape and rationale as
--- ListRunDurationsByAgentConfig above). Runs that reported no turn count
--- (turns_used = 0) are excluded rather than counted as zero-turn runs - see
--- RunStatsByAgentConfig for why.
-SELECT ar.agent_config_id AS agent_config_id,
+-- Raw per-run turn count for completed, failed and waiting_human runs, same
+-- shape and same deliberate exclusion of cancelled and interrupted runs as
+-- ListRunDurationsByAgentConfig above. Runs that reported no turn count
+-- (turns_used = 0) are excluded rather than counted as zero-turn runs.
+SELECT CAST(COALESCE(ar.agent_config_id,'') AS TEXT) AS agent_config_id,
        ar.turns_used AS turns_used
-FROM agent_runs ar
+FROM spend_runs ar
 WHERE ar.status IN ('completed','failed','waiting_human')
-  AND ar.agent_config_id IS NOT NULL
   AND ar.turns_used > 0
-ORDER BY ar.agent_config_id, turns_used ASC;
+ORDER BY COALESCE(ar.agent_config_id,''), turns_used ASC;
 
 -- name: ListTaskLastAgentConfig :many
 -- For every task sitting on a terminal label, returns the agent_config_id of
@@ -412,16 +408,20 @@ GROUP BY t.id, ar.agent_config_id;
 -- half-open range [range_start, range_end) of canonical UTC
 -- 'YYYY-MM-DD HH:MM:SS' strings (migration 058) so idx_agent_runs_created_at
 -- is usable; the CASTs pin the generated Go param types to string.
-SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs WHERE created_at >= CAST(sqlc.arg(range_start) AS TEXT) AND created_at < CAST(sqlc.arg(range_end) AS TEXT);
+SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs WHERE created_at >= CAST(sqlc.arg(range_start) AS TEXT) AND created_at < CAST(sqlc.arg(range_end) AS TEXT);
 
 -- name: SumCostForMonth :one
 -- Cumulative recorded cost across ALL runs regardless of status, for a
 -- single UTC calendar month. Bounds are a half-open UTC range of
 -- 'YYYY-MM-DD HH:MM:SS' strings, same as SumCostForDay. See SumCostForDay for the "every run counts" rationale and its
 -- dispatcher usage.
-SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd
-FROM agent_runs WHERE created_at >= CAST(sqlc.arg(range_start) AS TEXT) AND created_at < CAST(sqlc.arg(range_end) AS TEXT);
+SELECT CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs WHERE created_at >= CAST(sqlc.arg(range_start) AS TEXT) AND created_at < CAST(sqlc.arg(range_end) AS TEXT);
 
 -- name: SumUsageByRepo :many
 -- Per-repo token/cost rollup across ALL runs regardless of status (same
@@ -434,8 +434,9 @@ SELECT t.repo_id AS repo_id,
        CAST(COALESCE(SUM(ar.input_tokens),0) AS INTEGER) AS input_tokens,
        CAST(COALESCE(SUM(ar.output_tokens),0) AS INTEGER) AS output_tokens,
        CAST(COALESCE(SUM(ar.cost_usd),0) AS REAL) AS cost_usd,
-       COUNT(*) AS run_count
-FROM agent_runs ar
+       COUNT(*) AS run_count,
+       CAST(COALESCE(SUM(CASE WHEN ar.cost_unknown != 0 THEN 1 ELSE 0 END),0) AS INTEGER) AS unknown_count
+FROM spend_runs ar
 JOIN tasks t ON t.id = ar.task_id
 GROUP BY t.repo_id
 ORDER BY cost_usd DESC;
@@ -458,13 +459,13 @@ ORDER BY cost_usd DESC;
 -- query; every other .sql file in this directory is ASCII-only for the
 -- same likely reason).
 SELECT CAST(COUNT(*) AS INTEGER) AS unknown_count
-FROM agent_runs WHERE task_id = ? AND cost_unknown != 0;
+FROM spend_runs WHERE task_id = ? AND cost_unknown != 0;
 
 -- name: ListUnpricedRunModels :many
 -- Models that ran with tokens but no resolvable price (cost_unknown set),
 -- newest first. Only runs recorded after cost_model existed are listed.
 SELECT cost_model AS model, CAST(COUNT(*) AS INTEGER) AS run_count, CAST(MAX(created_at) AS TEXT) AS last_seen
-FROM agent_runs
+FROM spend_runs
 WHERE cost_unknown != 0 AND cost_model != ''
 GROUP BY cost_model
 ORDER BY last_seen DESC;
@@ -475,7 +476,7 @@ SELECT provider_config_id AS provider_config_id,
        CAST(substr(created_at,1,10) AS TEXT) AS day,
        CAST(COALESCE(SUM(cost_usd),0) AS REAL) AS cost_usd,
        CAST(SUM(CASE WHEN cost_unknown != 0 THEN 1 ELSE 0 END) AS INTEGER) AS unpriced_count
-FROM agent_runs
+FROM spend_runs
 WHERE provider_config_id IS NOT NULL AND created_at >= CAST(sqlc.arg(range_start) AS TEXT)
 GROUP BY provider_config_id, day;
 

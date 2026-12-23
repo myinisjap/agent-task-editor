@@ -232,8 +232,9 @@ type apiError struct {
 	Method string
 	Path   string
 
-	rateLimited bool
-	retryAt     time.Time
+	rateLimited   bool
+	retryAt       time.Time
+	acceptedPerms string
 }
 
 func (e *apiError) HTTPStatus() int    { return e.Status }
@@ -242,8 +243,11 @@ func (e *apiError) RetryAt() time.Time { return e.retryAt }
 
 func newAPIError(resp *http.Response, body []byte, method, path string) *apiError {
 	limited, at := forge.RateLimitInfo(resp.StatusCode, resp.Header, body, time.Now())
-	return &apiError{Status: resp.StatusCode, Body: string(body), Method: method, Path: path, rateLimited: limited, retryAt: at}
+	return &apiError{Status: resp.StatusCode, Body: string(body), Method: method, Path: path, rateLimited: limited, retryAt: at, acceptedPerms: resp.Header.Get("X-Accepted-GitHub-Permissions")}
 }
+
+// MissingPermission satisfies forge.PermissionHinter.
+func (e *apiError) MissingPermission() string { return e.acceptedPerms }
 
 func (e *apiError) Error() string {
 	return fmt.Sprintf("github %s %s: HTTP %d: %s", e.Method, e.Path, e.Status, strings.TrimSpace(e.Body))

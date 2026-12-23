@@ -16,7 +16,7 @@ const (
 func init() {
 	register(Tool{
 		Name:        "get_costs",
-		Description: "Answer \"what have agents spent?\": total tokens and USD across finished runs, the split by provider, and the most expensive tasks. The board's cost endpoints take no date or repo filters, so the only options are how many top tasks to list or a single task_id.",
+		Description: "Answer \"what have agents spent?\": total tokens and USD across every run that used tokens, whatever its ending (unpriced runs are counted separately), the split by provider, and the most expensive tasks. The board's cost endpoints take no date or repo filters, so the only options are how many top tasks to list or a single task_id.",
 		InputSchema: obj(map[string]any{
 			"limit":   map[string]any{"type": "integer", "description": fmt.Sprintf("Top tasks by cost to list (default %d, max %d)", defaultCostTasks, maxCostTasks)},
 			"task_id": str("Only report this one task's cost instead of the top tasks"),
@@ -30,10 +30,23 @@ type costUsage struct {
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
+	UnknownCount int64   `json:"unknown_count"`
+}
+
+// cost renders the USD figure, saying so when runs had no known price
+// instead of presenting a bare $0.00.
+func (u costUsage) cost() string {
+	switch {
+	case u.UnknownCount > 0 && u.CostUSD == 0:
+		return fmt.Sprintf("unknown (%d unpriced runs)", u.UnknownCount)
+	case u.UnknownCount > 0:
+		return fmt.Sprintf("$%.2f + %d unpriced", u.CostUSD, u.UnknownCount)
+	}
+	return fmt.Sprintf("$%.2f", u.CostUSD)
 }
 
 func (u costUsage) String() string {
-	return fmt.Sprintf("$%.2f (%d in / %d out tokens)", u.CostUSD, u.InputTokens, u.OutputTokens)
+	return fmt.Sprintf("%s (%d in / %d out tokens)", u.cost(), u.InputTokens, u.OutputTokens)
 }
 
 func (c *Client) getCosts(args json.RawMessage) (string, bool) {
@@ -51,7 +64,8 @@ func (c *Client) getCosts(args json.RawMessage) (string, bool) {
 	var dash struct {
 		CostTotal      costUsage `json:"cost_total"`
 		CostByProvider []struct {
-			Provider string `json:"provider"`
+			Provider     string `json:"provider"`
+			Unattributed bool   `json:"unattributed"`
 			costUsage
 			RunCount int `json:"run_count"`
 		} `json:"cost_by_provider"`
@@ -91,11 +105,15 @@ func (c *Client) getCosts(args json.RawMessage) (string, bool) {
 		}
 		return fmt.Sprintf("No recorded agent cost for task %s.", a.TaskID), false
 	}
-	fmt.Fprintf(&b, "Total (finished runs): %s\n", dash.CostTotal)
+	fmt.Fprintf(&b, "Total (every run that used tokens): %s\n", dash.CostTotal)
 	if len(dash.CostByProvider) > 0 {
 		b.WriteString("By provider:\n")
 		for _, p := range dash.CostByProvider {
-			fmt.Fprintf(&b, "- %s: %s, %d runs\n", p.Provider, p.costUsage, p.RunCount)
+			name := p.Provider
+			if p.Unattributed || name == "" {
+				name = "unattributed (deleted provider or older runs)"
+			}
+			fmt.Fprintf(&b, "- %s: %s, %d runs\n", name, p.costUsage, p.RunCount)
 		}
 	}
 	sort.SliceStable(tasks, func(i, j int) bool { return tasks[i].CostUSD > tasks[j].CostUSD })

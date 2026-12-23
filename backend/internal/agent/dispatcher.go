@@ -23,6 +23,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/runtime"
 	"github.com/myinisjap/agent-task-editor/backend/internal/metrics"
 	"github.com/myinisjap/agent-task-editor/backend/internal/skills"
+	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/workflow"
 )
@@ -663,6 +664,10 @@ type GlobalCostStatus struct {
 	// current UTC calendar day/month.
 	DailySpentUSD   float64 `json:"daily_spent_usd"`
 	MonthlySpentUSD float64 `json:"monthly_spent_usd"`
+	// DailyUnknownCount/MonthlyUnknownCount count the runs in the same period
+	// whose cost could not be priced; their cost is NOT in the spent figures.
+	DailyUnknownCount   int64 `json:"daily_unknown_count"`
+	MonthlyUnknownCount int64 `json:"monthly_unknown_count"`
 	// Tripped is true once either configured (nonzero) limit has been
 	// reached or exceeded. While true, the dispatcher does not start any new
 	// runs (existing in-flight runs are left to finish).
@@ -715,16 +720,17 @@ func (d *Dispatcher) refreshGlobalCostStatus(ctx context.Context) bool {
 	dayStart, dayEnd, monthStart, monthEnd := costPeriodBounds(now)
 
 	var dailySpent, monthlySpent float64
+	var dailyUnknown, monthlyUnknown int64
 	if d.MaxDailyCostUSD > 0 {
-		var err error
-		dailySpent, err = d.q.SumCostForDay(ctx, gen.SumCostForDayParams{RangeStart: dayStart, RangeEnd: dayEnd})
+		row, err := d.q.SumCostForDay(ctx, gen.SumCostForDayParams{RangeStart: dayStart, RangeEnd: dayEnd})
+		dailySpent, dailyUnknown = row.CostUsd, row.UnknownCount
 		if err != nil {
 			slog.Error("dispatcher: sum cost for day", "component", "dispatcher", "err", err)
 		}
 	}
 	if d.MaxMonthlyCostUSD > 0 {
-		var err error
-		monthlySpent, err = d.q.SumCostForMonth(ctx, gen.SumCostForMonthParams{RangeStart: monthStart, RangeEnd: monthEnd})
+		row, err := d.q.SumCostForMonth(ctx, gen.SumCostForMonthParams{RangeStart: monthStart, RangeEnd: monthEnd})
+		monthlySpent, monthlyUnknown = row.CostUsd, row.UnknownCount
 		if err != nil {
 			slog.Error("dispatcher: sum cost for month", "component", "dispatcher", "err", err)
 		}
@@ -735,6 +741,9 @@ func (d *Dispatcher) refreshGlobalCostStatus(ctx context.Context) bool {
 		MonthlyLimitUSD: d.MaxMonthlyCostUSD,
 		DailySpentUSD:   dailySpent,
 		MonthlySpentUSD: monthlySpent,
+
+		DailyUnknownCount:   dailyUnknown,
+		MonthlyUnknownCount: monthlyUnknown,
 	}
 	switch {
 	case d.MaxDailyCostUSD > 0 && dailySpent >= d.MaxDailyCostUSD:
@@ -1818,13 +1827,9 @@ func (d *Dispatcher) lifecycle() runLifecycle {
 // costPeriodBounds returns the half-open UTC [start, end) bounds of the
 // calendar day and month containing now, formatted as the canonical
 // 'YYYY-MM-DD HH:MM:SS' used by agent_runs.created_at.
+// Thin wrapper over storage.SpendPeriodBounds, the one shared boundary.
 func costPeriodBounds(now time.Time) (dayStart, dayEnd, monthStart, monthEnd string) {
-	const layout = "2006-01-02 15:04:05"
-	now = now.UTC()
-	d := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	m := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	return d.Format(layout), d.AddDate(0, 0, 1).Format(layout),
-		m.Format(layout), m.AddDate(0, 1, 0).Format(layout)
+	return storage.SpendPeriodBounds(now)
 }
 
 // followUpOptions resolves the agent config and run options for a follow-up run

@@ -50,7 +50,10 @@ func TestSessionCostBaseline(t *testing.T) {
 			t.Fatalf("set run session: %v", err)
 		}
 		if sessionCost > 0 {
-			if err := q.SetAgentRunSessionCost(ctx, gen.SetAgentRunSessionCostParams{SessionCostUsd: &sessionCost, ID: id}); err != nil {
+			if err := func() error {
+				_, e := q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{Status: "completed", SessionCostUsd: &sessionCost, ID: id})
+				return e
+			}(); err != nil {
 				t.Fatalf("set run session cost: %v", err)
 			}
 		}

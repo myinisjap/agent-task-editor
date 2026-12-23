@@ -978,8 +978,8 @@ func (h *ReposHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	// destination folder is never touched.
 	h.cancelClone(id)
 	if h.repoBaseDir != "" {
-		tmp := gitcmd.CloneTempDir(existing.Path, id)
-		if strings.HasPrefix(filepath.Clean(tmp), filepath.Clean(h.repoBaseDir)+string(os.PathSeparator)) {
+		tmp := filepath.Clean(gitcmd.CloneTempDir(existing.Path, id))
+		if strings.HasPrefix(tmp, filepath.Clean(h.repoBaseDir)+string(os.PathSeparator)) {
 			_ = os.RemoveAll(tmp)
 		}
 	}

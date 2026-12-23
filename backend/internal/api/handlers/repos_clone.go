@@ -67,12 +67,10 @@ func (h *ReposHandler) validateCloneURL(remoteURL string) (string, bool) {
 // not exist, so there is nothing to resolve).
 func (h *ReposHandler) checkCloneDest(dest string) (string, bool) {
 	cleanDest := filepath.Clean(dest)
-	cleanBase := filepath.Clean(h.repoBaseDir)
-	sep := string(os.PathSeparator)
-	if cleanDest != cleanBase && !strings.HasPrefix(cleanDest+sep, cleanBase+sep) {
+	if h.repoBaseDir == "" || !strings.HasPrefix(cleanDest, filepath.Clean(h.repoBaseDir)+string(os.PathSeparator)) {
 		return "derived clone path is outside the allowed base directory", false
 	}
-	if _, err := os.Stat(dest); err == nil {
+	if _, err := os.Stat(cleanDest); err == nil {
 		return fmt.Sprintf("clone destination already exists: %s. If that folder is already a checkout of this repo, add it by path instead (put %q in Path); otherwise move or delete it and try again.", dest, dest), false
 	}
 	return "", true
@@ -150,10 +148,12 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 	}
 	defer finish()
 
-	tmp := gitcmd.CloneTempDir(destPath, repoID)
+	baseSep := filepath.Clean(h.repoBaseDir) + string(os.PathSeparator)
+	tmp := filepath.Clean(gitcmd.CloneTempDir(destPath, repoID))
+	destPath = filepath.Clean(destPath)
 	cleanup := func() {
-		if h.insideBase(tmp) { // only ever remove our scratch dir under repoBaseDir
-			_ = os.RemoveAll(filepath.Clean(tmp))
+		if h.repoBaseDir != "" && strings.HasPrefix(tmp, baseSep) { // only ever remove our scratch dir
+			_ = os.RemoveAll(tmp)
 		}
 	}
 
@@ -169,7 +169,7 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 		h.publishRepoEvent(wsevent.TypeRepoCloneFailed, repoID, "error", msg)
 	}
 
-	if !h.insideBase(tmp) || !h.insideBase(destPath) {
+	if h.repoBaseDir == "" || !strings.HasPrefix(tmp, baseSep) || !strings.HasPrefix(destPath, baseSep) {
 		fail("clone destination is outside the allowed base directory")
 		return
 	}
@@ -314,10 +314,4 @@ func (h *ReposHandler) beginCreateClone(r *http.Request, repo *gen.Repo, remoteU
 	if err := h.startAsyncClone(repo.ID, remoteURL, destPath); err != nil {
 		middleware.LoggerFromContext(r.Context()).Warn("failed to start clone", "repo_id", repo.ID, "err", err)
 	}
-}
-
-// insideBase reports whether p, lexically, lies strictly inside repoBaseDir.
-func (h *ReposHandler) insideBase(p string) bool {
-	return h.repoBaseDir != "" &&
-		strings.HasPrefix(filepath.Clean(p), filepath.Clean(h.repoBaseDir)+string(os.PathSeparator))
 }

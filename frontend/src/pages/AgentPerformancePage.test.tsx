@@ -32,20 +32,26 @@ vi.mock('../api/ws', () => ({
 }))
 
 const dashboard: Dashboard = {
-  today: { done_count: 0, verify_total: 0, verify_passed: 0, runs_started: 0 },
+  today: { day: '2026-03-10', cost_usd: 0, run_count: 0, unknown_count: 0, done_count: 0, verify_total: 0, verify_passed: 0, runs_started: 0 },
+  cost_day_boundary: 'UTC',
   label_counts: {},
   workflow_label_counts: {},
   workflow_label_run_counts: {},
   max_workers: 4,
   active_agents: [],
   intervention_queue: [],
-  cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
+  cost_total: { input_tokens: 0, output_tokens: 0, cost_usd: 0, run_count: 0, unknown_count: 0 },
   cost_by_provider: [],
   agent_config_stats: [
     {
       agent_config_id: 'cfg-1',
       agent_name: 'worker',
+      deleted: false,
       provider: 'claude',
+      providers: ['claude', 'codex_cli'],
+      cancelled_count: 2,
+      interrupted_count: 1,
+      unknown_count: 0,
       run_count: 10,
       completed_count: 8,
       failed_count: 1,
@@ -199,5 +205,39 @@ describe('AgentPerformancePage breakdown', () => {
     const row = cell.closest('tr')!
     expect(row.className).toContain('opacity-50')
     expect(row.getAttribute('title')).toContain('low sample')
+  })
+})
+
+describe('AgentPerformancePage spend rows', () => {
+  it('shows every provider, cancelled/interrupted counts and the p90 note', async () => {
+    render(<AgentPerformancePage />)
+    await waitFor(() => expect(screen.getAllByText('worker').length).toBeGreaterThan(0))
+    expect(screen.getByText('claude, codex_cli')).toBeInTheDocument()
+    expect(screen.getByText(/2 cancelled · 1 interrupted/)).toBeInTheDocument()
+    expect(screen.getByText(/exclude cancelled and interrupted runs/)).toBeInTheDocument()
+  })
+
+  it('names the deleted-agent row and shows unknown cost', async () => {
+    dashboardGetMock.mockResolvedValue({
+      ...dashboard,
+      agent_config_stats: [
+        {
+          ...dashboard.agent_config_stats[0],
+          agent_config_id: '',
+          agent_name: '',
+          deleted: true,
+          providers: [''],
+          provider: '',
+          cancelled_count: 0,
+          interrupted_count: 0,
+          cost_usd: 0,
+          unknown_count: 2,
+        },
+      ],
+    })
+    render(<AgentPerformancePage />)
+    await waitFor(() => expect(screen.getByText('Deleted agent')).toBeInTheDocument())
+    expect(screen.getByText('unattributed')).toBeInTheDocument()
+    expect(screen.getByText('unknown')).toBeInTheDocument()
   })
 })

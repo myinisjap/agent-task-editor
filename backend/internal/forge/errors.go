@@ -26,6 +26,26 @@ type APIError interface {
 	RetryAt() time.Time
 }
 
+// ErrPermissionDenied marks an error that means the token lacks permission
+// for one capability (reviews, checks, ...), not for the whole repo.
+var ErrPermissionDenied = errors.New("forge: token lacks permission for this call")
+
+// PermissionHinter is implemented by errors that know which permission is missing.
+type PermissionHinter interface{ MissingPermission() string }
+
+// IsPermissionDenied reports whether err is a non-rate-limit 403 or wraps
+// ErrPermissionDenied. A 401 (bad token) is not a permission denial.
+func IsPermissionDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrPermissionDenied) {
+		return true
+	}
+	var ae APIError
+	return errors.As(err, &ae) && ae.HTTPStatus() == http.StatusForbidden && !ae.RateLimited()
+}
+
 // RepoWideKind names a class of error that affects every task in a repo.
 type RepoWideKind string
 
@@ -40,6 +60,10 @@ const (
 // the reset time if known), or "" when the error concerns a single task only.
 func ClassifyRepoWide(err error) (RepoWideKind, time.Time) {
 	if err == nil || errors.Is(err, context.Canceled) {
+		return "", time.Time{}
+	}
+	// A capability-scoped denial never stops the repo, even if it leaks out.
+	if errors.Is(err, ErrPermissionDenied) {
 		return "", time.Time{}
 	}
 	if errors.Is(err, ErrRepoNotFound) {
