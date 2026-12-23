@@ -112,6 +112,7 @@ sql:
       - "internal/storage/migrations/113_task_git_merge_cleanup.up.sql"
       - "internal/storage/migrations/114_agent_run_finalizing.up.sql"
       - "internal/storage/migrations/115_repo_auto_merge_without_approval.up.sql"
+      - "internal/storage/migrations/116_task_source_baseline.up.sql"
     gen:
       go:
         package: "gen"

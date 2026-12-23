@@ -43,9 +43,9 @@ export default function SourceUpdateNotice({ task, onChanged }: Props) {
 
   return (
     <div role="alert" data-testid="source-update-notice" className="border border-amber-700/60 bg-amber-950/30 rounded-lg p-4">
-      <p className="text-sm font-medium text-amber-200">The source issue was edited after approval</p>
+      <p className="text-sm font-medium text-amber-200">The source issue changed, but this task was edited here</p>
       <p className="text-xs text-amber-300/80 mt-1 mb-3">
-        This task was already approved, so the new issue text has not been applied. Apply it only if you
+        This task was approved or edited here, so the new issue text has not been applied. Apply it only if you
         trust the edit; it will be what the agent sees from now on.
       </p>
       {pending.title !== task.title && (

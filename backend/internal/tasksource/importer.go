@@ -391,6 +391,11 @@ func (im *Importer) createNewTasks(ctx context.Context, repo gen.Repo, sourceNam
 			log.Warn("issue import: create task failed", "ref", item.Ref, "err", err)
 			continue
 		}
+		if err := qtx.UpsertTaskSourceBaseline(ctx, gen.UpsertTaskSourceBaselineParams{
+			TaskID: task.ID, Title: shaped.title, Description: shaped.description, Type: shaped.taskType,
+		}); err != nil {
+			log.Warn("issue import: store source baseline failed", "task_id", task.ID, "err", err)
+		}
 		created = append(created, task)
 	}
 
@@ -614,7 +619,9 @@ func updateAllowed(repo gen.Repo, taskLabel, gateLabel string) bool {
 
 // applyFieldUpdates recomputes title/description/type exactly as the create
 // path does — including any rule/template shaping (see shapeItem) — and
-// writes drift to the task if anything differs. Returns true if a write
+// decides per field (see decideSync and the task_source_baseline table) whether
+// to write it, hold it as a pending edit, or leave the task alone, so a
+// person's edits are never overwritten. Returns true if a write
 // happened. task is updated in place on success so later steps in the same
 // sweep (e.g. comment ingestion, which doesn't currently need task fields
 // but might) see the fresh row.
@@ -640,35 +647,121 @@ func (im *Importer) applyFieldUpdates(ctx context.Context, task *gen.Task, item 
 	labelCache := map[string][]gen.WorkflowLabel{}
 	shaped := im.shapeItem(ctx, repo, item, task.Label, rules, labelCache, log)
 
-	if task.Title == shaped.title && task.Description == shaped.description && task.Type == shaped.taskType {
-		// The issue matches the task again (e.g. an edit was reverted), so a
-		// held edit is stale.
+	t := fields{task.Title, task.Description, task.Type}
+	sf := fields{shaped.title, shaped.description, shaped.taskType}
+
+	var base *fields
+	bl, err := im.q.GetTaskSourceBaseline(ctx, task.ID)
+	switch {
+	case err == nil:
+		base = &fields{bl.Title, bl.Description, bl.Type}
+	case errors.Is(err, sql.ErrNoRows):
+		// pre-upgrade task: no baseline yet
+	default:
+		log.Warn("issue import: baseline lookup failed; skipping update", "task_id", task.ID, "err", err)
+		return false
+	}
+
+	// Cheap path: nothing upstream changed (or the task already matches).
+	if base != nil && sf == *base {
+		im.clearPendingEdit(ctx, task.ID, log)
+		return false
+	}
+	if t == sf {
+		im.setBaseline(ctx, task.ID, sf, log)
 		im.clearPendingEdit(ctx, task.ID, log)
 		return false
 	}
 
-	// Block-after-approval: once a human has approved the task, an upstream
-	// edit must not silently change what the agent was approved to do. Hold
-	// the new text for a human to apply or discard instead of overwriting.
-	if im.approvedByHuman(ctx, *task, log) {
-		im.holdPendingEdit(ctx, task, shaped, item.Ref, log)
-		return false
+	approved := false
+	if base != nil {
+		approved = im.approvedByHuman(ctx, *task, log)
 	}
+	write, hold, newBase := decideSync(t, sf, base, approved)
 
-	updated, err := im.q.UpdateTaskFromSource(ctx, gen.UpdateTaskFromSourceParams{
-		Title:       shaped.title,
-		Description: shaped.description,
-		Type:        shaped.taskType,
-		ID:          task.ID,
-	})
-	if err != nil {
-		log.Warn("issue import: update task failed", "task_id", task.ID, "ref", item.Ref, "err", err)
-		return false
+	wrote := false
+	if write != nil {
+		updated, err := im.q.UpdateTaskFromSource(ctx, gen.UpdateTaskFromSourceParams{
+			Title:       write.title,
+			Description: write.description,
+			Type:        write.typ,
+			ID:          task.ID,
+		})
+		if err != nil {
+			log.Warn("issue import: update task failed", "task_id", task.ID, "ref", item.Ref, "err", err)
+			return false
+		}
+		*task = updated
+		wrote = true
+		log.Info("issue import: task updated from source", "task_id", task.ID, "ref", item.Ref)
+		im.hub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: task.ID})
 	}
-	*task = updated
-	log.Info("issue import: task updated from source", "task_id", task.ID, "ref", item.Ref)
-	im.hub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: task.ID})
-	return true
+	if hold != nil {
+		im.holdPendingEdit(ctx, task, *hold, sf, item.Ref, log)
+	} else {
+		im.clearPendingEdit(ctx, task.ID, log)
+	}
+	if newBase != nil {
+		im.setBaseline(ctx, task.ID, *newBase, log)
+	}
+	return wrote
+}
+
+// fields is the title/description/type triple the importer manages.
+type fields struct{ title, description, typ string }
+
+// decideSync is the pure sync decision. t is the current task, s the freshly
+// shaped issue text, b the baseline (what the importer last applied or
+// settled; nil for a pre-upgrade task). It returns the text to write to the
+// task (nil: none), the proposed text to hold for human review (nil: none)
+// and the new baseline to record (nil: unchanged). Decided per field: a field
+// the person did not touch takes the upstream value; one edited here and
+// changed upstream is held; approved tasks hold every upstream change.
+func decideSync(t, s fields, b *fields, approved bool) (write, hold, newBase *fields) {
+	if b == nil {
+		return nil, &s, nil
+	}
+	tv := [3]string{t.title, t.description, t.typ}
+	sv := [3]string{s.title, s.description, s.typ}
+	bv := [3]string{b.title, b.description, b.typ}
+	mv, pv := tv, tv
+	conflict := false
+	for i := 0; i < 3; i++ {
+		if sv[i] == bv[i] {
+			continue
+		}
+		pv[i] = sv[i]
+		switch {
+		case approved:
+			conflict = true
+		case tv[i] == bv[i]:
+			mv[i] = sv[i]
+		case tv[i] != sv[i]:
+			conflict = true
+		}
+	}
+	p := fields{pv[0], pv[1], pv[2]}
+	if approved {
+		if p == t {
+			return nil, nil, &s
+		}
+		return nil, &p, nil
+	}
+	if m := (fields{mv[0], mv[1], mv[2]}); m != t {
+		write = &m
+	}
+	if !conflict {
+		return write, nil, &s
+	}
+	return write, &p, nil
+}
+
+func (im *Importer) setBaseline(ctx context.Context, taskID string, f fields, log *slog.Logger) {
+	if err := im.q.UpsertTaskSourceBaseline(ctx, gen.UpsertTaskSourceBaselineParams{
+		TaskID: taskID, Title: f.title, Description: f.description, Type: f.typ,
+	}); err != nil {
+		log.Warn("issue import: store source baseline failed", "task_id", taskID, "err", err)
+	}
 }
 
 // approvedByHuman reports whether a human has already moved the task off a
@@ -709,25 +802,29 @@ func (im *Importer) approvedByHuman(ctx context.Context, task gen.Task, log *slo
 	return false
 }
 
-// holdPendingEdit stores the shaped upstream text as the task's pending
-// source edit instead of applying it. It is a no-op (no write, no event) when
-// the same text is already pending, so an unchanged edited issue does not
-// produce an event on every sweep.
-func (im *Importer) holdPendingEdit(ctx context.Context, task *gen.Task, shaped shapedItem, ref string, log *slog.Logger) {
+// holdPendingEdit stores the proposed task text (and the raw shaped issue text
+// it came from) as the task's pending source edit instead of applying it. It
+// is a no-op (no write, no event) when the same edit is already pending, so an
+// unchanged edited issue does not produce an event on every sweep.
+func (im *Importer) holdPendingEdit(ctx context.Context, task *gen.Task, proposed, source fields, ref string, log *slog.Logger) {
 	if cur, err := im.q.GetTaskSourcePending(ctx, task.ID); err == nil &&
-		cur.Title == shaped.title && cur.Description == shaped.description && cur.Type == shaped.taskType {
+		cur.Title == proposed.title && cur.Description == proposed.description && cur.Type == proposed.typ &&
+		cur.SourceTitle == source.title && cur.SourceDescription == source.description && cur.SourceType == source.typ {
 		return
 	}
 	if err := im.q.UpsertTaskSourcePending(ctx, gen.UpsertTaskSourcePendingParams{
-		TaskID:      task.ID,
-		Title:       shaped.title,
-		Description: shaped.description,
-		Type:        shaped.taskType,
+		TaskID:            task.ID,
+		Title:             proposed.title,
+		Description:       proposed.description,
+		Type:              proposed.typ,
+		SourceTitle:       source.title,
+		SourceDescription: source.description,
+		SourceType:        source.typ,
 	}); err != nil {
 		log.Warn("issue import: store pending source edit failed", "task_id", task.ID, "ref", ref, "err", err)
 		return
 	}
-	log.Info("issue import: source issue edited after approval; edit held for human review", "task_id", task.ID, "ref", ref)
+	log.Info("issue import: source issue changed but task was edited/approved; edit held for human review", "task_id", task.ID, "ref", ref)
 	im.hub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: task.ID})
 }
 
