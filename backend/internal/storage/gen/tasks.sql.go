@@ -1503,6 +1503,25 @@ func (q *Queries) clearTaskWorktreePath(ctx context.Context, taskID string) erro
 	return err
 }
 
+const compareAndSetTaskNotes = `-- name: compareAndSetTaskNotes :execrows
+UPDATE tasks SET agent_notes = ?1, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?2 AND agent_notes = ?3
+`
+
+type compareAndSetTaskNotesParams struct {
+	NewNotes string `json:"new_notes"`
+	ID       string `json:"id"`
+	OldNotes string `json:"old_notes"`
+}
+
+func (q *Queries) compareAndSetTaskNotes(ctx context.Context, arg compareAndSetTaskNotesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, compareAndSetTaskNotes, arg.NewNotes, arg.ID, arg.OldNotes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createSourcedTask = `-- name: createSourcedTask :exec
 INSERT INTO tasks (id, title, description, type, label, repo_id, workflow_id, attachments, source, source_ref, priority, max_cost_usd, matched_rule_id)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

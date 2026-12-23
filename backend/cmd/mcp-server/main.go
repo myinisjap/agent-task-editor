@@ -20,6 +20,7 @@ type result struct {
 	Outcome          string            `json:"Outcome,omitempty"`
 	Message          *string           `json:"Message,omitempty"`
 	Notes            *string           `json:"Notes,omitempty"`
+	NotesAppend      bool              `json:"NotesAppend,omitempty"`
 	StoredInfo       *string           `json:"StoredInfo,omitempty"`
 	ResolvedComments []resolvedComment `json:"ResolvedComments,omitempty"`
 	PRReview         *prReview         `json:"PRReview,omitempty"`
@@ -48,10 +49,13 @@ type reviewComment struct {
 // signal_complete/request_human has fired) so later resolve_comment calls can
 // re-persist it with updated resolutions.
 type toolState struct {
-	notes      string
-	storedInfo string
-	resolved   []resolvedComment
-	terminal   *result
+	notes string
+	// notesReplace: a call this run replaced (append:false), so the combined
+	// text replaces the task notes instead of appending to them.
+	notesReplace bool
+	storedInfo   string
+	resolved     []resolvedComment
+	terminal     *result
 	// rejected is set by dispatchTool when a call was refused as a tool error.
 	rejected       bool
 	commentIDs     map[string]bool
@@ -389,9 +393,13 @@ func dispatchTool(name string, args json.RawMessage, st *toolState, transitions 
 			Append bool   `json:"append"`
 		}
 		_ = json.Unmarshal(args, &a)
-		if a.Append && st.notes != "" {
+		switch {
+		case !a.Append:
+			st.notes = a.Notes
+			st.notesReplace = true
+		case st.notes != "":
 			st.notes = st.notes + "\n\n" + a.Notes
-		} else {
+		default:
 			st.notes = a.Notes
 		}
 		return "Task notes updated", st.persist()
@@ -593,6 +601,7 @@ func (st *toolState) fill(r *result) {
 	if st.notes != "" {
 		notes := st.notes
 		r.Notes = &notes
+		r.NotesAppend = !st.notesReplace
 	}
 	if st.storedInfo != "" {
 		info := st.storedInfo

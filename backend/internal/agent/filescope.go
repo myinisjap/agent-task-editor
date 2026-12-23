@@ -5,7 +5,6 @@ import (
 
 	"context"
 	"fmt"
-	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
 	"github.com/myinisjap/agent-task-editor/backend/internal/wsevent"
 	"strings"
 )
@@ -190,8 +189,7 @@ func (p *Pool) checkFileScope(ctx context.Context, job Job, finalStatus string, 
 	}
 	const maxListed = 50
 	var b strings.Builder
-	b.WriteString(task.AgentNotes)
-	fmt.Fprintf(&b, "\n\n## FILE SCOPE WARNING (automated check)\nThis subtask is scoped to: %s. These changed files fall outside it:\n", strings.Join(t.FileScope, ", "))
+	fmt.Fprintf(&b, "## FILE SCOPE WARNING (automated check)\nThis subtask is scoped to: %s. These changed files fall outside it:\n", strings.Join(t.FileScope, ", "))
 	for i, f := range out {
 		if i >= maxListed {
 			fmt.Fprintf(&b, "- …and %d more\n", len(out)-maxListed)
@@ -200,7 +198,7 @@ func (p *Pool) checkFileScope(ctx context.Context, job Job, finalStatus string, 
 		b.WriteString("- " + f + "\n")
 	}
 	b.WriteString("(Warning only — explain or revert them.)")
-	if _, err := p.q.UpdateTaskNotes(ctx, gen.UpdateTaskNotesParams{AgentNotes: b.String(), ID: t.ID}); err != nil {
+	if err := writeTaskNotes(ctx, p.q, t.ID, b.String(), true); err != nil {
 		log.Warn("pool: file scope check: save notes", "err", err)
 		return
 	}

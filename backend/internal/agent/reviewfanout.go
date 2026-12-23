@@ -199,11 +199,8 @@ func (p *Pool) executeReviewFanout(ctx context.Context, job Job, stats diffStats
 	<-done
 
 	if err == nil && result.Message != nil {
-		current := ""
-		if t, gerr := p.q.GetTask(ctx, job.Input.Task.ID); gerr == nil {
-			current = t.AgentNotes
-		}
-		notes := strings.TrimSpace(current + "\n\n## Automated review (fan-out)\n" + *result.Message)
+		notes := "## Automated review (fan-out)\n" + *result.Message
+		result.NotesAppend = true
 		result.Notes = &notes
 	}
 	return result, err

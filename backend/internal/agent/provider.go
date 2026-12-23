@@ -42,6 +42,11 @@ type Result struct {
 	Message *string
 	// Agent-written notes to persist on the task (from MCP sidecar)
 	Notes *string
+	// NotesAppend: when true, Notes is appended to the task's current
+	// agent_notes (blank line between); when false it replaces them. A result
+	// from an older sidecar lacks the field and decodes to false (replace),
+	// which is how that sidecar's text was written.
+	NotesAppend bool
 	// Structured info stored on the run for later inspection
 	StoredInfo *string
 	// EscalationReason is set by the pool (never by providers) when the run
