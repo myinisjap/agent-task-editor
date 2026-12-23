@@ -35,7 +35,7 @@ const SEEDED = [
 
 beforeEach(() => {
   vi.clearAllMocks()
-  ;(api.modelPricing.list as ReturnType<typeof vi.fn>).mockResolvedValue(SEEDED)
+  ;(api.modelPricing.list as ReturnType<typeof vi.fn>).mockResolvedValue({ rows: SEEDED, version: '"v1"' })
   ;(api.modelPricing.unpriced as ReturnType<typeof vi.fn>).mockResolvedValue([])
   ;(api.modelPricing.update as ReturnType<typeof vi.fn>).mockImplementation(
     async (
@@ -46,7 +46,7 @@ beforeEach(() => {
         cached_input_per_1m: number | null
         cache_write_input_per_1m: number | null
       }[],
-    ) => rows.map((r) => ({ ...r, updated_at: '2026-01-02T00:00:00Z' })),
+    ) => ({ rows: rows.map((r) => ({ ...r, updated_at: '2026-01-02T00:00:00Z' })), version: '"v2"' }),
   )
 })
 
@@ -98,7 +98,7 @@ describe('PricingSettingsPage', () => {
     await waitFor(() =>
       expect(api.modelPricing.update).toHaveBeenLastCalledWith([
         { model: 'gpt-4o', input_per_1m: 2.5, output_per_1m: 10, cached_input_per_1m: null, cache_write_input_per_1m: null },
-      ]),
+      ], expect.anything()),
     )
 
     await user.type(screen.getByLabelText(/Cached input price for gpt-4o/i), '0.3')
@@ -106,7 +106,7 @@ describe('PricingSettingsPage', () => {
     await waitFor(() =>
       expect(api.modelPricing.update).toHaveBeenLastCalledWith([
         { model: 'gpt-4o', input_per_1m: 2.5, output_per_1m: 10, cached_input_per_1m: 0.3, cache_write_input_per_1m: null },
-      ]),
+      ], expect.anything()),
     )
   })
 
@@ -120,7 +120,7 @@ describe('PricingSettingsPage', () => {
     await waitFor(() =>
       expect(api.modelPricing.update).toHaveBeenLastCalledWith([
         { model: 'gpt-4o', input_per_1m: 2.5, output_per_1m: 10, cached_input_per_1m: 1.25, cache_write_input_per_1m: 3.75 },
-      ]),
+      ], expect.anything()),
     )
   })
 
@@ -203,12 +203,12 @@ describe('PricingSettingsPage', () => {
       expect(api.modelPricing.update).toHaveBeenCalledWith([
         { model: 'gpt-4o', input_per_1m: 2.5, output_per_1m: 10, cached_input_per_1m: 1.25, cache_write_input_per_1m: null },
         { model: 'my-custom-model', input_per_1m: 0, output_per_1m: 0, cached_input_per_1m: null, cache_write_input_per_1m: null },
-      ]),
+      ], expect.anything()),
     )
     expect(await screen.findByText(/Pricing table saved/i)).toBeInTheDocument()
   })
 
-  it('removes a row and saves without it', async () => {
+  it('asks before clearing every row, then sends the confirmation', async () => {
     const user = userEvent.setup()
     render(<PricingSettingsPage />)
 
@@ -216,6 +216,59 @@ describe('PricingSettingsPage', () => {
     await user.click(screen.getByRole('button', { name: /Remove gpt-4o/i }))
     await user.click(screen.getByRole('button', { name: /Save pricing table/i }))
 
-    await waitFor(() => expect(api.modelPricing.update).toHaveBeenCalledWith([]))
+    expect(await screen.findByText(/Delete every pricing row/i)).toBeInTheDocument()
+    expect(api.modelPricing.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /Cancel/i }))
+    expect(api.modelPricing.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /Save pricing table/i }))
+    await user.click(await screen.findByRole('button', { name: /Delete all prices/i }))
+    await waitFor(() =>
+      expect(api.modelPricing.update).toHaveBeenCalledWith([], expect.objectContaining({ confirmEmpty: true, version: '"v1"' })),
+    )
+  })
+
+  it('passes the loaded version when saving and keeps rows on a conflict', async () => {
+    const user = userEvent.setup()
+    ;(api.modelPricing.update as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('pricing table changed since it was loaded'))
+    render(<PricingSettingsPage />)
+
+    await screen.findByDisplayValue('gpt-4o')
+    await user.click(screen.getByRole('button', { name: /Save pricing table/i }))
+    expect(await screen.findByText(/changed since it was loaded/i)).toBeInTheDocument()
+    expect(api.modelPricing.update).toHaveBeenCalledWith(expect.any(Array), { version: '"v1"', confirmEmpty: false })
+    expect(screen.getByDisplayValue('gpt-4o')).toBeInTheDocument()
+  })
+
+  it('shows only the error and Retry after a failed first load', async () => {
+    const user = userEvent.setup()
+    const list = api.modelPricing.list as ReturnType<typeof vi.fn>
+    list.mockRejectedValueOnce(new Error('boom'))
+    render(<PricingSettingsPage />)
+
+    expect(await screen.findByText('boom')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Save pricing table/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /\+ Add row/i })).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/e\.g\. claude-sonnet-4-5/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Retry/i }))
+    expect(await screen.findByDisplayValue('gpt-4o')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save pricing table/i })).toBeInTheDocument()
+  })
+
+  it('keeps loaded rows and edits when a reload fails', async () => {
+    const user = userEvent.setup()
+    render(<PricingSettingsPage />)
+
+    const input = await screen.findByDisplayValue('2.5')
+    await user.clear(input)
+    await user.type(input, '9')
+    ;(api.modelPricing.list as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'))
+    await user.click(screen.getByRole('button', { name: /^Reload$/i }))
+
+    expect(await screen.findByText(/Reload failed/i)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('9')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save pricing table/i })).toBeInTheDocument()
   })
 })

@@ -9037,6 +9037,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description Fingerprint of the table; send as If-Match on PUT to detect changes made since loading. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -9047,12 +9049,18 @@ export interface paths {
         };
         /**
          * Replace the entire model pricing table
-         * @description Replaces the whole pricing table with the submitted rows in a single transaction — add/remove/edit a model are all expressed client-side as a new full list. Takes effect on the very next run completion without a restart. Rejects an empty/duplicate model or a negative price.
+         * @description Replaces the whole pricing table with the submitted rows in a single transaction — add/remove/edit a model are all expressed client-side as a new full list. Takes effect on the very next run completion without a restart. Rejects an empty/duplicate model or a negative price. A null/missing body, or an empty array without confirm_empty=true, is refused with 400 so the table cannot be wiped by accident. If If-Match is sent and the table changed since it was loaded, responds 409.
          */
         put: {
             parameters: {
-                query?: never;
-                header?: never;
+                query?: {
+                    /** @description Must be true to replace the table with an empty array. */
+                    confirm_empty?: boolean;
+                };
+                header?: {
+                    /** @description ETag from a previous GET/PUT of this table. */
+                    "If-Match"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -9086,14 +9094,23 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description Fingerprint of the new table. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["ModelPricing"][];
                     };
                 };
-                /** @description Empty/duplicate model, or a negative price */
+                /** @description Empty/duplicate model, a negative price, a null/missing body, or an empty array without confirm_empty=true */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description If-Match does not match the current table (it changed since it was loaded) */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };

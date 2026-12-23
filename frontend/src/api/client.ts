@@ -830,13 +830,31 @@ export const api = {
       request<LogRetentionSettings>('/log-retention/settings', { method: 'PUT', body: JSON.stringify(body) }),
   },
   modelPricing: {
-    list: () => request<ModelPricing[]>('/settings/pricing'),
+    // version is the table's ETag; pass it back to update() so a save over a
+    // table changed since loading is refused (409).
+    list: async (): Promise<{ rows: ModelPricing[]; version: string | null }> => {
+      const { data, headers } = await requestWithHeaders<ModelPricing[]>('/settings/pricing')
+      return { rows: data ?? [], version: headers.get('ETag') }
+    },
     // Models seen in cost-unknown runs that still resolve to no price.
     unpriced: () => request<UnpricedModel[]>('/settings/pricing/unpriced'),
     // Replaces the entire table — add/remove/edit a model are all expressed
     // client-side as a new full list (see PricingSettingsPage).
-    update: (rows: { model: string; input_per_1m: number; output_per_1m: number; cached_input_per_1m?: number | null }[]) =>
-      request<ModelPricing[]>('/settings/pricing', { method: 'PUT', body: JSON.stringify(rows) }),
+    // An empty table is refused by the server unless confirmEmpty is set.
+    update: async (
+      rows: { model: string; input_per_1m: number; output_per_1m: number; cached_input_per_1m?: number | null; cache_write_input_per_1m?: number | null }[],
+      opts?: { version?: string | null; confirmEmpty?: boolean },
+    ): Promise<{ rows: ModelPricing[]; version: string | null }> => {
+      const { data, headers } = await requestWithHeaders<ModelPricing[]>(
+        `/settings/pricing${opts?.confirmEmpty ? '?confirm_empty=true' : ''}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(rows),
+          headers: opts?.version ? { 'If-Match': opts.version } : undefined,
+        },
+      )
+      return { rows: data ?? [], version: headers.get('ETag') }
+    },
   },
   uploads: {
     // Raw binary download — mirrors backup.url(). Callers must fetch() this
