@@ -767,3 +767,41 @@ func TestTransition_AgentCanMoveIntoDesignGate(t *testing.T) {
 		}
 	}
 }
+
+func TestTransition_DesignGateSuccessRefused(t *testing.T) {
+	db := setupTestDB(t)
+	ctx := context.Background()
+	q := gen.New(db.SQL())
+	wfID := uuid.NewString()
+	if _, err := q.CreateWorkflow(ctx, gen.CreateWorkflowParams{ID: wfID, Name: "D"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range []string{"review", "approved"} {
+		l, err := q.CreateWorkflowLabel(ctx, gen.CreateWorkflowLabelParams{ID: uuid.NewString(), WorkflowID: wfID, Name: n, Color: "#000", SortOrder: int64(i), IsTerminal: int64(i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == "review" {
+			if err := q.SetWorkflowLabelDesignGate(ctx, gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: l.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := q.CreateWorkflowTransition(ctx, gen.CreateWorkflowTransitionParams{ID: uuid.NewString(), WorkflowID: wfID, FromLabel: "review", ToLabel: "approved", TriggerType: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.UpdateWorkflowDesignSettings(ctx, gen.UpdateWorkflowDesignSettingsParams{Kind: "design", DesignSavePath: "docs/", ID: wfID}); err != nil {
+		t.Fatal(err)
+	}
+	task := createTestTask(t, db, "review", wfID)
+	e := workflow.New(db.SQL(), &noopPublisher{})
+	if err := e.Transition(ctx, task.ID, "approved", workflow.TriggerHuman, "u", ""); !errors.Is(err, workflow.ErrDesignApproveRequired) {
+		t.Fatalf("transition: %v", err)
+	}
+	if err := e.ForceTransition(ctx, task.ID, "approved", "u", ""); !errors.Is(err, workflow.ErrDesignApproveRequired) {
+		t.Fatalf("force: %v", err)
+	}
+	if err := e.MoveBack(ctx, task.ID, "approved", "u", "", ""); !errors.Is(err, workflow.ErrDesignApproveRequired) {
+		t.Fatalf("moveback: %v", err)
+	}
+}

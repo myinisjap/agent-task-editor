@@ -57,3 +57,39 @@ describe('buildTaskCommands', () => {
     expect(h.requestChanges).toHaveBeenCalled()
   })
 })
+
+describe('buildTaskCommands on a design gate', () => {
+  const dwf = {
+    id: 'd', name: 'D', kind: 'design',
+    labels: [
+      { name: 'draft', sort_order: 0 }, { name: 'review', sort_order: 1, design_gate: true }, { name: 'approved', sort_order: 2, is_terminal: true },
+    ],
+    transitions: [
+      { from_label: 'review', to_label: 'approved', trigger_type: 'human', path: 'success' },
+      { from_label: 'review', to_label: 'draft', trigger_type: 'human', path: 'failure' },
+    ],
+  } as unknown as Workflow
+
+  it('never offers the move to the success target or the generic Approve', () => {
+    const l = labels(buildTaskCommands({ task: task(), workflow: dwf, canRerun: false, handlers: handlers() }))
+    expect(l).not.toContain('Move to Approved')
+    expect(l).not.toContain('Approve')
+    expect(l).not.toContain('Approve design…')
+    expect(l).toContain('Move to Draft')
+  })
+  it('offers Approve design… only when the approval panel is reachable', () => {
+    const h = { ...handlers(), openDesignApproval: vi.fn() }
+    const c = buildTaskCommands({ task: task(), workflow: dwf, canRerun: false, handlers: h })
+    expect(labels(c)).toContain('Approve design…')
+    expect(labels(c)).not.toContain('Approve')
+    c.find((x) => x.label === 'Approve design…')!.run()
+    expect(h.openDesignApproval).toHaveBeenCalled()
+  })
+  it('offers a return command for a stranded design', () => {
+    const h = { ...handlers(), returnToDesignGate: vi.fn() }
+    const c = buildTaskCommands({ task: task({ label: 'approved' }), workflow: dwf, canRerun: false, canMove: false, strandedGate: 'review', handlers: h })
+    c.find((x) => x.label === 'Return to review')!.run()
+    expect(h.returnToDesignGate).toHaveBeenCalled()
+    expect(labels(buildTaskCommands({ task: task({ label: 'approved' }), workflow: dwf, canRerun: false, canMove: false, handlers: h }))).not.toContain('Return to review')
+  })
+})

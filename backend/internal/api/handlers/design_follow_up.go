@@ -264,3 +264,24 @@ func (h *TasksHandler) DesignLinks(w http.ResponseWriter, r *http.Request) {
 	}
 	JSON(w, http.StatusOK, resp)
 }
+
+// strandedDesign reports whether task is a design on a terminal label with no
+// approval record (moved there without "Approve design"), and its gate label.
+// Any lookup error other than "no approval" reports false (stays locked).
+func (h *TasksHandler) strandedDesign(ctx context.Context, task gen.Task) (string, bool) {
+	if !h.isLockedDesign(ctx, task) {
+		return "", false
+	}
+	labels, err := h.q.ListWorkflowLabels(ctx, task.WorkflowID)
+	if err != nil {
+		return "", false
+	}
+	gate, ok := workflow.DesignGateLabel(labels)
+	if !ok {
+		return "", false
+	}
+	if _, err := h.q.GetDesignApprovalForTask(ctx, task.ID); !errors.Is(err, sql.ErrNoRows) {
+		return "", false
+	}
+	return gate, true
+}

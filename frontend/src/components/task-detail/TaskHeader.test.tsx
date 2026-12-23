@@ -389,3 +389,19 @@ describe('TaskHeader "Move to…" filtering', () => {
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 })
+
+describe('TaskHeader "Move to…" at a design gate', () => {
+  const lbl = (name: string, sort_order: number, extra: object = {}) =>
+    ({ id: name, workflow_id: 'w1', name, color: '#000', sort_order, agent_ignore: 0, is_terminal: 0, create_pr: 0, ...extra }) as unknown as WorkflowLabel
+  const labels = [lbl('draft', 0), lbl('review', 1, { design_gate: 1 }), lbl('approved', 2, { is_terminal: 1 })]
+  const transitions = [
+    { id: 'a', workflow_id: 'w1', from_label: 'review', to_label: 'approved', trigger_type: 'human' as const, path: 'success' as const },
+    { id: 'b', workflow_id: 'w1', from_label: 'review', to_label: 'draft', trigger_type: 'human' as const, path: 'failure' as const },
+  ]
+
+  it('does not offer the success target but still offers other moves', () => {
+    renderHeader(TaskHeader, baseTask({ label: 'review' }), { labels, transitions })
+    const options = screen.getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Move to…', 'Draft'])
+  })
+})

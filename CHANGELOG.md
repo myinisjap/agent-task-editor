@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Moving a design to Approved no longer skips its build tasks.** A design at its gate can no longer be moved to its success label with Move to, the command palette, a board drag, bulk move, MCP `move_task` or `force` (409; the bulk action reports it as a failed item). Only Approve design can. The palette now offers "Approve design…" there. To recover a design already stranded on Approved with no build tasks, open it and click "Return to <gate>" (or `PATCH /tasks/{id}/label` to the gate), then approve it with Approve design.
 - **Condensed board: dropping a card back on its own agent-group column no longer moves it to the group's first stage** (which cleared the run lock and could restart the Work agent). The column is also no longer highlighted as a drop target for its own cards.
 
 - **Issue sync no longer overwrites title, description or type edits made to an imported task, including intake-assistant answers.** The importer now records what it last imported; when both the issue and the task changed, the new issue text is held for apply or discard instead of replacing the edit. Tasks imported before this change are held rather than overwritten when they differ from the issue.

@@ -373,7 +373,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run (POST /tasks/{id}/runs/{run_id}/cancel) before moving its label. Also 409 for an approved design (a design-workflow task on its terminal label), force or not: "approved designs can't be reopened; start a new design from it". */
+                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run (POST /tasks/{id}/runs/{run_id}/cancel) before moving its label. Also 409 for an approved design (a design-workflow task on its terminal label), force or not: "approved designs can't be reopened; start a new design from it". Also 409 for a move from a design gate to its success target (the transition "Approve design" takes), force or not: only POST /tasks/{id}/design/approve may finish a design, because it creates the build tasks. Exception: a design on its terminal label with no approval record (moved there before this rule) may be moved back to its design gate, then approved properly. */
                 409: {
                     headers: {
                         [name: string]: unknown;

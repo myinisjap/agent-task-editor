@@ -555,13 +555,35 @@ func (h *TasksHandler) MoveLabel(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "task not found")
 		return
 	}
+	actor := middleware.ActorFromContext(r.Context())
+	// A design stranded on its terminal label with no approval (moved there by
+	// a plain label move) may be returned to its gate so it can be approved.
+	if gate, stranded := h.strandedDesign(r.Context(), task); stranded && body.ToLabel == gate {
+		if h.rejectTransitionWhileRunLive(r.Context(), w, task) {
+			return
+		}
+		note := "Returned stranded design to the design gate"
+		if body.Note != "" {
+			note += ": " + body.Note
+		}
+		if err := h.engine.MoveBack(r.Context(), taskID, gate, actor, note, task.Label); err != nil {
+			handleTransitionError(w, err)
+			return
+		}
+		updated, err := h.q.GetTask(r.Context(), taskID)
+		if err != nil {
+			Err(w, http.StatusInternalServerError, "failed to fetch updated task")
+			return
+		}
+		JSON(w, http.StatusOK, toTaskResponse(updated))
+		return
+	}
 	if h.rejectIfDesignLocked(r.Context(), w, task) {
 		return
 	}
 	if h.rejectTransitionWhileRunLive(r.Context(), w, task) {
 		return
 	}
-	actor := middleware.ActorFromContext(r.Context())
 	if body.Force {
 		// Every authenticated API caller is a human token holder today (there
 		// are no agent-scoped tokens; agents move labels in-process, not via
@@ -1051,6 +1073,8 @@ func (h *TasksHandler) ListHumanDecisions(w http.ResponseWriter, r *http.Request
 
 func handleTransitionError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, workflow.ErrDesignApproveRequired):
+		Err(w, http.StatusConflict, err.Error())
 	case errors.Is(err, workflow.ErrNoTransition):
 		Err(w, http.StatusBadRequest, "no transition defined between these labels")
 	case errors.Is(err, workflow.ErrUnknownLabel):

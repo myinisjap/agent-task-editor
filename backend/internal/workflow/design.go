@@ -135,3 +135,31 @@ func ValidateDesignWorkflow(kind string, labels []gen.WorkflowLabel, transitions
 	}
 	return nil
 }
+
+// ErrDesignApproveRequired is returned when a move would take a design gate's
+// success transition. Only "Approve design" (which creates the build tasks) may.
+var ErrDesignApproveRequired = errors.New("design approve required")
+
+func designApproveRequiredErr(toLabel string) error {
+	return fmt.Errorf("%w: a design on its design gate can only be approved with \"Approve design\" (POST /api/v1/tasks/{id}/design/approve), which creates its build tasks; it can't be moved to %q directly", ErrDesignApproveRequired, toLabel)
+}
+
+// DesignGateSuccessTargets returns the design gate label and the labels its
+// human success transitions (path nil, "", success or either) lead to.
+func DesignGateSuccessTargets(labels []gen.WorkflowLabel, transitions []gen.WorkflowTransition) (string, map[string]bool) {
+	gate, ok := DesignGateLabel(labels)
+	if !ok {
+		return "", nil
+	}
+	targets := map[string]bool{}
+	for _, t := range transitions {
+		if t.FromLabel != gate || t.TriggerType != "human" {
+			continue
+		}
+		if t.Path != nil && *t.Path != "" && *t.Path != "success" && *t.Path != "either" {
+			continue
+		}
+		targets[t.ToLabel] = true
+	}
+	return gate, targets
+}

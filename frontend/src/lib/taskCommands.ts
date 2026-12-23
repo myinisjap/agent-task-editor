@@ -17,6 +17,10 @@ export interface TaskCommandHandlers {
   toggleArchive: () => void | Promise<void>
   /** Focus the steer input (only offered while a run is running). */
   steer?: () => void
+  /** Opens the design approval panel (only given when it is reachable: on the gate, no live run). */
+  openDesignApproval?: () => void
+  /** Moves a stranded design (on its terminal label without approval) back to its gate. */
+  returnToDesignGate?: () => void | Promise<void>
 }
 
 export function buildTaskCommands(args: {
@@ -26,9 +30,11 @@ export function buildTaskCommands(args: {
   /** False for approved designs (locked): hides the move commands. */
   canMove?: boolean
   isRunning?: boolean
+  /** Gate label of a stranded design (terminal, never approved); offers a return command. */
+  strandedGate?: string | null
   handlers: TaskCommandHandlers
 }): TaskCommand[] {
-  const { task, workflow, canRerun, handlers, isRunning, canMove = true } = args
+  const { task, workflow, canRerun, handlers, isRunning, canMove = true, strandedGate } = args
   const cmds: TaskCommand[] = []
   const add = (id: string, label: string, run: TaskCommand['run'], keywords?: string) =>
     cmds.push({ id, label, group: 'Task', run, keywords })
@@ -37,16 +43,23 @@ export function buildTaskCommands(args: {
   if (workflow) {
     const labels = [...(workflow.labels ?? [])].sort((a, b) => a.sort_order - b.sort_order)
     for (const l of labels) {
-      if (canMove && canHumanMove(workflow.transitions ?? [], task.label, l.name)) {
+      if (canMove && canHumanMove(workflow.transitions ?? [], task.label, l.name, labels)) {
         add(`move:${l.name}`, `Move to ${labelDisplayName(l)}`, () => handlers.moveLabel(l.name), 'move label column')
       }
     }
     const { canApprove, canReject } = humanActionsFor(workflow, task.label)
-    if (canApprove) {
+    const onDesignGate = !!labels.find((l) => l.name === task.label)?.design_gate
+    if (canApprove && onDesignGate) {
+      // A design is only finished by "Approve design" (it creates the build tasks); never a plain approve.
+      if (handlers.openDesignApproval) add('approve-design', 'Approve design…', () => handlers.openDesignApproval!(), 'approve accept lgtm')
+    } else if (canApprove) {
       const target = humanPathTargetLabel(workflow, task.label, 'success')
       add('approve', target?.create_pr ? 'Approve and open PR' : 'Approve', () => handlers.approve(), 'accept lgtm')
     }
     if (canReject) add('reject', 'Request changes', () => handlers.requestChanges(), 'reject')
+    if (strandedGate && handlers.returnToDesignGate) {
+      add('return-design-gate', `Return to ${strandedGate}`, () => handlers.returnToDesignGate!(), 'design approve stranded move back')
+    }
   }
   if (canRerun) add('rerun', 'Rerun', () => handlers.rerun(), 'retry run agent')
   if (isReviewSource(task.source)) {

@@ -115,6 +115,7 @@ var (
 // querier is the subset of gen.Queries the engine needs.
 type querier interface {
 	GetTask(ctx context.Context, id string) (gen.Task, error)
+	GetWorkflow(ctx context.Context, id string) (gen.Workflow, error)
 	UpdateTaskLabel(ctx context.Context, arg gen.UpdateTaskLabelParams) (gen.Task, error)
 	GetWorkflowTransition(ctx context.Context, arg gen.GetWorkflowTransitionParams) (gen.WorkflowTransition, error)
 	ListWorkflowTransitions(ctx context.Context, workflowID string) ([]gen.WorkflowTransition, error)
@@ -226,6 +227,7 @@ const ForcedNotePrefix = "Forced move"
 // side-effect outbox rows (see OnTerminal / OnCreatePR / OnLeaveNotReady). The history note is
 // ForcedNotePrefix, followed by ": " and the caller's note when non-empty.
 // Returns ErrUnknownLabel if toLabel is not a label of the task's workflow.
+// Like Transition, it refuses a design gate -> success move (ErrDesignApproveRequired).
 // Callers are responsible for refusing the move while an agent run is live.
 func (e *Engine) ForceTransition(ctx context.Context, taskID, toLabel, actorID, note string) error {
 	n := ForcedNotePrefix
@@ -244,6 +246,28 @@ func (e *Engine) transition(ctx context.Context, taskID, toLabel string, trigger
 		return fmt.Errorf("%w: task is on %q, expected %q", ErrStale, task.Label, expectedFrom)
 	}
 
+	wf, err := e.q.GetWorkflow(ctx, task.WorkflowID)
+	if err != nil {
+		return fmt.Errorf("load workflow: %w", err)
+	}
+	labels, err := e.q.ListWorkflowLabels(ctx, task.WorkflowID)
+	if err != nil {
+		return fmt.Errorf("list labels: %w", err)
+	}
+	if wf.Kind == KindDesign {
+		// Taking the gate's success transition finishes the design, so only the
+		// design approve flow (which creates build tasks, with its own SQL) may.
+		// Applies to forced moves too.
+		trs, err := e.q.ListWorkflowTransitions(ctx, task.WorkflowID)
+		if err != nil {
+			return fmt.Errorf("list transitions: %w", err)
+		}
+		gate, targets := DesignGateSuccessTargets(labels, trs)
+		if gate != "" && task.Label == gate && targets[toLabel] {
+			return designApproveRequiredErr(toLabel)
+		}
+	}
+
 	if !force {
 		trans, err := e.q.GetWorkflowTransition(ctx, gen.GetWorkflowTransitionParams{
 			WorkflowID: task.WorkflowID,
@@ -259,10 +283,6 @@ func (e *Engine) transition(ctx context.Context, taskID, toLabel string, trigger
 		}
 	}
 
-	labels, err := e.q.ListWorkflowLabels(ctx, task.WorkflowID)
-	if err != nil {
-		return fmt.Errorf("list labels: %w", err)
-	}
 	toIsTerminal := false
 	toCreatePR := false
 	found := false
