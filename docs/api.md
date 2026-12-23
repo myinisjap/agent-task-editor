@@ -1856,7 +1856,7 @@ pricing table](agents.md#editable-pricing-table)). `GET` returns every row,
 ordered by model. `PUT` replaces the *entire* table with the submitted array
 in a single transaction — add/remove/edit a model are all expressed
 client-side as a new full list. Rejects an empty or duplicate `model`, or a
-negative `input_per_1m`/`output_per_1m`, with `400`. Takes effect on the very
+negative `input_per_1m`/`output_per_1m`, with `400`. A `null`/missing body is always refused with `400`, and so is an empty array unless the request has `?confirm_empty=true` (so a client that failed to load the table cannot wipe it). `GET` and `PUT` responses carry an `ETag` fingerprint of the table; an optional `If-Match` header on `PUT` with a stale value is refused with `409` (the table changed since it was loaded). Omitting `If-Match` skips the check. Takes effect on the very
 next run completion without a restart. A model not listed
 here falls back to a small hardcoded table; a model matching neither has
 that run's `cost_unknown` flag set to `1` instead of a silent `$0` (see the
@@ -1867,6 +1867,9 @@ curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8080/api/v1/settings
 curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
   -d '[{"model": "claude-sonnet-4-5", "input_per_1m": 3, "output_per_1m": 15}]' \
   http://localhost:8080/api/v1/settings/pricing
+# clear the whole table (explicit confirmation required)
+curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '[]' "http://localhost:8080/api/v1/settings/pricing?confirm_empty=true"
 ```
 
 The frontend's **Settings → Pricing** page provides an editable table
