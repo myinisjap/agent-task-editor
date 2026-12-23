@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- Task image attachments (`.task_attachments/`) are no longer committed to task branches/PRs: ate adds them to the repo's git `info/exclude` (resolved via git, so linked worktrees work) and the safety-net commit unstages them even if force-added; repos that already track that folder are left alone. The worktree-dir exclude now also resolves the path via git.
+
 ### Changed
 
 - Gitea is now marked as not supported yet in the docs and UI. Auto-merge is blocked on Gitea repos on the server, whatever the stored `auto_merge_mode` is, including merges queued before the upgrade; such tasks show the waiting reason `forge_unsupported`. A startup warning is logged when `GITEA_HOST` is set.

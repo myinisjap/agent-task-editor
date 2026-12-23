@@ -197,15 +197,25 @@ func defaultBaseRef(ctx context.Context, repoPath string) (string, error) {
 // No-op (nil) when the tree is clean. This is the safety-net: agents may commit
 // their own work, but anything left dirty is captured here.
 func commitIfDirty(ctx context.Context, wtPath, msg, gitName, gitEmail string) error {
-	out, err := git(ctx, wtPath, "status", "--porcelain")
+	_ = gitcmd.EnsureExcluded(ctx, wtPath, "/"+attachmentsDir+"/")
+	tracked := attachmentsTrackedInHEAD(ctx, wtPath)
+	st, err := statusPorcelain(ctx, wtPath)
 	if err != nil {
-		return fmt.Errorf("git status: %w: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("git status: %w: %s", err, strings.TrimSpace(st))
 	}
-	if strings.TrimSpace(string(out)) == "" {
+	if strings.TrimSpace(st) == "" {
 		return nil
 	}
 	if out, err := git(ctx, wtPath, "add", "-A"); err != nil {
 		return fmt.Errorf("git add: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	if !tracked {
+		if out, err := git(ctx, wtPath, "rm", "-r", "--cached", "--quiet", "--ignore-unmatch", "--", attachmentsDir); err != nil {
+			return fmt.Errorf("git rm --cached: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	if _, err := git(ctx, wtPath, "diff", "--cached", "--quiet"); err == nil {
+		return nil
 	}
 	if out, err := git(ctx, wtPath, "-c", "user.name="+gitName, "-c", "user.email="+gitEmail, "commit", "-m", msg); err != nil {
 		return fmt.Errorf("git commit: %w: %s", err, strings.TrimSpace(string(out)))
@@ -313,17 +323,30 @@ func DeleteLocalBranch(ctx context.Context, repoPath, branch string) error {
 // excludeWorktreeDir appends the worktree dir to the repo's .git/info/exclude so
 // it never shows up as untracked in the main working tree. Best-effort.
 func excludeWorktreeDir(repoPath string) {
-	excludePath := filepath.Join(repoPath, ".git", "info", "exclude")
-	data, err := os.ReadFile(excludePath)
-	if err == nil && strings.Contains(string(data), worktreeDir+"/") {
-		return
+	_ = gitcmd.EnsureExcluded(context.Background(), repoPath, worktreeDir+"/")
+}
+
+// attachmentsDir is where task image attachments are copied inside a worktree.
+const attachmentsDir = ".task_attachments"
+
+// attachmentsPathspecExclude hides the attachments dir from status.
+const attachmentsPathspecExclude = ":(exclude)" + attachmentsDir
+
+// attachmentsTrackedInHEAD reports whether the repo itself tracks the folder.
+func attachmentsTrackedInHEAD(ctx context.Context, wtPath string) bool {
+	out, err := git(ctx, wtPath, "ls-tree", "-r", "--name-only", "HEAD", "--", attachmentsDir)
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
+// statusPorcelain returns porcelain status, ignoring the attachments dir unless
+// the repo tracks it.
+func statusPorcelain(ctx context.Context, wtPath string) (string, error) {
+	args := []string{"status", "--porcelain"}
+	if !attachmentsTrackedInHEAD(ctx, wtPath) {
+		args = append(args, "--", ".", attachmentsPathspecExclude)
 	}
-	f, err := os.OpenFile(excludePath, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-	if err != nil {
-		return
-	}
-	defer func() { _ = f.Close() }()
-	_, _ = f.WriteString("\n" + worktreeDir + "/\n")
+	out, err := git(ctx, wtPath, args...)
+	return string(out), err
 }
 
 // gitTimeout bounds each individual git invocation made through git() below.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
+	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"io"
 	"log/slog"
 	"os"
@@ -1330,7 +1331,7 @@ func (d *Dispatcher) worktreeSetup(t gen.Task, repo gen.Repo, attachmentAbsPaths
 		}
 		d.applyDesignSeed(ctx, seed, repo, wtPath, log)
 		if len(attachmentAbsPaths) > 0 {
-			if err := copyAttachmentsToWorktree(wtPath, attachmentAbsPaths); err != nil {
+			if err := copyAttachmentsToWorktree(ctx, wtPath, attachmentAbsPaths); err != nil {
 				log.Warn("dispatcher: copy attachments to worktree", "err", err)
 			}
 		}
@@ -1504,7 +1505,7 @@ func (d *Dispatcher) resolveAttachments(t gen.Task, workDir string, log *slog.Lo
 	}
 
 	if len(attachmentAbsPaths) > 0 && workDir != "" {
-		if err := copyAttachmentsToWorktree(workDir, attachmentAbsPaths); err != nil {
+		if err := copyAttachmentsToWorktree(context.Background(), workDir, attachmentAbsPaths); err != nil {
 			log.Warn("dispatcher: copy attachments to worktree", "err", err)
 		}
 	}
@@ -1674,8 +1675,11 @@ func matchConfigs(configs []gen.AgentConfig, label string) []*gen.AgentConfig {
 
 // copyAttachmentsToWorktree copies attachment files into <worktreePath>/.task_attachments/
 // so the agent can read them using its file-access tools.
-func copyAttachmentsToWorktree(worktreePath string, absPaths []string) error {
-	dst := filepath.Join(worktreePath, ".task_attachments")
+func copyAttachmentsToWorktree(ctx context.Context, worktreePath string, absPaths []string) error {
+	if err := gitcmd.EnsureExcluded(ctx, worktreePath, "/"+attachmentsDir+"/"); err != nil {
+		slog.Warn("copyAttachmentsToWorktree: could not exclude attachments", "component", "dispatcher", "err", err)
+	}
+	dst := filepath.Join(worktreePath, attachmentsDir)
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
