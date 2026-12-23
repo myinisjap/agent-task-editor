@@ -242,6 +242,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	}
 
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
+	env, _ = CredentialEnv("antigravity", env, input.AgentConfig.Env, CLIEnvOptions{})
 	env = withDesignEnv(env, input)
 	// Auto-updater off switch; must be exactly "true" ("1" still updates).
 	// Appended last so it wins over operator env.

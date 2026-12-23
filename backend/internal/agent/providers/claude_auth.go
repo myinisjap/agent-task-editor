@@ -63,11 +63,17 @@ var defaultClaudeTokenSources = claudeTokenSources{
 //  5. otherwise the server login token is injected.
 //
 // Login tokens are never sent to a custom base URL. Values are never logged.
+//
+// With opts.Interactive (the chat terminal) two things differ, because the
+// interactive CLI reads and refreshes its own login file mid-session and an
+// injected access token would expire and shadow the refreshed one: rule 2
+// validates the dir login but passes CLAUDE_CONFIG_DIR through instead of
+// injecting a token, and rule 5 injects nothing.
 func ClaudeCredentialEnv(env []string, cfgEnv map[string]string) ([]string, error) {
-	return claudeCredentialEnv(env, cfgEnv, defaultClaudeTokenSources)
+	return claudeCredentialEnv(env, cfgEnv, defaultClaudeTokenSources, CLIEnvOptions{})
 }
 
-func claudeCredentialEnv(env []string, cfgEnv map[string]string, src claudeTokenSources) ([]string, error) {
+func claudeCredentialEnv(env []string, cfgEnv map[string]string, src claudeTokenSources, opts CLIEnvOptions) ([]string, error) {
 	for _, k := range claudeOwnCredKeys {
 		if envOverridesKey(cfgEnv, k) {
 			return dropInheritedEnv(env, cfgEnv, claudeOwnCredKeys...), nil
@@ -91,6 +97,9 @@ func claudeCredentialEnv(env []string, cfgEnv map[string]string, src claudeToken
 			return nil, fmt.Errorf("claude: provider config sets CLAUDE_CONFIG_DIR=%s but no usable Claude login was found in %s/.credentials.json (sign in with that CLAUDE_CONFIG_DIR, or set ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN in the config); not falling back to the server login", dir, dir)
 		}
 		env = dropInheritedEnv(env, cfgEnv, claudeOwnCredKeys...)
+		if opts.Interactive {
+			return env, nil // CLAUDE_CONFIG_DIR is already in env
+		}
 		return append(env, "ANTHROPIC_AUTH_TOKEN="+tok), nil
 	}
 	if cfgBaseURL {
@@ -98,6 +107,9 @@ func claudeCredentialEnv(env []string, cfgEnv map[string]string, src claudeToken
 	}
 	if serverBaseURL {
 		return env, nil
+	}
+	if opts.Interactive {
+		return env, nil // the CLI reads ~/.claude/.credentials.json itself
 	}
 	if tok := src.host(); tok != "" {
 		env = append(env, "ANTHROPIC_AUTH_TOKEN="+tok)

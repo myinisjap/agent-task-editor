@@ -313,7 +313,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 
 	env := mergeEnv(providerBaseEnv(claudeEnvAllowlist), input.AgentConfig.Env)
 	env = withDesignEnv(env, input)
-	env, err = ClaudeCredentialEnv(env, input.AgentConfig.Env)
+	env, err = CredentialEnv("claude", env, input.AgentConfig.Env, CLIEnvOptions{})
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}

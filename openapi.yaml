@@ -8639,6 +8639,12 @@ paths:
         sends keystrokes as binary/text frames and window-size changes as a text
         frame of the form (NUL byte)resize:<cols>,<rows>. The process stays alive
         across disconnects, so reconnecting reattaches to the same live session.
+        The CLI is started with the provider config's env (API key, base URL,
+        model variables), built like a task run's; a running process keeps the
+        env it started with. If the CLI cannot be started (e.g. the config's
+        credentials are unusable) the server writes a message as a text frame
+        and closes with code 4001 (no credential values are included); clients
+        should not auto-reconnect on 4001.
       responses:
         "101":
           description: Switching Protocols — WebSocket established

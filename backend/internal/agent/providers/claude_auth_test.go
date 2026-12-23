@@ -61,7 +61,7 @@ func TestClaudeCredentialEnv(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			base := append([]string{"PATH=/bin"}, tc.server...)
-			env, err := claudeCredentialEnv(mergeEnv(base, tc.cfg), tc.cfg, src)
+			env, err := claudeCredentialEnv(mergeEnv(base, tc.cfg), tc.cfg, src, CLIEnvOptions{})
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || strings.Contains(err.Error(), "HOSTTOK") {
 					t.Fatalf("err = %v, want containing %q", err, tc.wantErr)

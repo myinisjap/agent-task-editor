@@ -566,7 +566,9 @@ func main() {
 	// the same Bash access) as the headless runners, so it needs the same
 	// #321 protection against leaking backend-only secrets (API_TOKEN,
 	// DB creds, etc.) to the CLI's shell.
-	terminal.EnvAllowlist = providers.EnvAllowlistFor
+	terminal.ChatEnv = func(p string, e map[string]string) ([]string, error) {
+		return providers.ProviderEnv(p, e, providers.CLIEnvOptions{Interactive: true})
+	}
 	// Expose the board MCP tools (list_repos/list_workflows/create_task) to chat
 	// sessions when MCP_BOARD_PATH points at the mcp-board binary. This is a
 	// human-driven surface (the chat tab), deliberately separate from the in-flow

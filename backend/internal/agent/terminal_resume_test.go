@@ -22,7 +22,7 @@ func writeStub(t *testing.T, name, body string) {
 // returns the "ARGS:..." line printed by the stub CLI.
 func launchArgs(t *testing.T, m *TerminalManager, id, dir, provider string, resume bool) string {
 	t.Helper()
-	s, err := m.ensure(id, dir, provider, "", resume, "", nil)
+	s, err := m.ensure(id, dir, provider, "", resume, "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -78,8 +78,8 @@ func opencodeFixture(t *testing.T, mode string) (m *TerminalManager, chatA, chat
 	}
 	writeStub(t, "opencode", body+"echo \"ARGS:$*\"\nexec cat\n")
 	m = NewTerminalManager()
-	m.EnvAllowlist = func(string) []string {
-		return append(os.Environ(), "FIXTURE="+fixture, "CALLS="+calls)
+	m.ChatEnv = func(string, map[string]string) ([]string, error) {
+		return append(os.Environ(), "FIXTURE="+fixture, "CALLS="+calls), nil
 	}
 	return
 }
@@ -141,14 +141,14 @@ func claudeFixture(t *testing.T) (m *TerminalManager, home, work string) {
 	home, work = t.TempDir(), t.TempDir()
 	writeStub(t, "claude", "echo \"ARGS:$*\"\nexec cat\n")
 	m = NewTerminalManager()
-	m.EnvAllowlist = func(string) []string {
+	m.ChatEnv = func(string, map[string]string) ([]string, error) {
 		var env []string
 		for _, kv := range os.Environ() {
 			if !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") && !strings.HasPrefix(kv, "HOME=") {
 				env = append(env, kv)
 			}
 		}
-		return append(env, "HOME="+home)
+		return append(env, "HOME="+home), nil
 	}
 	return
 }
@@ -205,8 +205,11 @@ func TestClaudeLegacyChatResumesWorktreeSession(t *testing.T) {
 func TestClaudeConfigDirPrecedence(t *testing.T) {
 	m, home, work := claudeFixture(t)
 	cfg := t.TempDir()
-	base := m.EnvAllowlist
-	m.EnvAllowlist = func(p string) []string { return append(base(p), "CLAUDE_CONFIG_DIR="+cfg) }
+	base := m.ChatEnv
+	m.ChatEnv = func(p string, c map[string]string) ([]string, error) {
+		e, _ := base(p, c)
+		return append(e, "CLAUDE_CONFIG_DIR="+cfg), nil
+	}
 	id := chatClaudeSessionID("chat5")
 	writeTranscript(t, filepath.Join(home, ".claude", "projects", "p", id+".jsonl"), userLine) // ignored
 	got := launchArgs(t, m, "chat5", work, "claude", true)

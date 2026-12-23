@@ -163,7 +163,7 @@ func TestChatTerminal_KnownSession_ProvisionFailure_ReturnsInternalError(t *test
 // only need to exercise the auth gate ahead of it, never real PTY attach.
 type fakeTerminal struct{}
 
-func (f *fakeTerminal) Attach(ctx context.Context, sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
+func (f *fakeTerminal) Attach(ctx context.Context, sessionID, repoPath, provider, model string, cfgEnv map[string]string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
 	return nil
 }
 

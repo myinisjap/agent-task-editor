@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -23,7 +26,7 @@ import (
 // runtime.ParsePins) so the interactive CLI gets the same toolchain a
 // headless task run on this repo would — see agent.TerminalManager.Attach.
 type Terminal interface {
-	Attach(ctx context.Context, sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error
+	Attach(ctx context.Context, sessionID, repoPath, provider, model string, cfgEnv map[string]string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error
 	Stop(sessionID string)
 }
 
@@ -239,9 +242,44 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
-	if err := h.term.Attach(r.Context(), id, workDir, pc.Provider, pc.Model, resume, repo.ID, pins, conn); err != nil {
-		_ = conn.Close(websocket.StatusInternalError, err.Error())
+	// The stored (raw, not redacted) env, parsed like the dispatcher does.
+	var cfgEnv map[string]string
+	if strings.TrimSpace(pc.Env) != "" {
+		if jerr := json.Unmarshal([]byte(pc.Env), &cfgEnv); jerr != nil {
+			slog.Warn("chat: provider env unreadable, ignoring", "provider_config_id", pc.ID, "err", jerr)
+		}
 	}
+
+	if err := h.term.Attach(r.Context(), id, workDir, pc.Provider, pc.Model, cfgEnv, resume, repo.ID, pins, conn); err != nil {
+		var se *agent.ChatStartError
+		if errors.As(err, &se) {
+			// Tell the user why (never credential values), then close with an
+			// app code the UI treats as "do not auto-reconnect".
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte("\r\n\x1b[31mChat could not start: "+se.Reason+"\x1b[0m\r\n"))
+			_ = conn.Close(ChatStartFailedCode, truncateCloseReason(se.Reason))
+			return
+		}
+		_ = conn.Close(websocket.StatusInternalError, truncateCloseReason(err.Error()))
+	}
+}
+
+// ChatStartFailedCode is the WebSocket close code used when the chat CLI could
+// not be started for an actionable reason (see agent.ChatStartError). The
+// frontend does not auto-reconnect on it.
+const ChatStartFailedCode websocket.StatusCode = 4001
+
+// truncateCloseReason fits s into the 123-byte WebSocket close-reason limit on a
+// UTF-8 boundary.
+func truncateCloseReason(s string) string {
+	const max = 123
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // ensure the TerminalManager satisfies Terminal at compile time.
