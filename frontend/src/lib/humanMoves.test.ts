@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { canHumanMove } from './humanMoves'
+import { canHumanMove, isDesignApproveMove } from './humanMoves'
 import type { WorkflowTransition } from '../api/client'
 
 function tr(from: string, to: string, trigger: WorkflowTransition['trigger_type']): WorkflowTransition {
@@ -27,5 +27,23 @@ describe('canHumanMove', () => {
 
   it('does not rule anything out when no transitions are loaded', () => {
     expect(canHumanMove([], 'todo', 'done')).toBe(true)
+  })
+})
+
+describe('design gate success move', () => {
+  const labels = [{ name: 'review', design_gate: true }, { name: 'approved' }, { name: 'draft' }] as unknown as import('../api/client').WorkflowLabel[]
+  const transitions = [
+    { ...tr('review', 'approved', 'human'), path: 'success' },
+    { ...tr('review', 'draft', 'human'), path: 'failure' },
+  ] as WorkflowTransition[]
+
+  it('excludes gate -> success target but keeps other moves', () => {
+    expect(isDesignApproveMove(labels, transitions, 'review', 'approved')).toBe(true)
+    expect(canHumanMove(transitions, 'review', 'approved', labels)).toBe(false)
+    expect(canHumanMove(transitions, 'review', 'draft', labels)).toBe(true)
+  })
+  it('does not affect non-gate labels or calls without labels', () => {
+    expect(isDesignApproveMove(labels, transitions, 'draft', 'approved')).toBe(false)
+    expect(canHumanMove(transitions, 'review', 'approved')).toBe(true)
   })
 })

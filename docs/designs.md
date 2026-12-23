@@ -117,8 +117,19 @@ start label, adds a dependency edge for each `depends_on`, stores file scopes,
 links `also_touches` repos as related repos (a multi-repo task), records the
 approval and moves the design to its approved label. Excluding a task that a
 kept task depends on is rejected unless the request drops that edge. Approving
-the same revision again returns the existing approval. Plain approve on the
+the same revision again returns the existing approval. Approve design is the only way to take the gate's success transition:
+"Move to", the command palette, dragging, bulk move, MCP `move_task` and forced moves
+are all refused with 409, so a design can't be finished without its build tasks.
+Plain approve on the
 design gate is rejected, and design gates can't be set to Auto.
+
+### Recovering a stranded design
+
+A design that was moved to Approved before this rule existed (by "Move to",
+the palette, a drag or the API) has no approval record and no build tasks.
+Open it: a banner offers **Return to <gate>** (also in the command palette), or
+`PATCH /tasks/{id}/label` to the gate label. Then use Approve design as usual.
+A design with an approval record stays locked.
 
 ## Save design to repo
 

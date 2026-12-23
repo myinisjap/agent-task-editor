@@ -39,6 +39,7 @@ import ReviewBriefCard from '../components/task-detail/ReviewBriefCard'
 import { useDiffComments } from '../components/task-detail/useDiffComments'
 import NewTaskModal from '../components/board/NewTaskModal'
 import HelpModal from '../components/shared/HelpModal'
+import Button from '../components/ui/Button'
 import HelpButton from '../components/shared/HelpButton'
 import { TaskDetailHelp } from '../components/shared/pageHelp'
 import { useCommandPaletteStore } from '../stores/commandPalette'
@@ -331,6 +332,21 @@ export default function TaskDetailPage() {
   const latestRun = runs[0]
   // Approved designs are locked (spec 3.1): a design-workflow task on its terminal label.
   const designLocked = isDesignWorkflow && !!workflow?.labels.find((l) => l.name === task?.label)?.is_terminal
+  // A locked design with no approval record was moved to its terminal label without
+  // "Approve design" (no build tasks exist): offer a way back to the gate.
+  const designGateName = workflow?.labels.find((l) => l.design_gate)?.name
+  const [strandedFor, setStrandedFor] = useState<string | null>(null)
+  const taskLabel = task?.label
+  useEffect(() => {
+    if (!id || !designLocked) { setStrandedFor(null); return }
+    let cancelled = false
+    api.design.get(id).then(
+      (v) => { if (!cancelled) setStrandedFor(v.approval ? null : taskLabel ?? null) },
+      (e: unknown) => { if (!cancelled) setStrandedFor(e instanceof Error && /no design revisions/.test(e.message) ? taskLabel ?? null : null) },
+    )
+    return () => { cancelled = true }
+  }, [id, designLocked, taskLabel])
+  const strandedGate = designLocked && designGateName && strandedFor === taskLabel ? designGateName : null
   const canRerun = !designLocked && !!(latestRun && (latestRun.status === 'failed' || latestRun.status === 'completed' || latestRun.status === 'cancelled' || latestRun.status === 'interrupted'))
   const isHumanGateLabel = task
     ? workflow?.transitions?.some((t) => t.from_label === task.label && t.trigger_type === 'human') ?? false
@@ -591,7 +607,7 @@ export default function TaskDetailPage() {
       refreshRuns()
       refreshLabelHistory()
       // Only offer Undo when the workflow defines the reverse human move.
-      if (canHumanMove(workflow?.transitions ?? [], toLabel, fromLabel)) {
+      if (canHumanMove(workflow?.transitions ?? [], toLabel, fromLabel, workflow?.labels ?? [])) {
         showUndoToast(`Moved "${task!.title}" to ${toLabel}`, async () => {
           setTask(await api.tasks.moveLabel(id, fromLabel, 'Undo move'))
           refreshRuns()
@@ -660,7 +676,15 @@ export default function TaskDetailPage() {
       const el = document.querySelector<HTMLInputElement>('input[data-steer-input]')
       if (el) { el.scrollIntoView?.({ block: 'center' }); el.focus() }
     },
+    openDesignApproval: () => {
+      const el = document.querySelector<HTMLButtonElement>('button[data-design-approve]')
+      if (el) el.click()
+      else setToast('Open the Overview tab to approve the design')
+    },
+    returnToDesignGate: () => { if (designGateName) return handleMoveLabel(designGateName) },
   }
+  // The approval panel is only reachable on the design gate, with no live run and a human approve action.
+  const designApprovable = !!task && !liveRunId && !needsHuman && humanActions.canApprove && !!workflow?.labels.find((l) => l.name === task.label)?.design_gate
   useEffect(() => {
     if (!id || !task) return
     const proxy: TaskCommandHandlers = {
@@ -673,13 +697,15 @@ export default function TaskDetailPage() {
       togglePause: () => commandHandlersRef.current.togglePause(),
       toggleArchive: () => commandHandlersRef.current.toggleArchive(),
       steer: () => commandHandlersRef.current.steer?.(),
+      openDesignApproval: designApprovable ? () => commandHandlersRef.current.openDesignApproval?.() : undefined,
+      returnToDesignGate: () => commandHandlersRef.current.returnToDesignGate?.(),
     }
     useCommandPaletteStore.getState().setTaskContext({
       taskId: id,
       title: task.title,
-      commands: buildTaskCommands({ task, workflow, canRerun, canMove: !designLocked, handlers: proxy, isRunning: !!liveRunId }),
+      commands: buildTaskCommands({ task, workflow, canRerun, canMove: !designLocked, handlers: proxy, isRunning: !!liveRunId, strandedGate }),
     })
-  }, [id, task, workflow, canRerun, designLocked, liveRunId])
+  }, [id, task, workflow, canRerun, designLocked, liveRunId, strandedGate, designApprovable])
   useEffect(() => () => useCommandPaletteStore.getState().setTaskContext(null), [id])
 
   if (!task) return <div className="p-6 text-fg-muted">Loading…</div>
@@ -724,6 +750,16 @@ export default function TaskDetailPage() {
               onDuplicate={() => setDuplicating(true)}
               onShouldHaveAsked={lastGateExitByPolicy(labelHistory) && !task.archived ? () => setShaOpen(true) : undefined}
             />
+            {strandedGate && (
+              <div role="alert" data-testid="stranded-design" className="mx-4 my-2 flex flex-wrap items-center gap-3 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                <span>
+                  This design was moved to {task.label} without being approved, so no build tasks were created. Return it to {strandedGate} to approve it properly.
+                </span>
+                <Button size="sm" variant="primary" onClick={() => handleMoveLabel(strandedGate)} disabled={actionPending}>
+                  Return to {strandedGate}
+                </Button>
+              </div>
+            )}
             {isDesignWorkflow && workflow?.labels.find((l) => l.name === task.label)?.is_terminal && (
               <BuildProgressPanel taskId={task.id} refreshKey={buildKey} />
             )}

@@ -82,3 +82,16 @@ func TestDesignGateLabel(t *testing.T) {
 		t.Fatalf("got %q %v", n, ok)
 	}
 }
+
+func TestDesignGateSuccessTargets(t *testing.T) {
+	failure := "failure"
+	labels := []gen.WorkflowLabel{dl("draft", false, false, ""), dl("review", false, true, ""), dl("approved", true, false, "")}
+	tr := []gen.WorkflowTransition{dt("draft", "review", "agent", nil), dt("review", "approved", "human", nil), dt("review", "draft", "human", &failure)}
+	gate, targets := DesignGateSuccessTargets(labels, tr)
+	if gate != "review" || len(targets) != 1 || !targets["approved"] {
+		t.Fatalf("%q %v", gate, targets)
+	}
+	if g, _ := DesignGateSuccessTargets(labels[:1], tr); g != "" {
+		t.Fatal(g)
+	}
+}

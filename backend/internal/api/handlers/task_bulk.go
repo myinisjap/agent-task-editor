@@ -267,6 +267,8 @@ func bulkErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, workflow.ErrTaskNotFound):
 		return "task not found"
+	case errors.Is(err, workflow.ErrDesignApproveRequired):
+		return err.Error()
 	case errors.Is(err, workflow.ErrNoTransition):
 		return "no transition defined between these labels"
 	case errors.Is(err, workflow.ErrGateRequired):
