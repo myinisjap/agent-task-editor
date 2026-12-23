@@ -69,7 +69,7 @@ func csFixtureSetup(t *testing.T) *csFixture {
 	_ = repoA
 	f := &csFixture{db: db, q: q, parent: parent, repoB: mkRepo("b"), repoC: mkRepo("c")}
 	mk := func(title string, repo gen.Repo) gen.Task {
-		tk, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: title, WorkflowID: parent.WorkflowID, RepoID: repo.ID, Label: "review"})
+		tk, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: title, WorkflowID: parent.WorkflowID, RepoID: repo.ID, Label: "done"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ func TestChangeSet_HomePredecessorAndTopLevel(t *testing.T) {
 	f := csFixtureSetup(t)
 	ctx := context.Background()
 	// Home predecessor: same repo as parent.
-	home, err := f.q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "home", WorkflowID: f.parent.WorkflowID, RepoID: f.parent.RepoID, Label: "review"})
+	home, err := f.q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "home", WorkflowID: f.parent.WorkflowID, RepoID: f.parent.RepoID, Label: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}

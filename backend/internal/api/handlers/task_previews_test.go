@@ -145,6 +145,9 @@ func TestRepos_AutoMergeConfig(t *testing.T) {
 		t.Fatalf("defaults must be off/squash, got %v / %v", repo["auto_merge_mode"], repo["auto_merge_method"])
 	}
 
+	if repo["auto_merge_without_approval"] != float64(0) {
+		t.Fatalf("without-approval must default off, got %v", repo["auto_merge_without_approval"])
+	}
 	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"auto_merge_mode": "when_green", "auto_merge_method": "rebase"}); w.Code != http.StatusOK {
 		t.Fatalf("patch: %d %s", w.Code, w.Body.String())
 	}
@@ -152,6 +155,18 @@ func TestRepos_AutoMergeConfig(t *testing.T) {
 		t.Fatalf("unrelated patch: %d", w.Code)
 	}
 	stored, _ := q.GetRepo(context.Background(), id)
+	if stored.AutoMergeWithoutApproval != 0 {
+		t.Errorf("omitted field must stay off")
+	}
+	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"auto_merge_without_approval": true}); w.Code != http.StatusOK {
+		t.Fatalf("opt-in patch: %d", w.Code)
+	}
+	if w = patchJSON(t, router, "/repos/"+id, map[string]any{"name": "again"}); w.Code != http.StatusOK {
+		t.Fatalf("unrelated patch: %d", w.Code)
+	}
+	if again, _ := q.GetRepo(context.Background(), id); again.AutoMergeWithoutApproval != 1 {
+		t.Errorf("opt-in must persist across unrelated patches")
+	}
 	if stored.AutoMergeMode != "when_green" || stored.AutoMergeMethod != "rebase" {
 		t.Errorf("stored = %q/%q", stored.AutoMergeMode, stored.AutoMergeMethod)
 	}

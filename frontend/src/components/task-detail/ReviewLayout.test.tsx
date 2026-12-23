@@ -80,6 +80,18 @@ describe('ReviewLayout at a design gate', () => {
   })
 })
 
+describe('auto-merge state in the review header', () => {
+  it('shows that auto-merge is waiting for approval', () => {
+    const t = { ...task, auto_merge: { state: 'waiting', reason: 'awaiting_approval', message: 'waiting for your approval' } } as unknown as Task
+    renderLayout({ task: t })
+    expect(screen.getByTestId('review-header')).toHaveTextContent(/Auto-merge when green · waiting for your approval/)
+  })
+  it('shows nothing when auto-merge does not apply', () => {
+    renderLayout()
+    expect(screen.getByTestId('review-header')).not.toHaveTextContent(/Auto-merge/)
+  })
+})
+
 describe('Approve at a design gate', () => {
   it.each(['desktop', 'phone'] as const)('%s: opens the approval panel instead of calling onApprove', async (variant) => {
     const onApprove = vi.fn()

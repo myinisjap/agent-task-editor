@@ -89,6 +89,7 @@ type EditForm = {
   pr_review_target_label: string
   auto_merge_mode: 'off' | 'when_green'
   auto_merge_method: 'squash' | 'merge' | 'rebase'
+  auto_merge_without_approval: boolean
 }
 
 // State of the edit form's verify-command Suggest flow (one repo at a time).
@@ -146,6 +147,7 @@ const BLANK_FORM: EditForm = {
   pr_review_target_label: '',
   auto_merge_mode: 'off',
   auto_merge_method: 'squash',
+  auto_merge_without_approval: false,
 }
 
 export default function ReposPage() {
@@ -256,6 +258,7 @@ export default function ReposPage() {
         design_kit_paths: form.design_kit_paths.trim() || undefined,
         auto_merge_mode: form.auto_merge_mode,
         auto_merge_method: form.auto_merge_method,
+        auto_merge_without_approval: form.auto_merge_without_approval,
       })
       setRepos((r) => [...r, repo])
       setShowForm(false)
@@ -307,6 +310,7 @@ export default function ReposPage() {
       pr_review_target_label: repo.pr_review_target_label ?? '',
       auto_merge_mode: repo.auto_merge_mode === 'when_green' ? 'when_green' : 'off',
       auto_merge_method: repo.auto_merge_method === 'merge' || repo.auto_merge_method === 'rebase' ? repo.auto_merge_method : 'squash',
+      auto_merge_without_approval: !!repo.auto_merge_without_approval,
     })
     setEditError('')
     setEditDetectNote('')
@@ -372,6 +376,7 @@ export default function ReposPage() {
         pr_review_target_label: editForm.pr_review_target_label,
         auto_merge_mode: editForm.auto_merge_mode,
         auto_merge_method: editForm.auto_merge_method,
+        auto_merge_without_approval: editForm.auto_merge_without_approval,
       })
       setRepos((r) => r.map((x) => (x.id === editingId ? updated : x)))
       if (editSkillsLoaded) {
@@ -650,9 +655,25 @@ export default function ReposPage() {
         </div>
         <span className="text-xs text-fg-subtle">
           When on, ATE merges a task&apos;s PR itself once every check has passed, it has no conflicts or requested
-          changes, and the task is idle (not paused, not marked always-ask). Branch protection still applies; a
-          refusal shows up in Needs you.
+          changes, and the task is idle (not paused, not marked always-ask). A PR waiting at a human review stage
+          merges only after it is approved. Branch protection still applies; a refusal shows up in Needs you.
         </span>
+        {f.auto_merge_mode === 'when_green' && (
+          <>
+            <label className="flex items-center gap-2 text-xs text-fg-muted">
+              <input
+                type="checkbox"
+                checked={f.auto_merge_without_approval}
+                onChange={(e) => setter((x) => ({ ...x, auto_merge_without_approval: e.target.checked }))}
+              />
+              Merge without approval: PRs merge as soon as checks pass, without anyone reviewing them
+            </label>
+            <span className="text-xs text-fg-subtle">
+              Off: a PR waiting at a human review stage merges only after it is approved. A task whose changes were
+              requested never merges until it passes review again.
+            </span>
+          </>
+        )}
         {f.auto_merge_mode === 'when_green' && !f.verify_command.trim() && (
           <span role="alert" className="text-xs text-amber-400">
             Warning: this repo has no verify command, so nothing but CI vets the change before it merges.

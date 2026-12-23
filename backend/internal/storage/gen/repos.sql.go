@@ -21,9 +21,9 @@ func (q *Queries) CountTasksByRepo(ctx context.Context, repoID string) (int64, e
 }
 
 const createRepo = `-- name: CreateRepo :one
-INSERT INTO repos (id, name, path, remote_url, workflow_id, issue_sync_enabled, issue_sync_label, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths
+INSERT INTO repos (id, name, path, remote_url, workflow_id, issue_sync_enabled, issue_sync_label, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, auto_merge_without_approval)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval
 `
 
 type CreateRepoParams struct {
@@ -50,6 +50,7 @@ type CreateRepoParams struct {
 	PreviewPathsGlob              string  `json:"preview_paths_glob"`
 	AutoMergeMode                 string  `json:"auto_merge_mode"`
 	AutoMergeMethod               string  `json:"auto_merge_method"`
+	AutoMergeWithoutApproval      int64   `json:"auto_merge_without_approval"`
 }
 
 func (q *Queries) CreateRepo(ctx context.Context, arg CreateRepoParams) (Repo, error) {
@@ -77,6 +78,7 @@ func (q *Queries) CreateRepo(ctx context.Context, arg CreateRepoParams) (Repo, e
 		arg.PreviewPathsGlob,
 		arg.AutoMergeMode,
 		arg.AutoMergeMethod,
+		arg.AutoMergeWithoutApproval,
 	)
 	var i Repo
 	err := row.Scan(
@@ -115,6 +117,7 @@ func (q *Queries) CreateRepo(ctx context.Context, arg CreateRepoParams) (Repo, e
 		&i.ReviewReplyEnabled,
 		&i.ReviewReplyResolveEnabled,
 		&i.DesignKitPaths,
+		&i.AutoMergeWithoutApproval,
 	)
 	return i, err
 }
@@ -129,7 +132,7 @@ func (q *Queries) DeleteRepo(ctx context.Context, id string) error {
 }
 
 const getRepo = `-- name: GetRepo :one
-SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths FROM repos WHERE id = ?
+SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos WHERE id = ?
 `
 
 func (q *Queries) GetRepo(ctx context.Context, id string) (Repo, error) {
@@ -171,12 +174,13 @@ func (q *Queries) GetRepo(ctx context.Context, id string) (Repo, error) {
 		&i.ReviewReplyEnabled,
 		&i.ReviewReplyResolveEnabled,
 		&i.DesignKitPaths,
+		&i.AutoMergeWithoutApproval,
 	)
 	return i, err
 }
 
 const listIssueSyncRepos = `-- name: ListIssueSyncRepos :many
-SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths FROM repos WHERE issue_sync_enabled != 0 ORDER BY created_at DESC
+SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos WHERE issue_sync_enabled != 0 ORDER BY created_at DESC
 `
 
 func (q *Queries) ListIssueSyncRepos(ctx context.Context) ([]Repo, error) {
@@ -224,6 +228,7 @@ func (q *Queries) ListIssueSyncRepos(ctx context.Context) ([]Repo, error) {
 			&i.ReviewReplyEnabled,
 			&i.ReviewReplyResolveEnabled,
 			&i.DesignKitPaths,
+			&i.AutoMergeWithoutApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -239,7 +244,7 @@ func (q *Queries) ListIssueSyncRepos(ctx context.Context) ([]Repo, error) {
 }
 
 const listRepos = `-- name: ListRepos :many
-SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths FROM repos ORDER BY created_at DESC
+SELECT id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval FROM repos ORDER BY created_at DESC
 `
 
 func (q *Queries) ListRepos(ctx context.Context) ([]Repo, error) {
@@ -287,6 +292,7 @@ func (q *Queries) ListRepos(ctx context.Context) ([]Repo, error) {
 			&i.ReviewReplyEnabled,
 			&i.ReviewReplyResolveEnabled,
 			&i.DesignKitPaths,
+			&i.AutoMergeWithoutApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -302,7 +308,7 @@ func (q *Queries) ListRepos(ctx context.Context) ([]Repo, error) {
 }
 
 const listReposPage = `-- name: ListReposPage :many
-SELECT r.id, r.name, r.path, r.remote_url, r.workflow_id, r.created_at, r.issue_sync_enabled, r.issue_sync_label, r.clone_status, r.clone_error, r.issue_writeback_enabled, r.pr_review_auto_transition_enabled, r.issue_sync_update_policy, r.issue_sync_gone_action, r.issue_sync_gone_label, r.issue_comment_sync_enabled, r.max_concurrent_runs, r.issue_writeback_label, r.runtime_languages, r.verify_command, r.verify_timeout_seconds, r.preview_command, r.preview_routes, r.preview_paths_glob, r.auto_merge_mode, r.auto_merge_method, r.pr_review_enabled, r.pr_review_author_assocs, r.pr_review_label, r.pr_review_skip_drafts, r.pr_review_workflow_id, r.pr_review_target_label, r.review_reply_enabled, r.review_reply_resolve_enabled, r.design_kit_paths FROM repos r
+SELECT r.id, r.name, r.path, r.remote_url, r.workflow_id, r.created_at, r.issue_sync_enabled, r.issue_sync_label, r.clone_status, r.clone_error, r.issue_writeback_enabled, r.pr_review_auto_transition_enabled, r.issue_sync_update_policy, r.issue_sync_gone_action, r.issue_sync_gone_label, r.issue_comment_sync_enabled, r.max_concurrent_runs, r.issue_writeback_label, r.runtime_languages, r.verify_command, r.verify_timeout_seconds, r.preview_command, r.preview_routes, r.preview_paths_glob, r.auto_merge_mode, r.auto_merge_method, r.pr_review_enabled, r.pr_review_author_assocs, r.pr_review_label, r.pr_review_skip_drafts, r.pr_review_workflow_id, r.pr_review_target_label, r.review_reply_enabled, r.review_reply_resolve_enabled, r.design_kit_paths, r.auto_merge_without_approval FROM repos r
 WHERE (
     ?1 = ''
     OR r.created_at < (SELECT created_at FROM repos WHERE id = ?1)
@@ -368,6 +374,7 @@ func (q *Queries) ListReposPage(ctx context.Context, arg ListReposPageParams) ([
 			&i.ReviewReplyEnabled,
 			&i.ReviewReplyResolveEnabled,
 			&i.DesignKitPaths,
+			&i.AutoMergeWithoutApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -400,7 +407,7 @@ func (q *Queries) SetRepoCloneStatus(ctx context.Context, arg SetRepoCloneStatus
 }
 
 const setRepoDesignKitPaths = `-- name: SetRepoDesignKitPaths :one
-UPDATE repos SET design_kit_paths = ? WHERE id = ? RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths
+UPDATE repos SET design_kit_paths = ? WHERE id = ? RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval
 `
 
 type SetRepoDesignKitPathsParams struct {
@@ -447,12 +454,13 @@ func (q *Queries) SetRepoDesignKitPaths(ctx context.Context, arg SetRepoDesignKi
 		&i.ReviewReplyEnabled,
 		&i.ReviewReplyResolveEnabled,
 		&i.DesignKitPaths,
+		&i.AutoMergeWithoutApproval,
 	)
 	return i, err
 }
 
 const setRepoReviewReplySettings = `-- name: SetRepoReviewReplySettings :one
-UPDATE repos SET review_reply_enabled = ?, review_reply_resolve_enabled = ? WHERE id = ? RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths
+UPDATE repos SET review_reply_enabled = ?, review_reply_resolve_enabled = ? WHERE id = ? RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval
 `
 
 type SetRepoReviewReplySettingsParams struct {
@@ -500,15 +508,16 @@ func (q *Queries) SetRepoReviewReplySettings(ctx context.Context, arg SetRepoRev
 		&i.ReviewReplyEnabled,
 		&i.ReviewReplyResolveEnabled,
 		&i.DesignKitPaths,
+		&i.AutoMergeWithoutApproval,
 	)
 	return i, err
 }
 
 const updateRepo = `-- name: UpdateRepo :one
 UPDATE repos
-SET name = ?, path = ?, remote_url = ?, workflow_id = ?, issue_sync_enabled = ?, issue_sync_label = ?, issue_writeback_enabled = ?, pr_review_auto_transition_enabled = ?, issue_sync_update_policy = ?, issue_sync_gone_action = ?, issue_sync_gone_label = ?, issue_comment_sync_enabled = ?, max_concurrent_runs = ?, issue_writeback_label = ?, runtime_languages = ?, verify_command = ?, verify_timeout_seconds = ?, preview_command = ?, preview_routes = ?, preview_paths_glob = ?, auto_merge_mode = ?, auto_merge_method = ?
+SET name = ?, path = ?, remote_url = ?, workflow_id = ?, issue_sync_enabled = ?, issue_sync_label = ?, issue_writeback_enabled = ?, pr_review_auto_transition_enabled = ?, issue_sync_update_policy = ?, issue_sync_gone_action = ?, issue_sync_gone_label = ?, issue_comment_sync_enabled = ?, max_concurrent_runs = ?, issue_writeback_label = ?, runtime_languages = ?, verify_command = ?, verify_timeout_seconds = ?, preview_command = ?, preview_routes = ?, preview_paths_glob = ?, auto_merge_mode = ?, auto_merge_method = ?, auto_merge_without_approval = ?
 WHERE id = ?
-RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths
+RETURNING id, name, path, remote_url, workflow_id, created_at, issue_sync_enabled, issue_sync_label, clone_status, clone_error, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, pr_review_enabled, pr_review_author_assocs, pr_review_label, pr_review_skip_drafts, pr_review_workflow_id, pr_review_target_label, review_reply_enabled, review_reply_resolve_enabled, design_kit_paths, auto_merge_without_approval
 `
 
 type UpdateRepoParams struct {
@@ -534,6 +543,7 @@ type UpdateRepoParams struct {
 	PreviewPathsGlob              string  `json:"preview_paths_glob"`
 	AutoMergeMode                 string  `json:"auto_merge_mode"`
 	AutoMergeMethod               string  `json:"auto_merge_method"`
+	AutoMergeWithoutApproval      int64   `json:"auto_merge_without_approval"`
 	ID                            string  `json:"id"`
 }
 
@@ -561,6 +571,7 @@ func (q *Queries) UpdateRepo(ctx context.Context, arg UpdateRepoParams) (Repo, e
 		arg.PreviewPathsGlob,
 		arg.AutoMergeMode,
 		arg.AutoMergeMethod,
+		arg.AutoMergeWithoutApproval,
 		arg.ID,
 	)
 	var i Repo
@@ -600,6 +611,7 @@ func (q *Queries) UpdateRepo(ctx context.Context, arg UpdateRepoParams) (Repo, e
 		&i.ReviewReplyEnabled,
 		&i.ReviewReplyResolveEnabled,
 		&i.DesignKitPaths,
+		&i.AutoMergeWithoutApproval,
 	)
 	return i, err
 }

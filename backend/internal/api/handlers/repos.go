@@ -144,14 +144,15 @@ type createRepoBody struct {
 	// VerifyCommand / VerifyTimeoutSeconds configure the authoritative
 	// post-run verification (see resolveVerify). Omitted = no command / the
 	// default timeout.
-	VerifyCommand        *string `json:"verify_command"`
-	VerifyTimeoutSeconds *int64  `json:"verify_timeout_seconds"`
-	PreviewCommand       *string `json:"preview_command"`
-	PreviewRoutes        *string `json:"preview_routes"`
-	PreviewPathsGlob     *string `json:"preview_paths_glob"`
-	DesignKitPaths       *string `json:"design_kit_paths"`
-	AutoMergeMode        *string `json:"auto_merge_mode"`
-	AutoMergeMethod      *string `json:"auto_merge_method"`
+	VerifyCommand            *string `json:"verify_command"`
+	VerifyTimeoutSeconds     *int64  `json:"verify_timeout_seconds"`
+	PreviewCommand           *string `json:"preview_command"`
+	PreviewRoutes            *string `json:"preview_routes"`
+	PreviewPathsGlob         *string `json:"preview_paths_glob"`
+	DesignKitPaths           *string `json:"design_kit_paths"`
+	AutoMergeMode            *string `json:"auto_merge_mode"`
+	AutoMergeMethod          *string `json:"auto_merge_method"`
+	AutoMergeWithoutApproval *bool   `json:"auto_merge_without_approval"`
 }
 
 func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +292,7 @@ func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
 		PreviewPathsGlob:              pv.PathsGlob,
 		AutoMergeMode:                 autoMergeMode,
 		AutoMergeMethod:               autoMergeMethod,
+		AutoMergeWithoutApproval:      boolToInt(body.AutoMergeWithoutApproval != nil && *body.AutoMergeWithoutApproval),
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -736,14 +738,15 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		// unconfigured), so it can't reuse a nil-means-omitted convention.
 		RuntimeLanguages []runtime.Pin `json:"runtime_languages"`
 		// Verify fields: nil (omitted) leaves the stored value untouched.
-		VerifyCommand        *string `json:"verify_command"`
-		VerifyTimeoutSeconds *int64  `json:"verify_timeout_seconds"`
-		PreviewCommand       *string `json:"preview_command"`
-		PreviewRoutes        *string `json:"preview_routes"`
-		PreviewPathsGlob     *string `json:"preview_paths_glob"`
-		DesignKitPaths       *string `json:"design_kit_paths"`
-		AutoMergeMode        *string `json:"auto_merge_mode"`
-		AutoMergeMethod      *string `json:"auto_merge_method"`
+		VerifyCommand            *string `json:"verify_command"`
+		VerifyTimeoutSeconds     *int64  `json:"verify_timeout_seconds"`
+		PreviewCommand           *string `json:"preview_command"`
+		PreviewRoutes            *string `json:"preview_routes"`
+		PreviewPathsGlob         *string `json:"preview_paths_glob"`
+		DesignKitPaths           *string `json:"design_kit_paths"`
+		AutoMergeMode            *string `json:"auto_merge_mode"`
+		AutoMergeMethod          *string `json:"auto_merge_method"`
+		AutoMergeWithoutApproval *bool   `json:"auto_merge_without_approval"`
 	}
 	if err := json.Unmarshal(bodyBytes, &body); err != nil {
 		Err(w, http.StatusBadRequest, "invalid request body")
@@ -918,6 +921,10 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	withoutApproval := existing.AutoMergeWithoutApproval
+	if body.AutoMergeWithoutApproval != nil {
+		withoutApproval = boolToInt(*body.AutoMergeWithoutApproval)
+	}
 	autoMergeMode, autoMergeMethod, ok := resolveAutoMerge(w, body.AutoMergeMode, body.AutoMergeMethod, existing.AutoMergeMode, existing.AutoMergeMethod)
 	if !ok {
 		return
@@ -1001,6 +1008,7 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		PreviewPathsGlob:              pv.PathsGlob,
 		AutoMergeMode:                 autoMergeMode,
 		AutoMergeMethod:               autoMergeMethod,
+		AutoMergeWithoutApproval:      withoutApproval,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())

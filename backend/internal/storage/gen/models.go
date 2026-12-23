@@ -464,6 +464,7 @@ type Repo struct {
 	ReviewReplyEnabled            int64     `json:"review_reply_enabled"`
 	ReviewReplyResolveEnabled     int64     `json:"review_reply_resolve_enabled"`
 	DesignKitPaths                string    `json:"design_kit_paths"`
+	AutoMergeWithoutApproval      int64     `json:"auto_merge_without_approval"`
 }
 
 type RepoLesson struct {
