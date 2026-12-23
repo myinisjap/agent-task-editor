@@ -37,6 +37,8 @@ export type DraftLabel = {
   autonomy: LabelAutonomy | null
   /** The design workflow's approval gate. Not editable here: it moves with the label, and the editor refuses to delete or un-gate it. */
   design_gate: boolean
+  /** The saved stage this label replaces (set by a rename). Sent as renamed_from so tasks, agents, rules and settings move with it; input only, never returned by the server. */
+  renamed_from?: string
 }
 
 export type DraftTransition = {
@@ -194,6 +196,9 @@ function checkLabelName(draft: WorkflowDraft, name: string, ignore?: string): st
   if (draft.labels.some((l) => l.name === name && l.name !== ignore)) {
     return `A label named "${name}" already exists.`
   }
+  if (draft.labels.some((l) => l.renamed_from === name)) {
+    return `"${name}" is the old name of a stage renamed in this draft; save first, then reuse it.`
+  }
   return undefined
 }
 
@@ -204,11 +209,17 @@ function checkColor(name: string, color: string): string | undefined {
   return undefined
 }
 
-/** Renames a label and rewrites every transition that references it. */
+/**
+ * Renames a label and rewrites every transition that references it. When
+ * `savedNames` (the stage names on the server) is given, a rename of a saved
+ * stage records renamed_from so the server moves its tasks, agents and rules;
+ * renaming it again keeps the original name, and renaming it back clears it.
+ */
 export function renameLabel(
   draft: WorkflowDraft,
   from: string,
   to: string,
+  savedNames?: Set<string>,
 ): { draft: WorkflowDraft; error?: string } {
   const next = to.trim()
   if (next === from) return { draft }
@@ -219,7 +230,13 @@ export function renameLabel(
     draft: {
       ...draft,
       labels: draft.labels.map((l) => {
-        const renamed = l.name === from ? { ...l, name: next } : l
+        let renamed = l
+        if (l.name === from) {
+          renamed = { ...l, name: next }
+          const origin = l.renamed_from ?? (savedNames?.has(from) ? from : undefined)
+          if (origin === undefined || origin === next) delete renamed.renamed_from
+          else renamed.renamed_from = origin
+        }
         return renamed.pr_feedback_label === from ? { ...renamed, pr_feedback_label: next } : renamed
       }),
       transitions: draft.transitions.map((t) => ({
@@ -496,6 +513,7 @@ export function serializeDraft(draft: WorkflowDraft): string {
             }
           : undefined,
       design_gate: design ? l.design_gate : undefined,
+      renamed_from: l.renamed_from && l.renamed_from !== l.name ? l.renamed_from : undefined,
     })),
     transitions: draft.transitions.map((t) => ({
       from: t.from_label,

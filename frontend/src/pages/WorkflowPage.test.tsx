@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import WorkflowPage from './WorkflowPage'
-import type { Workflow } from '../api/client'
+import { ApiError, type Workflow } from '../api/client'
 import { useWorkflowStore } from '../stores/workflow'
 
 const workflowsListMock = vi.fn()
@@ -180,5 +180,48 @@ describe('stale load responses (#332)', () => {
     await new Promise((r) => setTimeout(r, 10))
 
     expect(screen.queryByText(/Failed to load workflow YAML/)).not.toBeInTheDocument()
+  })
+})
+
+describe('stage conflicts from the server', () => {
+  const WF = workflow({ id: 'wf-1', name: 'Flow' })
+  const YAML = `name: Flow\nlabels:\n  - name: todo\n    sort_order: 0\n  - name: done\n    sort_order: 1\n    is_terminal: true\ntransitions:\n  - from: todo\n    to: done\n`
+
+  beforeEach(() => {
+    workflowsListMock.mockReset().mockResolvedValue([WF])
+    workflowsGetMock.mockReset().mockResolvedValue(WF)
+    workflowsUpdateYamlMock.mockReset()
+    authedRawFetchMock.mockReset().mockResolvedValue({ ok: true, text: () => Promise.resolve(YAML) })
+    useWorkflowStore.setState({ workflows: [], loading: false, selectedId: null })
+  })
+
+  async function save() {
+    render(<WorkflowPage />)
+    await waitFor(() => expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(YAML))
+    await userEvent.click(await screen.findByText('Save'))
+  }
+
+  it('shows the server explanation when a stage still holds tasks', async () => {
+    const msg = 'stage "work" still holds 2 tasks (e.g. "a", "b"); move them first or set renamed_from on the label that replaces it'
+    workflowsUpdateYamlMock.mockRejectedValue(new ApiError(msg, 409, { error: msg, code: 'stage_has_tasks', stages: [] }))
+    await save()
+    expect(await screen.findByText(msg)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove anyway' })).not.toBeInTheDocument()
+  })
+
+  it('lists references and re-sends with confirm_remove on "Remove anyway"', async () => {
+    const msg = 'stage "work" is still used by agents Coder'
+    workflowsUpdateYamlMock.mockRejectedValueOnce(new ApiError(msg, 409, {
+      error: msg, code: 'stage_has_references',
+      stages: [{ stage: 'work', tasks: 0, archived_tasks: 0, sample_titles: [], agents: ['Coder'], ask_rules: 1, rule_proposals: 0, settings: ['repo foo: pr_review_target_label'] }],
+    }))
+    workflowsUpdateYamlMock.mockResolvedValue(WF)
+    await save()
+    const notice = await screen.findByRole('alert', { name: /removed stages still in use/i })
+    expect(notice).toHaveTextContent('Coder')
+    expect(notice).toHaveTextContent('repo foo: pr_review_target_label')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove anyway' }))
+    await waitFor(() => expect(workflowsUpdateYamlMock).toHaveBeenCalledTimes(2))
+    expect(workflowsUpdateYamlMock).toHaveBeenLastCalledWith('wf-1', YAML, { confirmRemove: true })
   })
 })

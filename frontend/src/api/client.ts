@@ -237,10 +237,33 @@ async function request<T>(path: string, init?: RequestInit & { isFormData?: bool
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.error ?? res.statusText)
+    throw new ApiError(err.error ?? res.statusText, res.status, err)
   }
   if (res.status === 204) return undefined as T
   return res.json()
+}
+
+/** Error from a non-2xx API response. `message` is the server's `error` text; `body` is the whole JSON body (e.g. a workflow save's 409 stage conflict). */
+export class ApiError extends Error {
+  status: number
+  body: unknown
+  constructor(message: string, status: number, body: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.body = body
+  }
+}
+
+/** Body of the 409 a workflow update returns when a stage change would strand tasks, agents, rules or settings. */
+export type StageConflict = components['schemas']['WorkflowStageConflict']
+
+export function stageConflictOf(e: unknown): StageConflict | undefined {
+  if (e instanceof ApiError && e.status === 409) {
+    const b = e.body as Partial<StageConflict> | null
+    if (b && typeof b.code === 'string' && Array.isArray(b.stages)) return b as StageConflict
+  }
+  return undefined
 }
 
 // requestWithHeaders is like request but also surfaces the response headers, so
@@ -480,12 +503,12 @@ export const api = {
     get: (id: string) => request<Workflow>(`/workflows/${id}`),
     create: (body: { name: string; description?: string }) =>
       request<Workflow>('/workflows', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string, body: { name: string; description: string; labels: { name: string; color: string; sort_order: number; agent_ignore: boolean; is_terminal: boolean }[]; transitions: { from_label: string; to_label: string; trigger_type: string; agent_config_id?: string; path?: string | null }[] }) =>
-      request<Workflow>(`/workflows/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    update: (id: string, body: { name: string; description: string; labels: { name: string; color: string; renamed_from?: string; sort_order: number; agent_ignore: boolean; is_terminal: boolean }[]; transitions: { from_label: string; to_label: string; trigger_type: string; agent_config_id?: string; path?: string | null }[] }, opts?: { confirmRemove?: boolean }) =>
+      request<Workflow>(`/workflows/${id}${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
     delete: (id: string) => request<void>(`/workflows/${id}`, { method: 'DELETE' }),
     exportYaml: (id: string) => `${BASE}/workflows/${id}/export.yaml`,
-    updateYaml: (id: string, yaml: string) =>
-      request<Workflow>(`/workflows/${id}/yaml`, { method: 'PUT', body: yaml, headers: { 'Content-Type': 'application/yaml' } }),
+    updateYaml: (id: string, yaml: string, opts?: { confirmRemove?: boolean }) =>
+      request<Workflow>(`/workflows/${id}/yaml${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: yaml, headers: { 'Content-Type': 'application/yaml' } }),
     importYaml: (yaml: string) =>
       request<Workflow>('/workflows/import', { method: 'POST', body: yaml, headers: { 'Content-Type': 'application/yaml' } }),
   },

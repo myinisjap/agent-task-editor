@@ -63,31 +63,7 @@ func validateAgentConfigNumeric(w http.ResponseWriter, maxRetries, retryBackoffS
 
 // labelConflict returns the name of any enabled config (excluding excludeID) that shares a label.
 func (h *AgentsHandler) labelConflict(r *http.Request, labelsJSON string, excludeID string) (string, error) {
-	var newLabels []string
-	if err := json.Unmarshal([]byte(labelsJSON), &newLabels); err != nil || len(newLabels) == 0 {
-		return "", nil
-	}
-	active, err := h.q.ListAgentConfigs(r.Context())
-	if err != nil {
-		return "", err
-	}
-	for _, cfg := range active {
-		if cfg.ID == excludeID {
-			continue
-		}
-		var existing []string
-		if err := json.Unmarshal([]byte(cfg.Labels), &existing); err != nil {
-			continue
-		}
-		for _, el := range existing {
-			for _, nl := range newLabels {
-				if el == nl {
-					return cfg.Name, nil
-				}
-			}
-		}
-	}
-	return "", nil
+	return agentLabelConflictQ(r.Context(), h.q, labelsJSON, excludeID)
 }
 
 // agentConfigView mirrors gen.AgentConfig but serializes the SQLite

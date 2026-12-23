@@ -49,6 +49,10 @@ type yamlLabel struct {
 	Autonomy *yamlAutonomy `yaml:"autonomy,omitempty"`
 	// DesignGate marks the design workflow's approval gate (kind: design only).
 	DesignGate *bool `yaml:"design_gate,omitempty"`
+	// RenamedFrom marks this label as the renamed successor of the stored stage
+	// of that name, so tasks, agents, rules and settings move with it. Input
+	// only: export never writes it. See ADR 0042.
+	RenamedFrom string `yaml:"renamed_from,omitempty"`
 }
 
 type yamlTransition struct {
@@ -223,6 +227,15 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	stageIn := make([]stageInput, len(in.Labels))
+	for i, l := range in.Labels {
+		stageIn[i] = stageInput{l.Name, l.RenamedFrom}
+	}
+	plan, err := planStageChanges(storedLabels, stageIn)
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := in.validate(); err != nil {
 		Err(w, http.StatusBadRequest, err.Error())
 		return
@@ -260,16 +273,6 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	_, err = h.q.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{
-		ID:          wfID,
-		Name:        in.Name,
-		Description: in.Description,
-	})
-	if err != nil {
-		Err(w, http.StatusNotFound, "workflow not found")
-		return
-	}
-
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -278,9 +281,22 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 	defer func() { _ = tx.Rollback() }()
 	tq := gen.New(tx)
 
+	// Inside the tx so a refused or failed save leaves name and description alone.
+	if _, err := tq.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{ID: wfID, Name: in.Name, Description: in.Description}); err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
 	oldLabels, err := tq.ListWorkflowLabels(ctx, wfID)
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if _, err := applyStageChanges(ctx, tq, wfID, plan, r.URL.Query().Get("confirm_remove") == "true"); err != nil {
+		if !writeStageErr(w, err) {
+			Err(w, http.StatusInternalServerError, err.Error())
+		}
 		return
 	}
 	if err := tq.DeleteWorkflowLabels(ctx, wfID); err != nil {
@@ -352,7 +368,7 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	if err := recordAutonomyChanges(ctx, tq, wfID, oldLabels, middleware.ActorFromContext(ctx), "workflow YAML update"); err != nil {
+	if err := recordAutonomyChanges(ctx, tq, wfID, renameStoredLabels(oldLabels, plan.Renames), middleware.ActorFromContext(ctx), "workflow YAML update"); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -408,6 +424,12 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 	if in.Name == "" {
 		Err(w, http.StatusBadRequest, "name is required")
 		return
+	}
+	for _, l := range in.Labels {
+		if l.RenamedFrom != "" {
+			Err(w, http.StatusBadRequest, "renamed_from is only valid when updating an existing workflow")
+			return
+		}
 	}
 	if err := in.validate(); err != nil {
 		Err(w, http.StatusBadRequest, err.Error())
@@ -631,10 +653,16 @@ func mergeStoredDesign(in yamlWorkflow, present map[string]bool, cur gen.Workflo
 	copy(labels, in.Labels)
 	carried := map[string]bool{}
 	for i, l := range labels {
-		if l.DesignGate == nil && stored[l.Name] {
-			t := true
-			labels[i].DesignGate = &t
-			carried[l.Name] = true
+		if l.DesignGate == nil {
+			src := l.Name
+			if l.RenamedFrom != "" && !stored[src] {
+				src = l.RenamedFrom
+			}
+			if stored[src] {
+				t := true
+				labels[i].DesignGate = &t
+				carried[src] = true
+			}
 		}
 	}
 	in.Labels = labels

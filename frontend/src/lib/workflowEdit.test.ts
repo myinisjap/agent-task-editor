@@ -41,6 +41,36 @@ describe('workflowEdit', () => {
     expect(d.labels[2]).toMatchObject({ is_terminal: true, create_pr: true, verify_mode: 'custom' })
   })
 
+  describe('renamed_from', () => {
+    const saved = new Set(['todo', 'work', 'done'])
+    it('is set when a saved stage is renamed, and serialized', () => {
+      const r = renameLabel(base(), 'work', 'build', saved).draft
+      expect(r.labels.find((l) => l.name === 'build')?.renamed_from).toBe('work')
+      const doc = JSON.parse(serializeDraft(r))
+      expect(doc.labels.find((l: { name: string }) => l.name === 'build').renamed_from).toBe('work')
+      expect(doc.labels.find((l: { name: string }) => l.name === 'todo').renamed_from).toBeUndefined()
+    })
+    it('keeps the original name across two renames', () => {
+      const once = renameLabel(base(), 'work', 'build', saved).draft
+      const twice = renameLabel(once, 'build', 'ship', saved).draft
+      expect(twice.labels.find((l) => l.name === 'ship')?.renamed_from).toBe('work')
+    })
+    it('drops it when renamed back', () => {
+      const once = renameLabel(base(), 'work', 'build', saved).draft
+      const back = renameLabel(once, 'build', 'work', saved).draft
+      expect(back.labels.find((l) => l.name === 'work')?.renamed_from).toBeUndefined()
+    })
+    it('is not set for a new, unsaved label or without saved names', () => {
+      const added = addLabel(base(), 'qa').draft
+      expect(renameLabel(added, 'qa', 'qa2', saved).draft.labels.find((l) => l.name === 'qa2')?.renamed_from).toBeUndefined()
+      expect(renameLabel(base(), 'work', 'build').draft.labels.find((l) => l.name === 'build')?.renamed_from).toBeUndefined()
+    })
+    it('refuses a new label named like a pending old name', () => {
+      const once = renameLabel(base(), 'work', 'build', saved).draft
+      expect(addLabel(once, 'work').error).toMatch(/old name/)
+    })
+  })
+
   it('adds a label and rejects empty, duplicate and bad-colour names', () => {
     const d = base()
     const ok = addLabel(d, ' review ', '#abcdef')

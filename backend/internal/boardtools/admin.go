@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Board configuration tools: reading and editing workflows, the agents bound
@@ -51,7 +48,8 @@ transitions:       # the only moves allowed
   - {from: review, to: work, trigger: human, path: failure}   # reject_task
   - {from: review, to: done, trigger: human, path: success}   # approve_task
 trigger is agent, human or both; path (success|failure) is the outcome approve/reject and agents follow.
-Labels may also set display_name (UI title, max 64 chars; name stays the identifier) and verify_mode (custom|disabled) with verify_command to override the repo's verify command. A label may set pr_feedback_label (another label in the workflow, with a human transition to it) to be where ghsync moves a task on PR feedback (CI failure, merge conflict, PR review) instead of the failure path.`
+Labels may also set display_name (UI title, max 64 chars; name stays the identifier) and verify_mode (custom|disabled) with verify_command to override the repo's verify command. A label may set pr_feedback_label (another label in the workflow, with a human transition to it) to be where ghsync moves a task on PR feedback (CI failure, merge conflict, PR review) instead of the failure path.
+Update only: a label may set renamed_from: <old name> to mean it replaces that stored label (see update_workflow); never write it in create_workflow.`
 
 func init() {
 	register(Tool{
@@ -127,10 +125,11 @@ func init() {
 	})
 	register(Tool{
 		Name:        "update_workflow",
-		Description: "Replace a workflow's name, description, labels and transitions with the given YAML document. It is a full replacement: start from get_workflow and send back the whole edited document. Refused if it would drop a label that still holds tasks; move or archive those tasks first. Design settings (kind, design_target_*, design_save_path, design_gate) you leave out keep their stored values; set `kind: build` or `design_gate: false` to remove them.\n\n" + workflowYAMLHelp,
+		Description: "Replace a workflow's name, description, labels and transitions with the given YAML document. It is a full replacement: start from get_workflow and send back the whole edited document. To rename a label keep its tasks, agents, ask rules and settings by giving the new label `renamed_from: <old name>` (input only; never in exports); they move with it in the same save. A label dropped without a rename is refused (409) while any task, archived ones included, is still on it; move the tasks first or use renamed_from. If only agents, rules or settings still use the dropped label, it is refused until you pass confirm_remove=true. A running agent on a renamed or dropped label blocks the save. A refused save changes nothing. Design settings (kind, design_target_*, design_save_path, design_gate) you leave out keep their stored values; set `kind: build` or `design_gate: false` to remove them.\n\n" + workflowYAMLHelp,
 		InputSchema: obj(map[string]any{
-			"workflow_id": str("Workflow ID (from list_workflows)"),
-			"yaml":        str("The complete workflow as a YAML document"),
+			"workflow_id":    str("Workflow ID (from list_workflows)"),
+			"yaml":           str("The complete workflow as a YAML document"),
+			"confirm_remove": map[string]any{"type": "boolean", "description": "Confirm removing a label that only agents, ask rules or settings still point at (they are left unchanged). Does not override the refusal for labels that hold tasks."},
 		}, "workflow_id", "yaml"),
 		Destructive: true,
 		call:        (*Client).updateWorkflow,
@@ -358,76 +357,23 @@ func (c *Client) createWorkflow(args json.RawMessage) (string, bool) {
 
 func (c *Client) updateWorkflow(args json.RawMessage) (string, bool) {
 	var a struct {
-		WorkflowID string `json:"workflow_id"`
-		YAML       string `json:"yaml"`
+		WorkflowID    string `json:"workflow_id"`
+		YAML          string `json:"yaml"`
+		ConfirmRemove bool   `json:"confirm_remove"`
 	}
 	_ = json.Unmarshal(args, &a)
 	if strings.TrimSpace(a.WorkflowID) == "" || strings.TrimSpace(a.YAML) == "" {
 		return "workflow_id and yaml are required", true
 	}
-	if msg := c.droppedLabelsInUse(a.WorkflowID, a.YAML); msg != "" {
-		return msg, true
-	}
 	path := "/api/v1/workflows/" + url.PathEscape(a.WorkflowID) + "/yaml"
+	if a.ConfirmRemove {
+		path += "?confirm_remove=true"
+	}
 	data, status, err := c.send(http.MethodPut, path, "application/yaml", []byte(a.YAML))
 	if err != nil {
 		return fmt.Sprintf("update_workflow failed (%d): %s", status, err.Error()), true
 	}
 	return workflowSummary("Updated", data)
-}
-
-// droppedLabelsInUse returns a refusal when the new document removes a label
-// that tasks in this workflow are still on: the update recreates labels by
-// name, so those tasks would sit on a column that no longer exists.
-func (c *Client) droppedLabelsInUse(workflowID, doc string) string {
-	var next struct {
-		Labels []struct {
-			Name string `yaml:"name"`
-		} `yaml:"labels"`
-	}
-	if err := yaml.Unmarshal([]byte(doc), &next); err != nil {
-		return "invalid yaml: " + err.Error()
-	}
-	keep := map[string]bool{}
-	for _, l := range next.Labels {
-		keep[l.Name] = true
-	}
-	var cur struct {
-		Labels []struct {
-			Name string `json:"name"`
-		} `json:"labels"`
-	}
-	if status, err := c.do(http.MethodGet, "/api/v1/workflows/"+url.PathEscape(workflowID), nil, &cur); err != nil {
-		return fmt.Sprintf("update_workflow failed (%d): %s", status, err.Error())
-	}
-	var busy []string
-	for _, l := range cur.Labels {
-		if keep[l.Name] {
-			continue
-		}
-		var tasks []struct {
-			WorkflowID string `json:"workflow_id"`
-		}
-		qs := url.Values{"label": {l.Name}, "archived": {"all"}, "limit": {"500"}}
-		if _, err := c.do(http.MethodGet, "/api/v1/tasks?"+qs.Encode(), nil, &tasks); err != nil {
-			return "update_workflow: failed to check tasks on label " + l.Name + ": " + err.Error()
-		}
-		n := 0
-		for _, t := range tasks {
-			if t.WorkflowID == workflowID {
-				n++
-			}
-		}
-		if n > 0 {
-			busy = append(busy, fmt.Sprintf("%q (%d tasks)", l.Name, n))
-		}
-	}
-	if len(busy) == 0 {
-		return ""
-	}
-	slices.Sort(busy)
-	return "update_workflow refused: it removes labels that still hold tasks: " + strings.Join(busy, ", ") +
-		". Keep those labels, or move or archive their tasks first."
 }
 
 func workflowSummary(verb string, data []byte) (string, bool) {

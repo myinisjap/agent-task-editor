@@ -2,7 +2,8 @@ import { labelDisplayName } from '../lib/labelDisplay'
 import { resolveSelectedWorkflow } from '../lib/defaultWorkflow'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type AgentConfig, type Workflow } from '../api/client'
+import { api, stageConflictOf, type AgentConfig, type StageConflict, type Workflow } from '../api/client'
+import StageConflictNotice from '../components/shared/StageConflictNotice'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import WorkflowGraphEditor from '../components/shared/WorkflowGraphEditor'
 import { useTasksStore } from '../stores/tasks'
@@ -44,6 +45,7 @@ export default function PipelineOverviewPage() {
   const updateAgent = useAgentsStore((s) => s.update)
 
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null)
+  const [stageConflict, setStageConflict] = useState<StageConflict | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -134,14 +136,16 @@ export default function PipelineOverviewPage() {
     setEditing(false)
     setDraft(null)
     setBaseline(null)
+    setStageConflict(null)
     setSaveError(null)
     setConflict(false)
     setSelectedLabel(null)
   }
-  const save = async (force = false) => {
+  const save = async (force = false, confirmRemove = false) => {
     if (!draft || !baseWf || errors.length > 0) return
     setSaving(true)
     setSaveError(null)
+    setStageConflict(null)
     try {
       if (!force) {
         // The API has no ETag, so refetch and compare before writing.
@@ -154,7 +158,7 @@ export default function PipelineOverviewPage() {
           return
         }
       }
-      await api.workflows.updateYaml(baseWf.id, serializeDraft(draft))
+      await (confirmRemove ? api.workflows.updateYaml(baseWf.id, serializeDraft(draft), { confirmRemove }) : api.workflows.updateYaml(baseWf.id, serializeDraft(draft)))
       await fetchWorkflows()
       setEditing(false)
       setDraft(null)
@@ -162,6 +166,7 @@ export default function PipelineOverviewPage() {
       setConflict(false)
       setSavedNote(true)
     } catch (e) {
+      setStageConflict(stageConflictOf(e) ?? null)
       setSaveError(e instanceof Error ? e.message : 'Save failed')
     } finally {
       setSaving(false)
@@ -262,6 +267,7 @@ export default function PipelineOverviewPage() {
             </div>
           )}
           {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
+          {stageConflict && <StageConflictNotice conflict={stageConflict} busy={saving} onConfirm={() => void save(true, true)} />}
           {errors.length > 0 && (
             <ul aria-label="Validation errors" className="text-xs text-danger list-disc pl-5">
               {errors.map((e, i) => <li key={i}>{e.message}</li>)}

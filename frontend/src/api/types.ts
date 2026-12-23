@@ -5903,10 +5903,16 @@ export interface paths {
                 };
             };
         };
-        /** Replace workflow labels and transitions */
+        /**
+         * Replace workflow labels and transitions
+         * @description Stage renames: a label may carry `renamed_from: <old name>` (input only, never returned or exported) meaning it replaces that stored label. In the same transaction its tasks (archived too), agents' label lists, ask rules and rule proposals, PR feedback labels, design targets of other workflows and the repo, schedule and intake settings that resolve to this workflow follow the new name; history rows keep the old name. Agent labels are shared names: if another workflow still has the old name the agent keeps it and gains the new one. `renamed_from` must be a current stage, must not also be a label name in the request, and may be used once, else 400. A stage removed without a rename is refused with 409 while any task (archived included) is on it (`stage_has_tasks`), and with 409 `stage_has_references` while agents, ask rules, rule proposals or settings still point at it, unless `confirm_remove=true` (they are then left unchanged). A running agent on a renamed or removed stage gives 409 `stage_has_live_run`; an enabled agent that would end up sharing a label gives 409 `agent_label_conflict`. A refused or failed save changes nothing, including the name and description.
+         */
         put: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
+                    confirm_remove?: boolean;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -5929,6 +5935,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description A stage change was refused; nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                    };
                 };
             };
         };
@@ -6017,11 +6032,14 @@ export interface paths {
         get?: never;
         /**
          * Replace a workflow's labels and transitions from a YAML body
-         * @description Same YAML shape as GET /workflows/{id}/export.yaml. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate). Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent.
+         * @description Same YAML shape as GET /workflows/{id}/export.yaml. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate). Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent. Stage renames: a label may carry `renamed_from: <old name>` (input only, never returned or exported) meaning it replaces that stored label. In the same transaction its tasks (archived too), agents' label lists, ask rules and rule proposals, PR feedback labels, design targets of other workflows and the repo, schedule and intake settings that resolve to this workflow follow the new name; history rows keep the old name. Agent labels are shared names: if another workflow still has the old name the agent keeps it and gains the new one. `renamed_from` must be a current stage, must not also be a label name in the request, and may be used once, else 400. A stage removed without a rename is refused with 409 while any task (archived included) is on it (`stage_has_tasks`), and with 409 `stage_has_references` while agents, ask rules, rule proposals or settings still point at it, unless `confirm_remove=true` (they are then left unchanged). A running agent on a renamed or removed stage gives 409 `stage_has_live_run`; an enabled agent that would end up sharing a label gives 409 `agent_label_conflict`. A refused or failed save changes nothing, including the name and description.
          */
         put: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
+                    confirm_remove?: boolean;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -6055,6 +6073,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description A stage change was refused; nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                    };
                 };
             };
         };
@@ -10965,6 +10992,22 @@ export interface components {
             autonomy?: components["schemas"]["LabelAutonomy"] | null;
             /** @description Non-zero marks the design workflow's approval gate. Exactly one per design workflow; only allowed on kind=design. Its success transition must be human-only and land on a terminal label; autonomy is always ask. Written via the YAML design_gate key or the labels array of PUT /workflows/{id} (boolean; omitted keeps the current flag). In YAML, an absent design_gate keeps the flag of the label with the same name (design workflows only) and false removes it. */
             design_gate?: number;
+        };
+        /** @description 409 body of a workflow update that would strand a stage's tasks, agents, rules or settings. */
+        WorkflowStageConflict: {
+            error: string;
+            /** @enum {string} */
+            code: "stage_has_tasks" | "stage_has_references" | "stage_has_live_run" | "agent_label_conflict";
+            stages: {
+                stage: string;
+                tasks: number;
+                archived_tasks: number;
+                sample_titles: string[];
+                agents: string[];
+                ask_rules: number;
+                rule_proposals: number;
+                settings: string[];
+            }[];
         };
         WorkflowTransition: {
             id: string;
