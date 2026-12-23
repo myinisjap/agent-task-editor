@@ -145,3 +145,4 @@ Design kit: `repos.design_kit_paths` (newline globs) is matched per checkout by 
 ## Design ingest
 - `Pool.run` ingests a successful design run's `DESIGN_OUT` (`design_ingest.go`) before `persistRunResult`; a rejection turns the result into a genuine `failed` run (message "Design output rejected: …", run notes only; never overwrite `Result.Notes`). Nothing is ingested on failure/request_human.
 - The `internal/design` package owns the limits and validation; `Design*` constants here are aliases.
+- `tasknotes.go`: `writeTaskNotes` appends (compare-and-swap retry) or replaces task notes with a 64 KiB cap that keeps the head (plan) and newest tail; review fan-out returns only its section with `NotesAppend`.

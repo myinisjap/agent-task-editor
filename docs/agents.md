@@ -949,6 +949,8 @@ A task gets a `CHANGE SET` section when it is a foreign child (a subtask in anot
 
 The `"NOTES FROM PRIOR AGENT:"` section contains the task's `agent_notes` field — content that prior agents wrote via `update_task_notes`. This is the primary handoff mechanism between agents in a multi-step workflow.
 
+A run's notes written with `append:true` are added to the task's current `agent_notes` when the run ends (atomically, so human edits made during the run survive); without it they replace them. Notes are capped at 64 KiB, keeping the oldest 24 KiB (the plan) and the newest text.
+
 ### System Prompt Construction
 
 The system prompt is the agent config's `system_prompt` field (defaults to a generic software engineer instruction if empty), with the following always appended:

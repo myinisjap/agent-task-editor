@@ -93,9 +93,11 @@ Write structured notes to the task so subsequent agents in the workflow have con
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `notes` | string | ✅ | Notes content (markdown supported) |
-| `append` | boolean | — | If `true`, appends to existing notes rather than replacing. Default: `false` |
+| `append` | boolean | — | If `true`, adds to the task's existing notes (from earlier stages and people) instead of replacing them. Default: `false` |
 
 **Best practice:** Always call this before `signal_complete`. Use `append: true` if a prior agent's notes were present in your prompt (under "NOTES FROM PRIOR AGENT") to preserve them.
+
+**Semantics:** the join happens when the run ends, against the task's notes as they are then, so a note a person adds mid-run survives. Several calls in one run combine in order; any call without `append: true` makes the run's combined text a replace. Task notes are capped at 64 KiB: the oldest 24 KiB (the plan) and the newest notes are kept, and the middle is trimmed with a marker.
 
 ---
 

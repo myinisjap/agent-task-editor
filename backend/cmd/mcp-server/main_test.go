@@ -429,3 +429,32 @@ func TestSignalComplete_RejectsMissingOrInvalidOutcome(t *testing.T) {
 		t.Errorf("valid retry failed: %v", r)
 	}
 }
+
+func TestUpdateTaskNotes_AppendSemantics(t *testing.T) {
+	run := func(calls ...string) *result {
+		st := newTestState()
+		for _, c := range calls {
+			dispatchTool("update_task_notes", json.RawMessage(c), st, nil)
+		}
+		var r result
+		st.fill(&r)
+		return &r
+	}
+	cases := []struct {
+		name   string
+		calls  []string
+		notes  string
+		append bool
+	}{
+		{"single append", []string{`{"notes":"x","append":true}`}, "x", true},
+		{"two appends", []string{`{"notes":"a","append":true}`, `{"notes":"b","append":true}`}, "a\n\nb", true},
+		{"replace then append", []string{`{"notes":"a"}`, `{"notes":"b","append":true}`}, "a\n\nb", false},
+		{"append then replace", []string{`{"notes":"a","append":true}`, `{"notes":"r","append":false}`}, "r", false},
+	}
+	for _, c := range cases {
+		r := run(c.calls...)
+		if r.Notes == nil || *r.Notes != c.notes || r.NotesAppend != c.append {
+			t.Errorf("%s: got %v append=%v", c.name, r.Notes, r.NotesAppend)
+		}
+	}
+}

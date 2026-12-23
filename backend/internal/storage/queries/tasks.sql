@@ -438,3 +438,7 @@ UPDATE task_git SET merge_cleanup_pending = 0 WHERE task_id = ?;
 -- name: ListPendingMergeCleanups :many
 SELECT task_id, merged_head_sha FROM task_git
 WHERE merge_cleanup_pending = 1 AND git_state = 'pr_merged';
+
+-- name: compareAndSetTaskNotes :execrows
+UPDATE tasks SET agent_notes = sqlc.arg(new_notes), updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg(id) AND agent_notes = sqlc.arg(old_notes);
