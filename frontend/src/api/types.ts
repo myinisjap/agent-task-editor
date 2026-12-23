@@ -9681,7 +9681,7 @@ export interface components {
             label: string;
             /** @enum {string} */
             reason: "waiting_human" | "change_set_partial" | "pr_conflict" | "human_gate" | "auto_approving";
-            /** @description Waiting run feedback or notes text, when present. */
+            /** @description For a waiting_human item, the open question (the agent's question, or the system's reason text for other escalation reasons), falling back to the run's feedback or notes when none is stored. */
             message?: string;
             /**
              * Format: date-time
@@ -11556,6 +11556,8 @@ export interface components {
             stored_info?: string | null;
             /** @description Human/agent notes attached to the run; null when none. */
             notes?: string | null;
+            /** @description The unanswered question; set only while this run is the task's active waiting_human run with no reply yet (the agent's question for escalation_reason agent_question, otherwise the system's reason text). An empty string means no text was given. null otherwise. */
+            open_question?: string | null;
             /**
              * @description Why the run ended in waiting_human; null for runs in any other status and for waiting_human runs that predate this field. The human-readable explanation is in notes (or feedback for agent_question). agent_question = the agent called request_human; auth_required = provider CLI not logged in; repeated_failure = consecutive failures hit the cap; rework_loop = the same rework transition fired repeatedly; cost_budget / cost_unknown = task cost budget exhausted / unenforceable; provider_missing = the agent config's provider is disabled or unknown; config_invalid = a stored command allowlist/denylist is unreadable so the run was not started; runtime_prep = toolchain install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; transient_exhausted = transient-retry budget exhausted; no_outcome = finished without a usable outcome; rejected_transition = requested move refused repeatedly.
              * @enum {string|null}
@@ -11915,7 +11917,7 @@ export interface components {
             error: string;
         };
         /** @description Envelope of every message the server pushes on the /ws socket (and the locally synthesised `resync` after a reconnect). Discriminated by `type`. */
-        WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsProviderCreditsChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];
+        WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsProviderCreditsChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsTaskDeletedEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];
         WsTaskLabelChangedEvent: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -12434,7 +12436,7 @@ export interface components {
             type: "task.created";
             payload: components["schemas"]["WsTaskCreatedPayload"];
         };
-        /** @description A task was created by a schedule or as a subtask. A subset of Task fields; refetch the task for full data. */
+        /** @description A task was created by a schedule, as a subtask, through POST /tasks or as a design follow-up. A subset of Task fields; refetch the task for full data. */
         WsTaskCreatedPayload: {
             id: string;
             title: string;
@@ -12446,6 +12448,18 @@ export interface components {
             source_ref?: string;
             /** @description Present for subtasks. */
             parent_id?: string;
+        };
+        WsTaskDeletedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task.deleted";
+            payload: components["schemas"]["WsTaskDeletedPayload"];
+        };
+        /** @description A task was deleted. Drop it from lists; any open view of it should say it was deleted. */
+        WsTaskDeletedPayload: {
+            id: string;
         };
         WsTaskCreatedBulkEvent: {
             /**

@@ -192,7 +192,7 @@ The full profile has everything the stdio server has, plus (read tools first):
 | `get_task` | One task in full, including `blocked_by_count` / `blocking_count` |
 | `list_dependencies` | A task's `blocked_by` (each with `satisfied`) and `blocking` tasks; a task with an unsatisfied blocker is not dispatched to agents |
 | `get_design` | A design task's latest (or `revision` N) package: artifact index (no file content), proposed tasks, approval; for an approved design also `build` progress (per-task label, PR, verify, blockers; docs PR state) |
-| `list_runs` | A task's agent runs; `waiting_human` means an agent is blocked on you |
+| `list_runs` | A task's agent runs; `waiting_human` means an agent is blocked on you; `open_question` holds the unanswered question |
 | `get_run_logs` | The latest log entries of a run (defaults to the task's current run) |
 | `get_diff` | The task branch's diff (capped at 100 KB) |
 | `get_workflow` | One workflow as the YAML document the workflow editor's YAML tab shows |
@@ -204,7 +204,7 @@ The full profile has everything the stdio server has, plus (read tools first):
 | `detect_repo_runtime` | Suggested toolchain pins from the repo's manifest files; changes nothing |
 | `try_verify_command` | Dry-run a verify command once on a clean checkout of the repo's default branch (agent user, runtime pins applied) to confirm it passes before saving it: `repo_id`, optional `command` (default: the repo's saved `verify_command`), `timeout_seconds`, `check_only`. Runs on the server; waits up to about two minutes, then returns "still running" so you can call it again with `check_only: true`. One try per repo at a time. Admin profile only |
 | `suggest_verify_command` | Up to 3 suggested `verify_command`s (CI scripts, Makefile, package.json, manifests, CI workflows; deterministic, no AI); changes nothing. `admin` profile only |
-| `list_needs_me` | Tasks waiting on a human (task id, title, label, reason) — the "what needs me?" opener |
+| `list_needs_me` | Tasks waiting on a human (task id, title, label, reason, plus the open question as `message` and `escalation_reason`) — the "what needs me?" opener |
 | `get_costs` | What agents have spent: total tokens/USD over finished runs, the split by provider, and the top tasks by cost (`limit`, default 5, max 50; or one `task_id`). The dashboard cost endpoints take no date/repo filters, so there are none |
 | `list_templates` | Task templates (name, title, description, type) that schedules instantiate |
 | `list_schedules` | Schedules: template, repo, cron, target label, enabled, last run |

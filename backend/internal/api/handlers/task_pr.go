@@ -269,6 +269,7 @@ func (h *TasksHandler) UpdateGitState(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishTaskUpdated(task.ID)
 
 	// A human manually marking a task pr_merged should still close the source
 	// issue if the repo has write-back enabled — treat this the same as the

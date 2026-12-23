@@ -7,10 +7,12 @@ const WS_REFRESH_DEBOUNCE_MS = 250
 
 /**
  * Keeps the needs-me store fresh: fetches on mount and re-fetches (debounced)
- * on task-level WS events that can change the set. Mounted once, in the nav.
+ * on task-level WS events that can change the set, on a reconnect (`resync`),
+ * and when the window regains focus. Mounted once, in the nav.
  */
 export function useNeedsMeSync() {
   const refresh = useNeedsMeStore((s) => s.refresh)
+  const markDeleted = useNeedsMeStore((s) => s.markDeleted)
   const debounced = useDebouncedCallback(() => { void refresh() }, WS_REFRESH_DEBOUNCE_MS)
 
   useEffect(() => {
@@ -19,7 +21,12 @@ export function useNeedsMeSync() {
 
   useEffect(() => {
     return wsClient.on((event) => {
-      if (
+      if (event.type === 'task.deleted') {
+        markDeleted(event.payload.id)
+        debounced()
+      } else if (
+        event.type === 'resync' ||
+        event.type === 'task.created' ||
         event.type === 'task.label_changed' ||
         event.type === 'task.agent_started' ||
         event.type === 'task.agent_done' ||
@@ -36,5 +43,19 @@ export function useNeedsMeSync() {
         debounced()
       }
     })
+  }, [debounced, markDeleted])
+
+  // A backgrounded or offline tab may have missed events.
+  useEffect(() => {
+    const onFocus = () => debounced()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') debounced()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [debounced])
 }

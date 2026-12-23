@@ -54,6 +54,10 @@ class WSClient {
   // True once a connection has opened at least once, so a later open is known
   // to be a reconnect (events may have been missed while down).
   private hasOpened = false
+  // True after a connection attempt failed (closed without opening, or the ticket
+  // exchange threw), so the next successful open is a catch-up even for a page
+  // first opened while the backend was down.
+  private hadFailedAttempt = false
 
   private setStatus(status: WSStatus) {
     this.status = status
@@ -78,7 +82,15 @@ class WSClient {
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-    const ticketParam = await wsTicketParam()
+    let ticketParam: string
+    try {
+      ticketParam = await wsTicketParam()
+    } catch {
+      this.hadFailedAttempt = true
+      this.setStatus('closed')
+      this.scheduleReconnect()
+      return
+    }
 
     const url = `${proto}//${window.location.host}${base}/ws${ticketParam}`
     this.ws = new WebSocket(url)
@@ -94,12 +106,8 @@ class WSClient {
 
     this.ws.onclose = () => {
       this.setStatus('closed')
-      // Capped exponential backoff with full jitter: avoids every open tab
-      // hammering /ws-ticket + /ws in lockstep every 3s on a server restart.
-      const capped = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** this.reconnectAttempts)
-      const delay = capped / 2 + Math.random() * (capped / 2)
-      this.reconnectAttempts++
-      this.reconnectTimer = setTimeout(() => this.connect(), delay)
+      this.hadFailedAttempt = true
+      this.scheduleReconnect()
     }
 
     this.ws.onopen = () => {
@@ -110,9 +118,19 @@ class WSClient {
       this.subscriptions.forEach((id) => this.subscribeTask(id))
       // Events published while we were disconnected are gone: tell consumers
       // to refetch, exactly as for a server-sent resync frame.
-      if (this.hasOpened) this.dispatch({ type: 'resync', payload: {} })
+      if (this.hasOpened || this.hadFailedAttempt) this.dispatch({ type: 'resync', payload: {} })
       this.hasOpened = true
+      this.hadFailedAttempt = false
     }
+  }
+
+  // Capped exponential backoff with full jitter: avoids every open tab
+  // hammering /ws-ticket + /ws in lockstep every 3s on a server restart.
+  private scheduleReconnect() {
+    const capped = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** this.reconnectAttempts)
+    const delay = capped / 2 + Math.random() * (capped / 2)
+    this.reconnectAttempts++
+    this.reconnectTimer = setTimeout(() => this.connect(), delay)
   }
 
   private dispatch(event: WSEvent) {

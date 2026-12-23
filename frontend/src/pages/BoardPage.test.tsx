@@ -3,7 +3,7 @@
 // that a partial-failure response surfaces the error banner without
 // clearing the selection.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import BoardPage from './BoardPage'
@@ -808,5 +808,68 @@ describe('BoardPage repo filter with change-set children (ADR 0041)', () => {
     render(<MemoryRouter initialEntries={['/board?repo=r2']}><BoardPage /></MemoryRouter>)
     expect(await screen.findByText('Foreign child')).toBeInTheDocument()
     expect(screen.queryByText('Parent task')).not.toBeInTheDocument()
+  })
+})
+
+// Background refetches must not blank the board (discarding inline edits and
+// scroll position); only the very first load shows Loading, and a failed first
+// load shows the error with Retry.
+describe('BoardPage load states', () => {
+  beforeEach(() => {
+    bulkMock.mockReset()
+    costByTaskMock.mockReset().mockResolvedValue([])
+    tasksListMock.mockReset()
+    workflowsListMock.mockReset()
+    tasksGetMock.mockReset()
+    wsOnHandler = null
+    seedStores([task({ id: 'task-1', title: 'Task one' }), task({ id: 'task-2', title: 'Task two' })])
+    useTasksStore.setState({ loaded: false })
+  })
+
+  const renderBoard = () => render(<MemoryRouter><BoardPage /></MemoryRouter>)
+
+  it('keeps the same card mounted while a background refetch is in flight', async () => {
+    renderBoard()
+    const before = await screen.findByText('Task one')
+    await waitFor(() => expect(wsOnHandler).not.toBeNull())
+    let resolveList: (v: unknown) => void = () => {}
+    tasksListMock.mockReturnValue(new Promise((r) => { resolveList = r }))
+    wsOnHandler!({ type: 'resync', payload: {} })
+    await waitFor(() => expect(useTasksStore.getState().loading).toBe(true))
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(screen.getByText('Task one')).toBe(before)
+    resolveList({ items: [task({ id: 'task-1', title: 'Task one' })], nextCursor: null })
+    await waitFor(() => expect(useTasksStore.getState().loading).toBe(false))
+    expect(screen.getByText('Task one')).toBe(before)
+  })
+
+  it('a failed first load shows the error with Retry, and Retry refetches', async () => {
+    tasksListMock.mockRejectedValueOnce(new Error('offline'))
+    const user = userEvent.setup()
+    renderBoard()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/offline/)
+    expect(screen.queryByText(/No workflow configured/)).toBeNull()
+    tasksListMock.mockResolvedValue({ items: [task({ id: 'task-1', title: 'Task one' })], nextCursor: null })
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Task one')).toBeInTheDocument()
+  })
+
+  it('a later failed refetch keeps the cards and offers Retry', async () => {
+    renderBoard()
+    await screen.findByText('Task one')
+    await waitFor(() => expect(wsOnHandler).not.toBeNull())
+    tasksListMock.mockRejectedValue(new Error('flaky'))
+    wsOnHandler!({ type: 'resync', payload: {} })
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByText('Task one')).toBeInTheDocument()
+  })
+
+  it('task.deleted removes the card', async () => {
+    renderBoard()
+    await screen.findByText('Task two')
+    await waitFor(() => expect(wsOnHandler).not.toBeNull())
+    act(() => wsOnHandler!({ type: 'task.deleted', payload: { id: 'task-2' } }))
+    await waitFor(() => expect(screen.queryByText('Task two')).toBeNull())
+    expect(screen.getByText('Task one')).toBeInTheDocument()
   })
 })

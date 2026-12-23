@@ -260,6 +260,7 @@ func (h *TasksHandler) createTask(ctx context.Context, w http.ResponseWriter, in
 			return
 		}
 		h.wakeDispatcher()
+		h.publishTaskCreated(task)
 		JSON(w, http.StatusCreated, h.withIntake(ctx, toTaskResponse(task), task))
 		return
 	}
@@ -307,6 +308,7 @@ func (h *TasksHandler) createTask(ctx context.Context, w http.ResponseWriter, in
 	}
 
 	h.wakeDispatcher()
+	h.publishTaskCreated(task)
 	resp := struct {
 		taskResponse
 		RelatedRepoIDs []string       `json:"related_repo_ids,omitempty"`

@@ -2,7 +2,7 @@
 // this keeps it current from WebSocket events (event driven, no polling) and
 // tracks rate-limit expiry so a dozing worker wakes when the block clears.
 import { useEffect, useRef, useState } from 'react'
-import { api, type Task } from '../../api/client'
+import { api, ApiError, type Task } from '../../api/client'
 import { wsClient } from '../../api/ws'
 import { useTasksStore } from '../../stores/tasks'
 import { useDebouncedCallback } from '../../lib/useDebouncedCallback'
@@ -23,7 +23,12 @@ export function useSceneTasks(): { tasks: Task[] | undefined; rateLimitedUntil: 
     if (ids.length === 0) return
     const { upsert, fetch } = useTasksStore.getState()
     if (ids.length <= COALESCE_MAX) {
-      for (const id of ids) api.tasks.get(id).then(upsert).catch(() => {})
+      const { remove } = useTasksStore.getState()
+      for (const id of ids) {
+        api.tasks.get(id).then(upsert).catch((e) => {
+          if (e instanceof ApiError && e.status === 404) remove(id)
+        })
+      }
     } else {
       fetch()
     }
@@ -46,6 +51,11 @@ export function useSceneTasks(): { tasks: Task[] | undefined; rateLimitedUntil: 
         case 'task.updated':
         case 'task.created':
           queue(event.payload.id)
+          break
+        case 'task.deleted':
+          pending.current.delete(event.payload.id)
+          useTasksStore.getState().remove(event.payload.id)
+          clear(event.payload.id)
           break
         case 'task.label_changed':
           queue(event.payload.task_id)

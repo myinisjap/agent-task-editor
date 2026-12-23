@@ -182,7 +182,10 @@ components:
           enum: [waiting_human, change_set_partial, pr_conflict, human_gate, auto_approving]
         message:
           type: string
-          description: Waiting run feedback or notes text, when present.
+          description: >-
+            For a waiting_human item, the open question (the agent's question,
+            or the system's reason text for other escalation reasons), falling
+            back to the run's feedback or notes when none is stored.
         due_at:
           type: string
           format: date-time
@@ -2801,6 +2804,7 @@ components:
         feedback:         { type: string, nullable: true }
         stored_info:      { type: string, nullable: true, description: "Free-form info the agent stored for this run (via the MCP store_info tool); null when none." }
         notes:            { type: string, nullable: true, description: "Human/agent notes attached to the run; null when none." }
+        open_question:    { type: string, nullable: true, description: "The unanswered question; set only while this run is the task's active waiting_human run with no reply yet (the agent's question for escalation_reason agent_question, otherwise the system's reason text). An empty string means no text was given. null otherwise." }
         escalation_reason:
           type: string
           nullable: true
@@ -3464,6 +3468,7 @@ components:
         - $ref: "#/components/schemas/WsTaskSourceCommentAddedEvent"
         - $ref: "#/components/schemas/WsTaskCreatedEvent"
         - $ref: "#/components/schemas/WsTaskCreatedBulkEvent"
+        - $ref: "#/components/schemas/WsTaskDeletedEvent"
         - $ref: "#/components/schemas/WsRepoCloneDoneEvent"
         - $ref: "#/components/schemas/WsRepoCloneFailedEvent"
         - $ref: "#/components/schemas/WsAgentLogEvent"
@@ -3501,6 +3506,7 @@ components:
           task.source_comment_added: "#/components/schemas/WsTaskSourceCommentAddedEvent"
           task.created: "#/components/schemas/WsTaskCreatedEvent"
           task.created_bulk: "#/components/schemas/WsTaskCreatedBulkEvent"
+          task.deleted: "#/components/schemas/WsTaskDeletedEvent"
           repo.clone_done: "#/components/schemas/WsRepoCloneDoneEvent"
           repo.clone_failed: "#/components/schemas/WsRepoCloneFailedEvent"
           agent.log: "#/components/schemas/WsAgentLogEvent"
@@ -4049,7 +4055,8 @@ components:
     WsTaskCreatedPayload:
       type: object
       description: >-
-        A task was created by a schedule or as a subtask. A subset of Task
+        A task was created by a schedule, as a subtask, through POST /tasks or as a
+        design follow-up. A subset of Task
         fields; refetch the task for full data.
       properties:
         id:         { type: string }
@@ -4060,6 +4067,21 @@ components:
         source_ref: { type: string, description: "Present for schedule-created tasks." }
         parent_id:  { type: string, description: "Present for subtasks." }
       required: [id, title, label, repo_id]
+
+    WsTaskDeletedEvent:
+      type: object
+      properties:
+        type: { type: string, enum: [task.deleted] }
+        payload: { $ref: "#/components/schemas/WsTaskDeletedPayload" }
+      required: [type, payload]
+    WsTaskDeletedPayload:
+      type: object
+      description: >-
+        A task was deleted. Drop it from lists; any open view of it should say
+        it was deleted.
+      properties:
+        id: { type: string }
+      required: [id]
 
     WsTaskCreatedBulkEvent:
       type: object

@@ -10,6 +10,96 @@ import (
 	"time"
 )
 
+const listOpenHumanQuestions = `-- name: ListOpenHumanQuestions :many
+SELECT d.run_id, d.task_id, d.escalation_reason, d.question, d.asked_at
+FROM task_human_decisions d
+JOIN tasks t ON t.active_agent_run_id = d.run_id
+JOIN agent_runs r ON r.id = d.run_id
+WHERE d.reply IS NULL AND d.kind = 'reply' AND r.status = 'waiting_human'
+`
+
+type ListOpenHumanQuestionsRow struct {
+	RunID            string    `json:"run_id"`
+	TaskID           string    `json:"task_id"`
+	EscalationReason string    `json:"escalation_reason"`
+	Question         string    `json:"question"`
+	AskedAt          time.Time `json:"asked_at"`
+}
+
+func (q *Queries) ListOpenHumanQuestions(ctx context.Context) ([]ListOpenHumanQuestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenHumanQuestions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenHumanQuestionsRow
+	for rows.Next() {
+		var i ListOpenHumanQuestionsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.TaskID,
+			&i.EscalationReason,
+			&i.Question,
+			&i.AskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenHumanQuestionsForTask = `-- name: ListOpenHumanQuestionsForTask :many
+SELECT d.run_id, d.task_id, d.escalation_reason, d.question, d.asked_at
+FROM task_human_decisions d
+JOIN tasks t ON t.active_agent_run_id = d.run_id
+JOIN agent_runs r ON r.id = d.run_id
+WHERE d.task_id = ?1 AND d.reply IS NULL AND d.kind = 'reply' AND r.status = 'waiting_human'
+`
+
+type ListOpenHumanQuestionsForTaskRow struct {
+	RunID            string    `json:"run_id"`
+	TaskID           string    `json:"task_id"`
+	EscalationReason string    `json:"escalation_reason"`
+	Question         string    `json:"question"`
+	AskedAt          time.Time `json:"asked_at"`
+}
+
+func (q *Queries) ListOpenHumanQuestionsForTask(ctx context.Context, taskID string) ([]ListOpenHumanQuestionsForTaskRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenHumanQuestionsForTask, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenHumanQuestionsForTaskRow
+	for rows.Next() {
+		var i ListOpenHumanQuestionsForTaskRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.TaskID,
+			&i.EscalationReason,
+			&i.Question,
+			&i.AskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskHumanDecisions = `-- name: ListTaskHumanDecisions :many
 SELECT d.run_id, d.label, d.escalation_reason, d.question, d.reply, d.replied_at, d.asked_at,
        COALESCE(ac.name, '') AS agent_name

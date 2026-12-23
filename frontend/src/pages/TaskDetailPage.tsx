@@ -1,8 +1,8 @@
 import { CircleDollarSign } from 'lucide-react'
 import Icon from '../components/ui/Icon'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, type Task, type AgentRun, type TaskLabelHistoryEntry, type RunVerification, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
+import { api, ApiError, type Task, type AgentRun, type TaskLabelHistoryEntry, type RunVerification, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
 import { wsClient } from '../api/ws'
 import DesignTab from '../components/design/DesignTab'
 import BuildProgressPanel from '../components/design/BuildProgressPanel'
@@ -53,6 +53,10 @@ export default function TaskDetailPage() {
   const autoPending = useNeedsMeStore((s) => (id ? s.autoApprovingByTask[id] : undefined))
   const navigate = useNavigate()
   const [task, setTask] = useState<Task | null>(null)
+  // The task no longer exists (task.deleted, or a 404 on a load/refetch).
+  const [deleted, setDeleted] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadKey, setLoadKey] = useState(0)
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [labelHistory, setLabelHistory] = useState<TaskLabelHistoryEntry[]>([])
   const [verifications, setVerifications] = useState<RunVerification[]>([])
@@ -127,7 +131,9 @@ export default function TaskDetailPage() {
     api.tasks.get(taskId).then((t) => {
       if (currentIdRef.current !== taskId) return
       setTask(t)
-    }).catch(() => {})
+    }).catch((e) => {
+      if (currentIdRef.current === taskId && e instanceof ApiError && e.status === 404) setDeleted(true)
+    })
   }, [id])
 
   const refreshRuns = useCallback(() => {
@@ -204,6 +210,8 @@ export default function TaskDetailPage() {
   // bouncing the user back to "overview" on every navigation.
   useEffect(() => {
     setTask(null)
+    setDeleted(false)
+    setLoadError(null)
     setRuns([])
     setSelectedRun(null)
     setLabelHistory([])
@@ -235,9 +243,13 @@ export default function TaskDetailPage() {
         setSourceComments(c ?? [])
         if (r && r.length > 0) setSelectedRun(r[0].id)
       })
-      .catch(() => {})
+      .catch((e) => {
+        if (cancelled || currentIdRef.current !== taskId) return
+        if (e instanceof ApiError && e.status === 404) setDeleted(true)
+        else setLoadError(errMessage(e))
+      })
     return () => { cancelled = true }
-  }, [id])
+  }, [id, loadKey])
 
   // Load workflow when task is available
   useEffect(() => {
@@ -254,6 +266,10 @@ export default function TaskDetailPage() {
     wsClient.subscribeTask(id)
 
     const off = wsClient.on((event) => {
+      if (event.type === 'task.deleted' && event.payload.id === id) {
+        setDeleted(true)
+        return
+      }
       // Build tasks change elsewhere; any of these may move the build progress panel.
       if (event.type === 'task.design_approved' || event.type === 'task.label_changed' || event.type === 'task.git_state_changed' || event.type === 'task.verification' || event.type === 'task.updated') {
         setBuildKey((k) => k + 1)
@@ -708,6 +724,22 @@ export default function TaskDetailPage() {
   }, [id, task, workflow, canRerun, designLocked, liveRunId, strandedGate, designApprovable])
   useEffect(() => () => useCommandPaletteStore.getState().setTaskContext(null), [id])
 
+  if (deleted) {
+    return (
+      <div className="p-6 space-y-3" data-testid="task-deleted">
+        <p className="text-fg">This task was deleted.</p>
+        <Link to="/board" className="text-sm underline text-accent">Back to the board</Link>
+      </div>
+    )
+  }
+  if (!task && loadError) {
+    return (
+      <div role="alert" className="p-6 flex items-center gap-3 text-sm text-danger">
+        <span>Couldn't load this task: {loadError}</span>
+        <button type="button" className="px-2 py-1 rounded border border-border text-fg" onClick={() => { setLoadError(null); setLoadKey((k) => k + 1) }}>Retry</button>
+      </div>
+    )
+  }
   if (!task) return <div className="p-6 text-fg-muted">Loading…</div>
 
   const canRemember = !!task.repo_id
@@ -995,6 +1027,7 @@ export default function TaskDetailPage() {
           setRejectNote={setRejectNote}
           onReject={handleReject}
           onApprove={handleApprove}
+          onOpenLogs={() => setActiveTab('logs')}
           canApprove={humanActions.canApprove}
           canReject={humanActions.canReject}
           actionError={actionError}

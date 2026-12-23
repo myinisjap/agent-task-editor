@@ -26,12 +26,14 @@ type Props = {
   /** The open entry disappeared (resolved elsewhere); the popup stays on it. */
   vanished?: boolean
   vanishedEntry?: InboxEntry
+  /** The vanished entry's task was deleted (not merely resolved elsewhere). */
+  deleted?: boolean
   /** Where "Next" goes from the vanished state. */
   nextKey?: string
 }
 
 /** Needs-you review popup: a centred dialog (bottom sheet on phones) over Home. */
-export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workflows, vanished = false, vanishedEntry, nextKey }: Props) {
+export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workflows, vanished = false, vanishedEntry, deleted = false, nextKey }: Props) {
   const navigate = useNavigate()
   const [allClear, setAllClear] = useState(false)
   const [focusTick, setFocusTick] = useState(0)
@@ -132,7 +134,7 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3 bg-surface-raised border-b border-border">
         <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-fg outline-none">
-          {!clear && vanished ? 'Needs you · resolved elsewhere' : clear || index < 0 ? 'Needs you' : `${entry && !isCountedEntry(entry) ? (entry.kind === 'policy_approval' ? 'Approved for you' : 'Auto-approving') : 'Needs you'} · ${index + 1} of ${flat.length}`}
+          {!clear && vanished ? (deleted ? 'Needs you · task deleted' : 'Needs you · resolved elsewhere') : clear || index < 0 ? 'Needs you' : `${entry && !isCountedEntry(entry) ? (entry.kind === 'policy_approval' ? 'Approved for you' : 'Auto-approving') : 'Needs you'} · ${index + 1} of ${flat.length}`}
         </h2>
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Previous item" className={ICON_BTN} disabled={clear || vanished || index <= 0} onClick={() => prev && onMove(prev)}>
@@ -158,7 +160,7 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
               <DesignThumbStrip taskId={entry.item.task_id} />
             )}
           {vanished ? (
-            <ResolvedElsewhere entry={vanishedEntry} note={vanishedEntry ? actions.noteText(entryTaskId(vanishedEntry) ?? '') : ''} reply={vanishedEntry ? actions.replyText(entryTaskId(vanishedEntry) ?? '') : ''} error={vanishedEntry ? actions.errorFor(vanishedEntry) : ''} nextKey={nextKey} onNext={() => nextKey && onMove(nextKey)} onClose={onClose} />
+            <ResolvedElsewhere deleted={deleted} entry={vanishedEntry} note={vanishedEntry ? actions.noteText(entryTaskId(vanishedEntry) ?? '') : ''} reply={vanishedEntry ? actions.replyText(entryTaskId(vanishedEntry) ?? '') : ''} error={vanishedEntry ? actions.errorFor(vanishedEntry) : ''} nextKey={nextKey} onNext={() => nextKey && onMove(nextKey)} onClose={onClose} />
           ) : (
           <InboxPreview {...actions.previewProps(entry, workflowOf(entry), nextAfterRemoval(flat, selectedKey))} />
           )}
@@ -187,7 +189,8 @@ function entryTitle(e: InboxEntry | undefined): string {
 }
 
 /** Shown in place of the preview when the open entry was resolved elsewhere. Typed text stays copyable; nothing here can act on another task. */
-function ResolvedElsewhere({ entry, note, reply, error, nextKey, onNext, onClose }: {
+function ResolvedElsewhere({ deleted, entry, note, reply, error, nextKey, onNext, onClose }: {
+  deleted: boolean
   entry: InboxEntry | undefined
   note: string
   reply: string
@@ -201,7 +204,7 @@ function ResolvedElsewhere({ entry, note, reply, error, nextKey, onNext, onClose
     <div data-testid="review-resolved-elsewhere" className="space-y-3">
       <p className="text-sm font-semibold text-fg">{entryTitle(entry)}</p>
       <p className="text-sm text-fg-muted">
-        This was resolved elsewhere (approved, changed or answered in another tab or by someone else).
+        {deleted ? 'This task was deleted.' : 'This was resolved elsewhere (approved, changed or answered in another tab or by someone else).'}
       </p>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       {kept && (

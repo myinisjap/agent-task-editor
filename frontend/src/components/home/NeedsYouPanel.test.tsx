@@ -117,3 +117,12 @@ describe('NeedsYouPanel change_set_partial', () => {
     expect(screen.getByTestId('design-gate-summary')).toHaveTextContent('Design ready for review: rev 3, 4 docs, 3 mockups, 7 proposed tasks')
   })
 })
+
+describe('NeedsYouPanel open question snippet', () => {
+  it('shows a single-line snippet of the waiting question', () => {
+    const q = { ...human, reason: 'waiting_human', run_id: 'r1', message: 'Which DB?\nPostgres or SQLite?' } as NeedsMeItem
+    const sections = buildInbox([q], [], [], [], {})
+    render(<NeedsYouPanel sections={sections} onSelect={vi.fn()} workflows={[wf]} />)
+    expect(screen.getByTestId('needs-you-question')).toHaveTextContent('Which DB? Postgres or SQLite?')
+  })
+})

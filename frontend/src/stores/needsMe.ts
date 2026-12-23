@@ -12,6 +12,10 @@ type NeedsMeState = {
   autoApprovingByTask: Record<string, NeedsMeItem>
   /** Policy approvals from the last 24h, newest first. */
   approvedByPolicy: PolicyApprovalItem[]
+  /** Tasks reported deleted over the WebSocket; lets an open review popup say so. */
+  deletedTaskIds: Set<string>
+  /** Drops a deleted task's entries immediately and remembers it was deleted. */
+  markDeleted: (taskId: string) => void
   /** True once the first refresh has settled (success or failure). */
   loaded: boolean
   refresh: () => Promise<void>
@@ -44,6 +48,17 @@ export const useNeedsMeStore = create<NeedsMeState>((set, get) => {
     autoApprovingByTask: {},
     approvedByPolicy: [],
     loaded: false,
+    deletedTaskIds: new Set<string>(),
+    markDeleted: (taskId) => {
+      const s = get()
+      const deleted = new Set(s.deletedTaskIds)
+      deleted.add(taskId)
+      set({
+        deletedTaskIds: deleted,
+        ...split([...s.items, ...s.autoApproving].filter((i) => i.task_id !== taskId)),
+        approvedByPolicy: s.approvedByPolicy.filter((a) => a.task_id !== taskId),
+      })
+    },
     refresh: async () => {
       try {
         const r = await api.needsMe.get()

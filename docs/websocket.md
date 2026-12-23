@@ -92,7 +92,7 @@ outbound webhook when `NOTIFY_WEBHOOK_URL` is set (see
 
 ### `task.updated`
 A lightweight "something about this task changed, refetch it" signal. Fired
-from several places — a dependent task's blocked/blocking badge may have
+from several places — a task was edited (title, description, notes, type, repo, priority), paused/resumed, archived/unarchived, had always-ask or its git state changed, or was re-run (including the bulk versions, once per task that actually changed), a dependent task's blocked/blocking badge may have
 changed after a label change, a dependency edge was added/removed, a subtask
 was created (for the parent), a subtask's merge status changed (including ghsync mirroring a foreign child's PR state), or an agent
 run just completed. The payload intentionally carries nothing but the id —
@@ -391,7 +391,7 @@ child and the parent right after this event.
 ```
 
 ### `task.created`
-A new task was created by a fired task schedule (see
+A new task was created by a task created through `POST /tasks` (including multi-repo parents), a design follow-up, a fired task schedule (see
 [task-templates.md](task-templates.md); carries `source`/`source_ref`) or as a
 subtask (carries `parent_id`; `source`/`source_ref` are omitted). The payload
 is a subset of task fields — clients should refetch the task for full data.
@@ -408,6 +408,13 @@ is a subset of task fields — clients should refetch the task for full data.
     "source_ref": "owner/repo#123"
   }
 }
+```
+
+### `task.deleted`
+A task was deleted (`DELETE /tasks/{id}`; sent only when the row existed and the delete was not refused). Clients drop the task from lists; an open task page or popup for it says it was deleted.
+
+```json
+{ "type": "task.deleted", "payload": { "id": "uuid" } }
 ```
 
 ### `task.source_comment_added`
@@ -562,7 +569,7 @@ The frontend `WSClient` (`frontend/src/api/ws.ts`) handles:
 
 - **Auto-reconnect** with exponential back-off (1s → 2s → 4s → … up to 30s)
 - **Re-subscribe** — all active subscriptions are re-sent after a reconnect
-- **Resync** — a server-sent `resync` frame, and every reconnect (events published while disconnected are lost too), is delivered to listeners as a `resync` event; the board, task detail page, dashboard, and subtasks/dependencies panels respond by refetching over REST
+- **Resync** — the client also dispatches `resync` on the first successful open after a failed connection attempt, so a page first opened while the backend was down catches up; a server-sent `resync` frame, and every reconnect (events published while disconnected are lost too), is delivered to listeners as a `resync` event; the board, task detail page, dashboard, and subtasks/dependencies panels respond by refetching over REST
 - **Event routing** — listeners registered per `task_id` receive matching `agent.log` entries; global listeners receive all other events
 - **Ticket fetch** — if `VITE_API_TOKEN` is set, `connect()` first `POST`s `/api/v1/ws-ticket` (Bearer-authed) and opens the socket with the returned `?ticket=`; if that fetch fails it falls through and connects without a ticket (the server 401s and the reconnect loop retries)
 - **"Needs human" notifications** — `useHumanNeededNotifications` (`frontend/src/lib/useHumanNeededNotifications.ts`) is mounted once at the app root and listens on this same connection for `task.needs_human` and human-gate `task.label_changed` events, showing a browser `Notification` for each (opt-in, off by default; see the sidebar toggle and `frontend/src/stores/notifications.ts`). Notifications are shown through a minimal service worker (`frontend/public/sw.js`, registered by `frontend/src/lib/serviceWorker.ts`) when one is active, which mobile browsers require (Android Chrome rejects `new Notification()` from a page; iOS/iPadOS only offers notifications to a Home Screen web app, 16.4+); otherwise they fall back to the page-level constructor. Browsers only allow notifications in a secure context, so a phone opening `http://<lan-ip>:5173` gets none: serve the frontend over HTTPS (or use localhost). The sidebar says which of these is missing instead of hiding the toggle. There is no server-side Web Push, VAPID keys, or subscription storage, so notifications only fire while a tab/PWA is open; for alerts while the app is closed use the [outbound webhook](#outbound-webhook).

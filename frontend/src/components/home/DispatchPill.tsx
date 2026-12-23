@@ -7,10 +7,15 @@ type Props = {
   /** Set when the global spend cap has tripped (also halts dispatch). */
   budgetTripped?: boolean
   budgetReason?: string
+  /** False until the dashboard and health data have loaded: the state is then unknown, not "running". */
+  known?: boolean
 }
 
-/** Green "Dispatch running", or red "Dispatch paused · <reason>". */
-export default function DispatchPill({ paused, budgetTripped, budgetReason }: Props) {
+/** Neutral "Dispatch status unknown" until data arrives, green "Dispatch running", or red "Dispatch paused · <reason>". */
+export default function DispatchPill({ paused, budgetTripped, budgetReason, known = true }: Props) {
+  if (!known) {
+    return <Badge tone="neutral" data-testid="dispatch-pill">Dispatch status unknown</Badge>
+  }
   if (paused.length === 0 && !budgetTripped) {
     return <Badge tone="success" data-testid="dispatch-pill">Dispatch running</Badge>
   }

@@ -480,6 +480,7 @@ func (h *TasksHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishTaskUpdated(taskID)
 	JSON(w, http.StatusOK, toTaskResponse(task))
 }
 
@@ -492,7 +493,9 @@ func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	logger := middleware.LoggerFromContext(r.Context()).With("task_id", taskID)
 	// Best-effort: tear down the task's worktree before deleting the row. The
 	// branch is kept for review. Look up the repo path for the worktree-remove.
+	existed := false
 	if task, err := h.q.GetTask(r.Context(), taskID); err == nil {
+		existed = true
 		// Refuse while a run is live: removing the worktree out from under it
 		// would break the agent, and deleting the row cascades to its runs and
 		// logs, making the run's later writes fail on foreign keys.
@@ -530,6 +533,9 @@ func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.q.DeleteTask(r.Context(), taskID); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if existed {
+		h.publishTaskDeleted(taskID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -828,6 +834,7 @@ func (h *TasksHandler) UpdateNotes(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishTaskUpdated(taskID)
 	JSON(w, http.StatusOK, toTaskResponse(task))
 }
 
@@ -927,6 +934,7 @@ func (h *TasksHandler) Rerun(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishTaskUpdated(taskID)
 	h.wakeDispatcher()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -992,6 +1000,20 @@ func (h *TasksHandler) DiscardSourceUpdate(w http.ResponseWriter, r *http.Reques
 	slog.Info("source update discarded", "task_id", taskID, "actor", middleware.ActorFromContext(r.Context()))
 	h.publishTaskUpdated(taskID)
 	h.respondTask(w, r, taskID)
+}
+
+// publishTaskCreated announces a task created through the REST API.
+func (h *TasksHandler) publishTaskCreated(t gen.Task) {
+	if h.pub != nil {
+		h.pub.Publish(wsevent.TypeTaskCreated, wsevent.TaskCreated{ID: t.ID, Title: t.Title, Label: t.Label, RepoID: t.RepoID})
+	}
+}
+
+// publishTaskDeleted announces that a task row was removed.
+func (h *TasksHandler) publishTaskDeleted(taskID string) {
+	if h.pub != nil {
+		h.pub.Publish(wsevent.TypeTaskDeleted, wsevent.TaskDeleted{ID: taskID})
+	}
 }
 
 func (h *TasksHandler) publishTaskUpdated(taskID string) {

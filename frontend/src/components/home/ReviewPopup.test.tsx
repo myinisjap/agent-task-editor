@@ -184,6 +184,30 @@ describe('ReviewPopup', () => {
     expect(m.reply).toHaveBeenCalledWith('t3', 'run1', 'Postgres')
   })
 
+  it('shows the open question and the log link in the popup', async () => {
+    m.needsMe.mockResolvedValue([{ ...answer, message: 'Which DB?\nPostgres or SQLite?' }])
+    await load()
+    renderPopup('t3')
+    expect(screen.getByTestId('open-question')).toHaveTextContent('Which DB?')
+    expect(screen.getByTestId('open-question')).toHaveTextContent('The agent asked:')
+  })
+
+  it('says when the agent gave no question text and links to the log', async () => {
+    m.needsMe.mockResolvedValue([{ ...answer, message: undefined }])
+    await load()
+    renderPopup('t3')
+    expect(screen.getByTestId('open-question')).toHaveTextContent("didn't include its question")
+    expect(screen.getByRole('link', { name: 'Open the log' })).toHaveAttribute('href', '/tasks/t3?tab=logs')
+  })
+
+  it('labels a system escalation with its reason', async () => {
+    m.needsMe.mockResolvedValue([{ ...answer, escalation_reason: 'cost_budget', message: 'Budget hit' }])
+    await load()
+    renderPopup('t3')
+    expect(screen.getByTestId('open-question')).toHaveTextContent('Why it stopped')
+    expect(screen.getByTestId('open-question')).not.toHaveTextContent('The agent asked')
+  })
+
   it('shows an action error inline', async () => {
     await load()
     m.approve.mockRejectedValue(new Error('nope'))

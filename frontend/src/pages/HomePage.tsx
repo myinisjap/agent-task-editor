@@ -13,7 +13,7 @@ import { useHealthStore } from '../stores/health'
 import { useWorkflowStore } from '../stores/workflow'
 import { useTasksStore } from '../stores/tasks'
 import { useIsPhone, useMediaQuery } from '../lib/useMediaQuery'
-import { entryKey, flattenInbox, type InboxEntry } from '../lib/inbox'
+import { entryKey, entryTaskId, flattenInbox, type InboxEntry } from '../lib/inbox'
 import { useReviewSelection } from '../lib/useReviewSelection'
 import HelpModal from '../components/shared/HelpModal'
 import { HomeHelp } from '../components/shared/pageHelp'
@@ -28,7 +28,7 @@ import type { PolicyApprovalItem } from '../api/client'
 import { useInboxActions } from '../lib/useInboxActions'
 
 export default function HomePage() {
-  const { dash } = useDashboard()
+  const { dash, error: dashError, refresh: refreshDash } = useDashboard()
   const sections = useInboxSections()
   const actions = useInboxActions()
   const flat = useMemo(() => flattenInbox(sections), [sections])
@@ -42,6 +42,7 @@ export default function HomePage() {
   const refreshEffects = useInboxStore((st) => st.refresh)
   const fetchHealth = useHealthStore((st) => st.fetch)
   const paused = useHealthStore((st) => st.paused)
+  const deletedTaskIds = useNeedsMeStore((st) => st.deletedTaskIds)
   const workflows = useWorkflowStore((s) => s.workflows)
   const workflow = useWorkflowStore((s) => s.active())
   const tasks = useTasksStore((s) => s.tasks)
@@ -124,7 +125,7 @@ export default function HomePage() {
       help={{ onClick: () => setShowHelp(true), title: 'About this page' }}
       actions={
         <div className="flex items-center gap-3 min-w-0">
-          <DispatchPill paused={paused} budgetTripped={budget?.tripped} budgetReason={budget?.tripped_reason} />
+          <DispatchPill paused={paused} budgetTripped={budget?.tripped} budgetReason={budget?.tripped_reason} known={!!dash && healthLoaded} />
           {dash && (
             <span data-testid="workers" className="text-xs text-fg-muted whitespace-nowrap">
               Workers {dash.active_agents.length}{maxWorkers !== undefined ? ` / ${maxWorkers}` : ''}
@@ -156,13 +157,29 @@ export default function HomePage() {
         )
       })()}
       {isOpen && (
-        <ReviewPopup flat={flat} selectedKey={selectedKey} onMove={move} onClose={close} workflows={workflows} vanished={vanished} vanishedEntry={vanishedEntry} nextKey={nextAfterVanished} />
+        <ReviewPopup flat={flat} selectedKey={selectedKey} onMove={move} onClose={close} workflows={workflows} vanished={vanished} vanishedEntry={vanishedEntry} deleted={!!vanishedEntry && deletedTaskIds.has(entryTaskId(vanishedEntry) ?? '')} nextKey={nextAfterVanished} />
       )}
 
       {!dash ? (
-        <p className="text-sm text-fg-muted">Loading…</p>
+        <div className="flex flex-col gap-4 min-w-0">
+          {dashError ? (
+            <div role="alert" className="flex items-center gap-3 text-sm text-danger">
+              <span>Couldn't load the dashboard: {dashError}</span>
+              <button type="button" className="px-2 py-1 rounded border border-border text-fg" onClick={refreshDash}>Retry</button>
+            </div>
+          ) : (
+            <p className="text-sm text-fg-muted">Loading…</p>
+          )}
+          {needsYou}
+        </div>
       ) : isPhone ? (
         <div className="flex flex-col gap-4 min-w-0">
+          {dashError && (
+            <div role="alert" className="flex items-center gap-3 text-xs text-danger">
+              <span>Couldn't refresh the dashboard</span>
+              <button type="button" className="underline" onClick={refreshDash}>Retry</button>
+            </div>
+          )}
           {needsYou}
           {running}
           {scene}
@@ -171,6 +188,12 @@ export default function HomePage() {
         </div>
       ) : (
         <div className="flex flex-col gap-4 min-h-0 min-w-0">
+          {dashError && (
+            <div role="alert" className="flex items-center gap-3 text-xs text-danger">
+              <span>Couldn't refresh the dashboard</span>
+              <button type="button" className="underline" onClick={refreshDash}>Retry</button>
+            </div>
+          )}
           {scene}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0">
             {needsYou}
