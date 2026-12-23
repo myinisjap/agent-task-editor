@@ -14,7 +14,7 @@ import (
 func init() {
 	register(Tool{
 		Name:        "list_needs_me",
-		Description: "List the tasks waiting on a human (agent questions, reviews, failures), oldest first, with task id, title, label and reason. A good first call to see what needs your attention.",
+		Description: "List the tasks waiting on a human (agent questions, reviews, failures), oldest first, with task id, title, label, reason and message (for a waiting_human run: the agent's open question, or the reason the system stopped it; escalation_reason says which). A good first call to see what needs your attention.",
 		InputSchema: obj(map[string]any{}),
 		ReadOnly:    true,
 		call:        func(c *Client, _ json.RawMessage) (string, bool) { return c.listNeedsMe() },
@@ -44,21 +44,25 @@ func (c *Client) listNeedsMe() (string, bool) {
 			Label     string `json:"label"`
 			Reason    string `json:"reason"`
 			RunID     string `json:"run_id"`
+			Message   string `json:"message"`
+			EscReason string `json:"escalation_reason"`
 		} `json:"items"`
 	}
 	if _, err := c.do(http.MethodGet, "/api/v1/needs-me", nil, &res); err != nil {
 		return "failed to list needs-me: " + err.Error(), true
 	}
 	type item struct {
-		TaskID string `json:"task_id"`
-		Title  string `json:"title"`
-		Label  string `json:"label"`
-		Reason string `json:"reason"`
-		RunID  string `json:"run_id,omitempty"`
+		TaskID           string `json:"task_id"`
+		Title            string `json:"title"`
+		Label            string `json:"label"`
+		Reason           string `json:"reason"`
+		RunID            string `json:"run_id,omitempty"`
+		Message          string `json:"message,omitempty"`
+		EscalationReason string `json:"escalation_reason,omitempty"`
 	}
 	out := make([]item, 0, len(res.Items))
 	for _, it := range res.Items {
-		out = append(out, item{it.TaskID, it.TaskTitle, it.Label, it.Reason, it.RunID})
+		out = append(out, item{it.TaskID, it.TaskTitle, it.Label, it.Reason, it.RunID, it.Message, it.EscReason})
 	}
 	b, _ := json.Marshal(out)
 	return truncate(string(b)), false

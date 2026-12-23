@@ -78,6 +78,11 @@ export default function NeedsYouPanel({ sections, onSelect, limit, highlight, wo
                         {' '}· {designGateText(e.item.design)}
                       </span>
                     )}
+                    {e.kind === 'needs_me' && e.item.reason === 'waiting_human' && e.item.message && (
+                      <span data-testid="needs-you-question" title={e.item.message} className="text-fg-muted">
+                        {' '}· {e.item.message.replace(/\s+/g, ' ')}
+                      </span>
+                    )}
                     {e.kind === 'needs_me' && e.item.reason === 'change_set_partial' && e.item.change_set && (
                       <span data-testid="change-set-partial-summary" className="text-fg-muted">
                         {' '}· {e.item.change_set.merged.length} merged, {e.item.change_set.failed.length} not merged

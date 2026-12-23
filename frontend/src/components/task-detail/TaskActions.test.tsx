@@ -192,3 +192,37 @@ describe('rejectDisabled', () => {
     expect(rejectPlaceholder(1)).toMatch(/optional/)
   })
 })
+
+describe('TaskActions open question', () => {
+  const run = (over: Partial<AgentRun>) => ({ id: 'r1', task_id: 't', status: 'waiting_human', escalation_reason: 'agent_question', ...over }) as AgentRun
+
+  it('shows the agent question with line breaks kept and HTML escaped', () => {
+    renderActions({ needsHuman: true, activeRun: run({ open_question: 'Which DB?\n<b>Postgres</b> or SQLite?' }) })
+    const box = screen.getByTestId('open-question')
+    expect(box).toHaveTextContent('The agent asked:')
+    expect(box).toHaveTextContent('<b>Postgres</b> or SQLite?')
+    expect(box.querySelector('b')).toBeNull()
+    expect(box.querySelector('.whitespace-pre-wrap')).not.toBeNull()
+  })
+
+  it('says so and links to the log when the agent gave no text', async () => {
+    const onOpenLogs = vi.fn()
+    renderActions({ needsHuman: true, onOpenLogs, activeRun: run({ open_question: '' }) })
+    expect(screen.getByTestId('open-question')).toHaveTextContent("didn't include its question")
+    await userEvent.click(screen.getByRole('button', { name: 'Open the log' }))
+    expect(onOpenLogs).toHaveBeenCalled()
+  })
+
+  it('labels a system escalation with its reason, not "the agent asked"', () => {
+    renderActions({ needsHuman: true, activeRun: run({ escalation_reason: 'max_turns', open_question: 'Hit the turn limit (12).' }) })
+    const box = screen.getByTestId('open-question')
+    expect(box).toHaveTextContent('Why it stopped')
+    expect(box).toHaveTextContent('Hit the turn limit (12).')
+    expect(box).not.toHaveTextContent('The agent asked')
+  })
+
+  it('does not present a superseded run as open', () => {
+    renderActions({ needsHuman: true, activeRun: run({ open_question: null, feedback: 'old' }) })
+    expect(screen.queryByTestId('open-question')).toBeNull()
+  })
+})

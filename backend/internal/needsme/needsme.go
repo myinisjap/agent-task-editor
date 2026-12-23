@@ -41,7 +41,9 @@ type Item struct {
 	WorkflowID string
 	Label      string
 	Reason     Reason
-	// Message is the waiting run's feedback/notes text, when present.
+	// Message is, for a waiting_human run, the open question (the stored human
+	// question) falling back to the run's feedback/notes; for other items a
+	// short description.
 	Message string
 	// RunID is set for ReasonWaitingHuman.
 	RunID string
@@ -273,6 +275,14 @@ func Compute(ctx context.Context, q *gen.Queries) ([]Item, error) {
 			partials[pid] = cs
 		}
 	}
+	openQs, err := q.ListOpenHumanQuestions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	openByRun := map[string]gen.ListOpenHumanQuestionsRow{}
+	for _, oq := range openQs {
+		openByRun[oq.RunID] = oq
+	}
 	out := []Item{}
 	for _, t := range tasks {
 		if t.Archived != 0 {
@@ -293,6 +303,16 @@ func Compute(ctx context.Context, q *gen.Queries) ([]Item, error) {
 			}
 		}
 		if it, ok := Classify(t, run, wf, pending[t.ID], partials[t.ID]); ok {
+			if it.Reason == ReasonWaitingHuman {
+				if oq, found := openByRun[it.RunID]; found {
+					if oq.Question != "" {
+						it.Message = oq.Question
+					}
+					if it.EscalationReason == "" {
+						it.EscalationReason = oq.EscalationReason
+					}
+				}
+			}
 			if (it.Reason == ReasonHumanGate || it.Reason == ReasonAutoApproving) && isDesignGate(wf, t.Label) {
 				ds, err := designSummary(ctx, q, t.ID)
 				if err != nil {
@@ -354,6 +374,14 @@ func RecentPolicyApprovals(ctx context.Context, q *gen.Queries, now time.Time) (
 	}
 	seen := map[string]bool{}
 	wfs := map[string]WorkflowDef{}
+	openQs, err := q.ListOpenHumanQuestions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	openByRun := map[string]gen.ListOpenHumanQuestionsRow{}
+	for _, oq := range openQs {
+		openByRun[oq.RunID] = oq
+	}
 	out := []Item{}
 	for _, d := range rows {
 		if seen[d.TaskID] {

@@ -10,6 +10,7 @@ import { sideEffectText } from '../shared/SideEffectBadge'
 import { providerLabel } from '../shared/ProviderPausedBanner'
 import { signInHref } from '../../lib/providerLogin'
 import ReviewBriefCard from '../task-detail/ReviewBriefCard'
+import EscalationMessage from '../task-detail/EscalationMessage'
 import { rejectDisabled, rejectPlaceholder } from '../task-detail/TaskActions'
 import DecisionContext from './DecisionContext'
 import AutonomyReasons from './AutonomyReasons'
@@ -214,9 +215,7 @@ export default function InboxPreview(p: InboxPreviewProps) {
       } else if (item.reason === 'waiting_human' && a.reply) {
         body = (
           <>
-            <p className="text-sm text-fg whitespace-pre-wrap break-words">
-              {item.message || `${esc.explanation} ${esc.nextStep}`}
-            </p>
+            <EscalationMessage text={item.message} reason={item.escalation_reason} logsHref={taskId ? `/tasks/${taskId}?tab=logs` : undefined} />
             {item.run_id ? (
               <div className="flex gap-2">
                 <Field label="Reply to agent" labelHidden className="flex-1">
@@ -245,7 +244,11 @@ export default function InboxPreview(p: InboxPreviewProps) {
             <p className="text-sm text-fg">
               {isConflict ? 'The pull request has a merge conflict and cannot continue until it is resolved.' : `${esc.explanation} ${esc.nextStep}`}
             </p>
-            {item.message && <p className="text-xs text-fg-muted whitespace-pre-wrap break-words">{item.message}</p>}
+            {item.reason === 'waiting_human' ? (
+              <EscalationMessage text={item.message} reason={item.escalation_reason} logsHref={taskId ? `/tasks/${taskId}?tab=logs` : undefined} />
+            ) : (
+              item.message && <p className="text-xs text-fg-muted whitespace-pre-wrap break-words">{item.message}</p>
+            )}
             <div className="flex flex-wrap gap-2">
               {a.fix && <Link to={a.fix.to} className={PRIMARY}>{a.fix.text}</Link>}
               {a.retry && (

@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- The agent's open question (or, for a system escalation such as the turn limit, budget or repeated failures, the reason) now shows where you answer it: the Task page reply panel, the Home review popup and, as a snippet, the Needs you list. `GET /needs-me` `message` carries it, runs have a new `open_question` field, and MCP `list_needs_me` / `list_runs` include it. An answered or superseded question is no longer shown as open.
 - Claude task runs now see attached skills: they are listed in the system prompt with their SKILL.md path (first, resumed and review runs). Docs and capability table corrected for plugin skills and built-in tools (Write/Glob/Grep are not available under `--bare`).
 
 - **Open pages stay up to date.** Creating, editing (including notes), pausing, archiving and deleting a task, single or bulk (changed tasks only), now publish `task.created` / `task.updated` and a new `task.deleted` WebSocket event. The Needs you list, nav badge and inbox refetch on reconnect, new/deleted tasks and window focus; workflows and repos reload after a reconnect, including for a page first opened while the backend was down. The board no longer blanks to "Loading…" on every background refetch (an open inline edit and scroll position survive; a failed first load shows Retry). A deleted task's page or Needs you popup says it was deleted. Home shows a dashboard error with Retry, still renders Needs you, and the dispatch badge stays neutral until data arrives.
