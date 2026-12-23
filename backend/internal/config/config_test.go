@@ -1,8 +1,12 @@
 package config_test
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -559,8 +563,8 @@ func TestLoad_APITokensEnvVar_Parsed(t *testing.T) {
 	}
 }
 
-func TestLoad_APITokensEnvVar_TrimsWhitespaceAndSkipsMalformed(t *testing.T) {
-	t.Setenv("API_TOKENS", " alice : tok1 , malformed-entry, bob:tok2, ,")
+func TestLoad_APITokensEnvVar_TrimsWhitespaceAndTolerantSeparators(t *testing.T) {
+	t.Setenv("API_TOKENS", " alice : tok1 , bob:tok2, ,")
 
 	cfg, err := config.Load("")
 	if err != nil {
@@ -576,7 +580,7 @@ func TestLoad_APITokensEnvVar_TrimsWhitespaceAndSkipsMalformed(t *testing.T) {
 		t.Errorf("expected bob:tok2, got %q", cfg.APITokens["bob"])
 	}
 	if len(cfg.APITokens) != 2 {
-		t.Errorf("expected malformed entries to be skipped, got %v", cfg.APITokens)
+		t.Errorf("expected 2 entries, got %v", cfg.APITokens)
 	}
 }
 
@@ -850,5 +854,90 @@ func TestFormatCostCap(t *testing.T) {
 		if got := config.FormatCostCap(in); got != want {
 			t.Errorf("FormatCostCap(%v) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func captureSlog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
+func TestLoad_RejectsMalformedEnvTokens(t *testing.T) {
+	cases := []struct{ env, val, secret string }{
+		{"API_TOKENS", "alice=sEcReT1", "sEcReT1"},
+		{"API_TOKENS", "sEcReT2only", "sEcReT2"},
+		{"API_TOKENS", ":sEcReT3", "sEcReT3"},
+		{"API_TOKENS", "alice:", "zzz-none"},
+		{"API_TOKENS", "alice: ", "zzz-none"},
+		{"API_TOKENS", "alice:tok1,bob=sEcReT4", "sEcReT4"},
+		{"API_TOKENS", ",", "zzz-none"},
+		{"API_TOKENS", "  ", "zzz-none"},
+		{"API_TOKENS", "policy:sEcReT5", "sEcReT5"},
+		{"API_TOKEN", "   ", "zzz-none"},
+	}
+	for _, c := range cases {
+		t.Run(c.env+"="+c.val, func(t *testing.T) {
+			buf := captureSlog(t)
+			t.Setenv("API_TOKEN", "")
+			t.Setenv("API_TOKENS", "")
+			t.Setenv(c.env, c.val)
+			_, err := config.Load("")
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if strings.Contains(err.Error(), c.secret) || strings.Contains(buf.String(), c.secret) {
+				t.Errorf("secret leaked: err=%v log=%s", err, buf.String())
+			}
+			if !strings.Contains(err.Error(), c.env) {
+				t.Errorf("error should name %s: %v", c.env, err)
+			}
+		})
+	}
+}
+
+func TestLoad_RejectsBlankYAMLTokens(t *testing.T) {
+	cases := []struct{ name, yaml, secret string }{
+		{"empty token", "api_tokens:\n  alice: \"\"\n", "zzz-none"},
+		{"empty name", "api_tokens:\n  \"\": sEcReT6\n", "sEcReT6"},
+		{"spaces token", "api_tokens:\n  alice: \"   \"\n", "zzz-none"},
+		{"blank api_token", "api_token: \"  \"\n", "zzz-none"},
+		{"type error", "api_tokens: alice=sEcReT7\n", "sEcReT7"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			buf := captureSlog(t)
+			t.Setenv("API_TOKEN", "")
+			t.Setenv("API_TOKENS", "")
+			p := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(p, []byte(c.yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.Load(p)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if strings.Contains(err.Error(), c.secret) || strings.Contains(buf.String(), c.secret) {
+				t.Errorf("secret leaked: err=%v", err)
+			}
+			if !strings.Contains(err.Error(), "api_token") && !strings.Contains(err.Error(), "config file") {
+				t.Errorf("error should name source: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoad_EmptyTokenEnvIsUnset(t *testing.T) {
+	t.Setenv("API_TOKEN", "")
+	t.Setenv("API_TOKENS", "")
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIToken != "" || len(cfg.APITokens) != 0 {
+		t.Errorf("expected auth unset, got %+v", cfg.APITokens)
 	}
 }

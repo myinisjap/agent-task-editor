@@ -13,6 +13,11 @@ harder, while production deployments should set both.
 An empty `REPO_BASE_DIR` allows any repo path and logs a warning at startup. An
 empty `API_TOKEN`/`API_TOKENS` means no authentication and logs a `SECURITY:`
 warning (stronger when CORS is `*` or the server listens on all interfaces).
+
+Unset (empty) `API_TOKEN`/`API_TOKENS` means open mode with a warning. A value
+that is set but invalid (malformed, blank name or token, or no usable entry) is a
+startup error, because silently dropping it would turn auth off.
+
 Compensating controls apply when no token is set: the Host allowlist
 (`ALLOWED_HOSTS`, DNS-rebinding protection), `RequireTrustedOrigin`, and
 `CORS_ORIGINS` defaulting to the local dev origins rather than `*`.

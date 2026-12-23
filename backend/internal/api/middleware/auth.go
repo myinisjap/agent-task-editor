@@ -109,7 +109,7 @@ func bearerAuth(bearerToken string, namedTokens map[string]string, scoped *scope
 			}
 
 			auth := r.Header.Get("Authorization")
-			token := strings.TrimPrefix(auth, "Bearer ")
+			token := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 
 			// Check every named token candidate. We deliberately don't
 			// short-circuit on the first match so the number of comparisons
@@ -122,18 +122,18 @@ func bearerAuth(bearerToken string, namedTokens map[string]string, scoped *scope
 			actor := ""
 			matched := false
 			for name, candidate := range namedTokens {
-				if subtle.ConstantTimeCompare([]byte(token), []byte(candidate)) == 1 {
+				if token != "" && candidate != "" && subtle.ConstantTimeCompare([]byte(token), []byte(candidate)) == 1 { // never accept an empty token
 					actor = name
 					matched = true
 				}
 			}
 
-			if !matched && bearerToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(bearerToken)) == 1 {
+			if !matched && token != "" && bearerToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(bearerToken)) == 1 {
 				matched = true
 				actor = ""
 			}
 
-			if !matched && scoped != nil {
+			if !matched && token != "" && scoped != nil {
 				if g, ok := scoped.Lookup(token); ok {
 					// RawPath != "" means the router (chi prefers RawPath)
 					// could route differently from URL.Path; refuse.

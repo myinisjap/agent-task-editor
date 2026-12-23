@@ -315,3 +315,29 @@ func TestBearerAuth_IsAdmin(t *testing.T) {
 		})
 	}
 }
+
+func TestBearerAuth_NeverAcceptsEmptyToken(t *testing.T) {
+	configs := map[string]func(http.Handler) http.Handler{
+		"blank named": middleware.BearerAuth("", map[string]string{"alice": ""}),
+		"legacy":      middleware.BearerAuth("tok", nil),
+		"named":       middleware.BearerAuth("", map[string]string{"alice": "tok"}),
+		"named+blank": middleware.BearerAuth("", map[string]string{"alice": "tok", "bob": ""}),
+	}
+	for name, mw := range configs {
+		for _, h := range []string{"", "Bearer ", "Bearer    "} {
+			called := false
+			srv := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+			req := httptest.NewRequest("GET", "/x", nil)
+			if h != "" {
+				req.Header.Set("Authorization", h)
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if name == "blank named" || name == "named+blank" || name == "legacy" || name == "named" {
+				if called || rec.Code != 401 {
+					t.Errorf("%s header %q: called=%v code=%d", name, h, called, rec.Code)
+				}
+			}
+		}
+	}
+}
