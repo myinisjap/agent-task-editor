@@ -372,6 +372,7 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 	}
 
 	env := mergeEnv(providerBaseEnv(opencodeEnvAllowlist), input.AgentConfig.Env)
+	env, _ = CredentialEnv("opencode", env, input.AgentConfig.Env, CLIEnvOptions{})
 	env = withDesignEnv(env, input)
 	// Delivered via the runner, not opencodeEnvAllowlist: OPENCODE_CONFIG_CONTENT
 	// isn't inherited from the backend's own environment, it's generated per

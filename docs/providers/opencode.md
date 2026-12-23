@@ -292,3 +292,5 @@ after an opencode CLI version bump.
 ## Sign in from the UI
 
 An admin can run `opencode auth login` in a browser terminal via `GET /api/v1/providers/opencode/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)); in the UI use Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.
+
+**Chat:** the chat terminal gets this provider config's `env` too, built by the same code as task runs (snapshot at process start). See [providers/README.md](README.md#subprocess-environment).

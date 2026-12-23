@@ -266,7 +266,7 @@ func TestAPIv1_OpenWhenNoTokenConfigured(t *testing.T) {
 // non-nil terminal (ChatHandler.Terminal 503s before any auth check otherwise).
 type fakeRouterTerminal struct{}
 
-func (fakeRouterTerminal) Attach(ctx context.Context, sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
+func (fakeRouterTerminal) Attach(ctx context.Context, sessionID, repoPath, provider, model string, cfgEnv map[string]string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
 	return nil
 }
 func (fakeRouterTerminal) Stop(string) {}

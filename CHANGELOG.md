@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Fixed
+- **Chat now uses the API key, base URL and other env saved on its provider config** (all five providers), with the same credential rules as task runs. A chat that can't use the config's credentials shows why instead of signing in with the server's account. Running chats keep their environment until restarted.
 - The agent's open question (or, for a system escalation such as the turn limit, budget or repeated failures, the reason) now shows where you answer it: the Task page reply panel, the Home review popup and, as a snippet, the Needs you list. `GET /needs-me` `message` carries it, runs have a new `open_question` field, and MCP `list_needs_me` / `list_runs` include it. An answered or superseded question is no longer shown as open.
 - Claude task runs now see attached skills: they are listed in the system prompt with their SKILL.md path (first, resumed and review runs). Docs and capability table corrected for plugin skills and built-in tools (Write/Glob/Grep are not available under `--bare`).
 

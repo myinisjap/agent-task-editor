@@ -51,12 +51,18 @@ allowlist. If an agent needs a value that isn't on its provider's allowlist,
 set it via that agent config's `env` field rather than relying on it being
 present in the backend's environment.
 
-The same allowlisting applies to the **interactive chat terminal**
-(`TerminalManager`, the `/chat/sessions/{id}/terminal` WebSocket) — it
-launches the same `claude`/`codex`/`qwen`/`opencode` binaries with the same
-Bash access, so it's scoped via the same per-provider allowlist
-(`providers.EnvAllowlistFor`, wired in via `TerminalManager.EnvAllowlist`
-from `cmd/server`) rather than the backend's full environment.
+The same env building applies to the **interactive chat terminal**
+(`TerminalManager`, the `/chat/sessions/{id}/terminal` WebSocket). It launches
+the same binaries with the same Bash access, so it gets the same per-provider
+allowlist **plus the provider config's `env`**, built by the same code as task
+runs (`providers.ProviderEnv`, wired in via `TerminalManager.ChatEnv`), with the
+same credential rules (a custom base URL or the config's own credentials
+withhold the server's key). Terminal vars, auto-update opt-outs, runtime paths
+and board tools are applied after the config env, so it cannot undo them. A
+running chat keeps the env it started with; a chat started again (idle reap,
+Stop, server restart) uses the current config. If the config's credentials
+cannot be used the chat fails with a message (WebSocket close code 4001) instead
+of using the server account.
 
 ## Monthly credit limits
 

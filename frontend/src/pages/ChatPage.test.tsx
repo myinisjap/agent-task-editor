@@ -102,3 +102,34 @@ test('a delete error is shown and the chat stays', async () => {
   expect(await screen.findByText(/boom failure/)).toBeInTheDocument()
   expect(screen.getByText('demo')).toBeInTheDocument()
 })
+
+// ---- terminal start failure ----
+function stubWebSocket() {
+  const made: { onclose?: (ev: { code: number }) => void }[] = []
+  class FakeWS {
+    static OPEN = 1
+    readyState = 0
+    binaryType = ''
+    onclose?: (ev: { code: number }) => void
+    constructor() { made.push(this) }
+    send() {}
+    close() {}
+  }
+  vi.stubGlobal('WebSocket', FakeWS)
+  return made
+}
+
+test('a 4001 close (chat could not start) does not auto-reconnect; other closes do', async () => {
+  const made = stubWebSocket()
+  sessions = demo
+  render(<MemoryRouter><ChatPage /></MemoryRouter>)
+  fireEvent.click(await screen.findByText('demo'))
+  await waitFor(() => expect(made.length).toBe(1))
+  const spy = vi.spyOn(globalThis, 'setTimeout')
+  made[0].onclose?.({ code: 4001 })
+  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(false)
+  made[0].onclose?.({ code: 1006 })
+  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(true)
+  spy.mockRestore()
+  vi.unstubAllGlobals()
+})
