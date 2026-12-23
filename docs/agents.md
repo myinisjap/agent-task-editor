@@ -1063,7 +1063,10 @@ so humans aren't paged for problems that will resolve themselves:
   no silent immediate re-dispatch).
 - A run that **completes without reporting an outcome** (no `signal_complete`,
   no `OUTCOME:` line) is escalated to `waiting_human` once, with a note on the
-  run, rather than being re-run every sweep.
+  run quoting the end of the agent's final message, rather than being re-run
+  every sweep. A CLI ending normally (Claude/Qwen `subtype: success`) is not an
+  outcome. The MCP sidecar rejects `signal_complete` with a missing or invalid
+  `outcome` (tool error), so the agent can retry in the same run.
 - **Rate limit** — a `429` or a provider usage/session limit. This blocks
   the *provider account* (usage pool) from new dispatches until it resets,
   because the limit belongs to the account, not the task. When the provider

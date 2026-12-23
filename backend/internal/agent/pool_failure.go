@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/wsevent"
@@ -153,7 +154,15 @@ const maxConsecutiveFailures = 3
 // escalateFailureLoop does), leaves the dispatch lock set so the task is not
 // re-dispatched, and publishes task.needs_human exactly once.
 func (p *Pool) escalateNoOutcome(ctx context.Context, job Job, result Result, log *slog.Logger) {
-	msg := "Agent finished without reporting an outcome (no signal_complete call or OUTCOME: line), so the task could not be advanced. Review the work and move the task manually or re-dispatch."
+	var msg string
+	if result.Outcome == "" {
+		msg = "Agent finished without reporting a result (no signal_complete call with a valid outcome, and no OUTCOME: success|failure line), so the task could not be advanced. Review the work and move the task manually or re-dispatch."
+	} else {
+		msg = fmt.Sprintf("Agent reported outcome %q, which matches no unambiguous transition from this label, so the task could not be advanced. Review the work and move the task manually or re-dispatch.", result.Outcome)
+	}
+	if t := strings.TrimSpace(result.FinalText); t != "" {
+		msg += "\n\nEnd of the agent's final message:\n" + tailRunes(t, 500)
+	}
 	_ = p.lifecycle().escalate(ctx, escalation{
 		TaskID: job.Input.Task.ID, RunID: job.RunID, Reason: ReasonNoOutcome, Message: msg, Result: &result,
 	})
@@ -497,4 +506,13 @@ func (p *Pool) handleRejectedTransition(ctx context.Context, job Job, result Res
 		TaskID: taskID, RunID: job.RunID, Reason: ReasonRejectedTransition, Message: msg, Result: &result,
 	})
 	log.Warn("pool: rejected transition limit reached, escalating to waiting_human", "to", toLabel, "count", n, "limit", maxConsecutiveFailures)
+}
+
+// tailRunes returns the last n runes of s, prefixed with "…" when truncated.
+func tailRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return "…" + string(r[len(r)-n:])
 }
