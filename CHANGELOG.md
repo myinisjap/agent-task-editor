@@ -31,6 +31,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **`update_task_notes` with `append: true` now keeps notes from earlier stages and notes people add during a run.** It used to replace them, so later stages lost the plan. The run result records whether its notes append or replace, and the pool joins them to the task's current notes atomically when the run ends. Task notes are capped at 64 KiB (the oldest 24 KiB, which holds the plan, and the newest notes are kept). File-scope warnings are now appended the same way.
 - **The Home review popup no longer jumps to another task when the open one is resolved elsewhere, and a keystroke meant for a text box can no longer approve a different task.** The popup stays on the item with a "resolved elsewhere" notice, keeps your typed text to copy and offers Next. Single-key shortcuts are ignored briefly after typing or after the selection changes, on key repeat and with modifier keys.
 
 - **Claude and Qwen Code runs that end without reporting an outcome are no longer counted as success.** The CLI's `subtype: success` (process ended normally) was mapped to a success outcome, which silently passed test/review stages. Such runs, including design and PR-review runs whose agent forgot `signal_complete`, now escalate to `waiting_human` with a note quoting the end of the agent's final message. The MCP sidecar now rejects `signal_complete` with a missing or invalid `outcome` with a tool error, so the agent can correct itself in the same run.

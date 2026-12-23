@@ -1081,10 +1081,7 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 	}
 
 	if result.Notes != nil && *result.Notes != "" {
-		if _, err := p.q.UpdateTaskNotes(ctx, gen.UpdateTaskNotesParams{
-			AgentNotes: *result.Notes,
-			ID:         job.Input.Task.ID,
-		}); err != nil {
+		if err := writeTaskNotes(ctx, p.q, job.Input.Task.ID, *result.Notes, result.NotesAppend); err != nil {
 			log.Error("pool: persist agent notes", "err", err)
 		}
 	}

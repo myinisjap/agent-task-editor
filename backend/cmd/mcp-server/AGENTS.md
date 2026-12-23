@@ -40,3 +40,4 @@ The `claude`, `qwen_code` and `codex_cli` providers run this as a sidecar over s
 - Notifications (no `id` field) are silently ignored — no response sent
 - Unknown methods return JSON-RPC error `-32601`
 - Scanner buffer is 4 MB to handle large tool call payloads
+- The result file carries `NotesAppend` (true unless a call replaced); the pool joins notes to the task in `writeTaskNotes`.

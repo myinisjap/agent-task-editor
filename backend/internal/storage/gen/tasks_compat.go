@@ -218,3 +218,10 @@ func (q *Queries) SetTaskPRMergeable(ctx context.Context, arg SetTaskPRMergeable
 	}
 	return q.GetTask(ctx, arg.ID)
 }
+
+// CompareAndSetTaskNotes sets agent_notes to newNotes only if it still equals
+// oldNotes; it reports whether the row was updated.
+func (q *Queries) CompareAndSetTaskNotes(ctx context.Context, id, oldNotes, newNotes string) (bool, error) {
+	n, err := q.compareAndSetTaskNotes(ctx, compareAndSetTaskNotesParams{NewNotes: newNotes, ID: id, OldNotes: oldNotes})
+	return n == 1, err
+}
