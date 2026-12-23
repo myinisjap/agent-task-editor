@@ -170,6 +170,12 @@ type RunInput struct {
 	// RepoLessons are curated per-repo/global lessons, already selected and
 	// within budget. Rendered only by buildPrompt (not the resume prompt).
 	RepoLessons []RepoLesson
+	// Skills are the enabled skills attached to this run that were really
+	// copied into the worktree, with the absolute SKILL.md path. Set only for
+	// providers whose CLI does not list skills itself (claude under --bare).
+	Skills []SkillRef
+	// SkillNotes are run-log lines about skills (missing on disk, omitted).
+	SkillNotes []string
 	// RepoMap is the already-rendered, bounded and fenced REPO MAP section
 	// (generated orientation; background only). Empty when the repo, label or
 	// agent config is not opted in. Rendered only by buildPrompt.
@@ -500,4 +506,12 @@ type ReviewFinding struct {
 type ReviewFindingsResult struct {
 	Summary  string          `json:"summary"`
 	Findings []ReviewFinding `json:"findings"`
+}
+
+// SkillRef names one skill the agent should be told about.
+type SkillRef struct {
+	Name        string
+	Description string
+	// Path is the absolute path of the skill's SKILL.md in the worktree.
+	Path string
 }

@@ -53,7 +53,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
   claude: {
     taskEditorTools: { support: 'full', note: 'All 6 task-editor tools via the MCP sidecar (7 with create_subtask when subtasks are enabled).' },
     labelTransitions: { support: 'full' },
-    mcpServers: { support: 'full', note: 'Supports Claude plugins and user-level MCP servers.' },
+    mcpServers: { support: 'full', note: 'Supports user-level MCP servers. Plugins are passed to the CLI, but plugin skills, commands and hooks are not loaded in task runs (--bare).' },
     commandAllowlist: {
       support: 'partial',
       note: 'Not an effective restriction for the claude provider: the CLI only auto-approves matches, it does not block non-matching commands. Use the denylist instead.',
@@ -79,7 +79,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
       support: 'full',
       note: 'Passed as --permission-mode. Leave as Default (unset) to keep today\'s behavior (no flag — the CLI\'s own "auto" classifier). command_denylist is still enforced even under bypassPermissions (verified empirically).',
     },
-    skills: { support: 'full', note: 'Skills library entries are copied into .claude/skills/<name>/ in the worktree (git-excluded).' },
+    skills: { support: 'full', note: 'Copied into .claude/skills/<name>/ (git-excluded) and listed in the system prompt with each SKILL.md path; the agent reads them with Read (native skill loading is off under --bare). Plugin skills are not loaded.' },
   },
   qwen_code: {
     taskEditorTools: { support: 'full', note: 'All 6 task-editor tools via the MCP sidecar (7 with create_subtask when subtasks are enabled).' },
