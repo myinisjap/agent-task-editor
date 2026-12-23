@@ -41,9 +41,9 @@ func taskEnv(t *testing.T, p string, cfg map[string]string, src claudeTokenSourc
 
 func TestChatEnvMatchesTaskEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
-	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
+	_ = os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-	os.Unsetenv("CLAUDE_CODE_OAUTH_TOKEN")
+	_ = os.Unsetenv("CLAUDE_CODE_OAUTH_TOKEN")
 	t.Setenv("ANTHROPIC_API_KEY", "server-key")
 	t.Setenv("OPENAI_API_KEY", "server-key")
 	t.Setenv("GEMINI_API_KEY", "server-key")
