@@ -48,6 +48,9 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success"}`)
 		os.Exit(0)
+	case "exit0_subtype_success_no_marker":
+		fmt.Println(`{"type":"result","subtype":"success","result":"Two tests still fail; I could not finish."}`)
+		os.Exit(0)
 	case "exit0_no_outcome":
 		// Simulate: claude exits cleanly with no outcome (empty result).
 		os.Exit(0)
@@ -271,6 +274,9 @@ func TestMain(m *testing.M) {
 	// separate env var so both providers' helper tests can share one
 	// TestMain/binary.
 	switch os.Getenv("QWEN_TEST_HELPER") {
+	case "exit0_subtype_success_no_marker":
+		fmt.Println(`{"type":"result","subtype":"success","result":"Two tests still fail; I could not finish."}`)
+		os.Exit(0)
 	case "exit0_success":
 		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success","usage":{"input_tokens":5,"output_tokens":7}}`)
 		os.Exit(0)
@@ -1758,5 +1764,15 @@ func TestBuildClaudeArgs_ToolsRestriction(t *testing.T) {
 	}
 	if v, _ := claudeArgValue(args, "--mcp-config"); v != "/tmp/x.json" {
 		t.Fatalf("mcp-config=%q", v)
+	}
+}
+
+func TestClaudeExit0_SubtypeSuccessWithoutMarker_NoOutcome(t *testing.T) {
+	result, _ := runWithHelper(t, "exit0_subtype_success_no_marker")
+	if result.Status != "completed" || result.Outcome != "" {
+		t.Errorf("want completed with empty outcome, got %q/%q", result.Status, result.Outcome)
+	}
+	if !strings.Contains(result.FinalText, "could not finish") {
+		t.Errorf("FinalText = %q", result.FinalText)
 	}
 }

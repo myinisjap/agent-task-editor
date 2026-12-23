@@ -15,7 +15,7 @@ import (
 type streamEvent struct {
 	Entry agent.LogEntry
 	// Outcome is "success"/"failure" parsed from an OUTCOME marker or the
-	// result subtype (only set for "result" messages).
+	// result subtype "error" (subtype "success" is not an outcome; only set for "result" messages).
 	Outcome string
 	// Usage is the token usage / cost reported by the CLI. For "result"
 	// messages this is the *authoritative final total* for the whole run
@@ -152,8 +152,8 @@ func classifyStreamJSON(line string) streamEvent {
 		if outcome == "" {
 			subtype := strings.Trim(string(raw["subtype"]), `"`)
 			switch subtype {
-			case "success":
-				outcome = "success"
+			// subtype "success" only means the process ended normally; it is
+			// NOT an outcome.
 			case "error":
 				outcome = "failure"
 				// error_max_turns is intentionally NOT mapped to a "failure"

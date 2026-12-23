@@ -101,7 +101,7 @@ func TestE2E_GenuineFailure_SuccessResetsCounter(t *testing.T) {
 }
 
 func TestE2E_NoOutcome_EscalatesOnce(t *testing.T) {
-	fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed"}}}}
+	fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed", FinalText: "Two tests still fail; I could not finish."}}}}
 	h := newE2EHarness(t, fp)
 	taskID := h.seedTaskOnReady(t, seedE2EWorkflow(t, h.q))
 
@@ -115,6 +115,8 @@ func TestE2E_NoOutcome_EscalatesOnce(t *testing.T) {
 	}
 	if runs[0].Notes == nil || *runs[0].Notes == "" {
 		t.Error("expected an explanatory note on the escalated run")
+	} else if n := *runs[0].Notes; !strings.Contains(n, "without reporting a result") || !strings.Contains(n, "could not finish") {
+		t.Errorf("note = %q", n)
 	}
 	assertEscalationReason(t, h.q, runs[0].ID, ReasonNoOutcome)
 	if n := h.pub.count("task.needs_human"); n != 1 {

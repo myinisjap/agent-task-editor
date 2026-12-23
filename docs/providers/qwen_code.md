@@ -210,7 +210,7 @@ knob; the agent config's `effort` field is ignored for this provider. See
 
 ## Fallback Outcome Parsing
 
-Like the `claude` provider, if the agent completes without calling `signal_complete`, the runner scans the final result text for `OUTCOME: success` or `OUTCOME: failure` as a fallback.
+Only `signal_complete` or an explicit `OUTCOME: success` / `OUTCOME: failure` line in the final result text counts as an outcome. A normal exit (`subtype: success`) with neither escalates to `waiting_human`; `subtype: error` / `error_during_execution` still map to failure.
 
 ## Cost & Usage Reporting
 
