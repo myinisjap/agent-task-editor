@@ -80,6 +80,8 @@ test('attached image displays, 2 MB upload works, no CSP violations', async ({ p
   await expect(page).toHaveURL(/\/tasks\/[^/]+$/)
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
 
+  // Attachments render in the Details tab, not the default one.
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
   const attached = page.locator('img[src^="blob:"]').first()
   await expect(attached).toBeVisible()
   await expect.poll(() => attached.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
