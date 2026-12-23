@@ -109,6 +109,11 @@ func init() {
 // Name implements forge.Forge. Matches tasksource.GiteaIssues.Name().
 func (g *Gitea) Name() string { return "gitea" }
 
+// UnsupportedReason marks the Gitea integration as not supported yet.
+func (g *Gitea) UnsupportedReason() string { return "Gitea is not supported yet" }
+
+var _ forge.Unsupported = (*Gitea)(nil)
+
 // ParseRepoName extracts the "owner/repo" name from a Gitea remote URL whose
 // host matches one of this instance's configured GITEA_HOST values. Handles
 // both HTTPS (https://host[:port]/owner/repo[.git]) and SSH

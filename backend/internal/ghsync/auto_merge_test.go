@@ -70,3 +70,43 @@ func TestSyncTask_AutoMerge(t *testing.T) {
 		t.Fatal("verdict should be cleared when mode is off")
 	}
 }
+
+type unsupportedTestForge struct{ forge.Forge }
+
+func (unsupportedTestForge) Name() string              { return "gitea" }
+func (unsupportedTestForge) UnsupportedReason() string { return "Gitea is not supported yet" }
+
+func TestSyncTask_AutoMerge_UnsupportedForgeNeverQueues(t *testing.T) {
+	ctx := context.Background()
+	head := forge.PRHead{Number: 1, HeadSHA: "sha1", BaseRef: "main", Mergeable: forge.MergeableClean, State: "pr_open", URL: "https://github.com/acme/widgets/pull/1"}
+	s, q, _ := newTestSyncerFull(t,
+		func(context.Context, repoInfo, string) (forge.PRHead, error) { return head, nil },
+		func(context.Context, repoInfo, int) ([]forge.Review, error) { return nil, nil },
+		func(context.Context, repoInfo, int) ([]forge.PRReviewComment, error) { return nil, nil },
+		func(context.Context, repoInfo, int) ([]forge.Check, error) { return nil, nil },
+		true)
+	s.getChecks = func(context.Context, repoInfo, int) ([]forge.Check, error) {
+		return []forge.Check{{Name: "ci", Bucket: "pass"}}, nil
+	}
+	wfID, label := mustCreateSimpleWorkflow(t, q)
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{
+		ID: repoID, Name: "widgets", Path: t.TempDir(), RemoteUrl: ghURL(), WorkflowID: &wfID,
+		AutoMergeMode: "when_green", AutoMergeMethod: "squash",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task := newTestTask(t, q, repoID, wfID, label, "feature-branch", "", "pr_open", "https://github.com/acme/widgets/pull/1")
+	ri := repoInfo{ghName: "acme/widgets", repo: mustGetRepo(t, q, repoID), forge: unsupportedTestForge{}}
+	for i := 0; i < 3; i++ {
+		s.syncTask(ctx, task, ri)
+	}
+	n, err := q.CountTaskSideEffectsOfKind(ctx, gen.CountTaskSideEffectsOfKindParams{TaskID: task.ID, Kind: "auto_merge"})
+	if err != nil || n != 0 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	row, err := q.GetTaskAutoMerge(ctx, task.ID)
+	if err != nil || row.Reason != automerge.ReasonForgeUnsupported {
+		t.Fatalf("row=%+v err=%v", row, err)
+	}
+}

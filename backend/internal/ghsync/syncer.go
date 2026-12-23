@@ -426,7 +426,7 @@ func (s *Syncer) reconcileAutoMerge(ctx context.Context, task gen.Task, repo rep
 	if fresh, err := s.q.GetTask(ctx, task.ID); err == nil {
 		task = fresh
 	}
-	decision, err := automerge.Reconcile(ctx, s.q, enq, s.hub, funcSource{s: s, repo: repo}, task, repo.repo, head)
+	decision, err := automerge.Reconcile(ctx, s.q, enq, s.hub, funcSource{s: s, repo: repo}, repo.forge, task, repo.repo, head)
 	if err != nil {
 		slog.Warn("ghsync: auto-merge evaluation failed", "task_id", task.ID, "err", err)
 		return automerge.Decision{}, false
