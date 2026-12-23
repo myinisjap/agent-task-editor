@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -47,7 +48,7 @@ type yamlLabel struct {
 	// Autonomy is the optional per-gate autonomy policy (absent = ask).
 	Autonomy *yamlAutonomy `yaml:"autonomy,omitempty"`
 	// DesignGate marks the design workflow's approval gate (kind: design only).
-	DesignGate bool `yaml:"design_gate,omitempty"`
+	DesignGate *bool `yaml:"design_gate,omitempty"`
 }
 
 type yamlTransition struct {
@@ -154,7 +155,10 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 			WipLimit:        wipLimit,
 			WipLimitHard:    l.WipLimitHard != 0,
 			PRFeedbackLabel: l.PrFeedbackLabel,
-			DesignGate:      l.DesignGate != 0,
+		}
+		if l.DesignGate != 0 {
+			t := true
+			yl.DesignGate = &t
 		}
 		if l.VerifyMode != "" && l.VerifyMode != verifyModeInherit {
 			yl.VerifyMode, yl.VerifyCommand = l.VerifyMode, l.VerifyCommand
@@ -186,8 +190,13 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 
 // UpdateWorkflowYAML replaces a workflow's labels and transitions from a YAML body.
 func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Request) {
+	var node yaml.Node
+	if err := yaml.NewDecoder(r.Body).Decode(&node); err != nil {
+		Err(w, http.StatusBadRequest, "invalid yaml: "+err.Error())
+		return
+	}
 	var in yamlWorkflow
-	if err := yaml.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := node.Decode(&in); err != nil {
 		Err(w, http.StatusBadRequest, "invalid yaml: "+err.Error())
 		return
 	}
@@ -195,13 +204,33 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusBadRequest, "name is required")
 		return
 	}
+
+	ctx := r.Context()
+	wfID := chi.URLParam(r, "id")
+
+	current, err := h.q.GetWorkflow(ctx, wfID)
+	if err != nil {
+		Err(w, http.StatusNotFound, "workflow not found")
+		return
+	}
+	storedLabels, err := h.q.ListWorkflowLabels(ctx, wfID)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	in, err = mergeStoredDesign(in, presentKeys(&node), current, storedLabels)
+	if err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := in.validate(); err != nil {
 		Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	ctx := r.Context()
-	wfID := chi.URLParam(r, "id")
+	if err := h.checkAgentConfigs(ctx, in.Transitions); err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	// Enforce name uniqueness — allow keeping the same name for the same workflow
 	if existing, err := h.q.GetWorkflowByName(ctx, in.Name); err == nil && existing.ID != wfID {
@@ -220,10 +249,6 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 	dLabels, dTrans, err := in.designRows()
 	if err != nil {
 		Err(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if _, err := h.q.GetWorkflow(ctx, wfID); err != nil {
-		Err(w, http.StatusNotFound, "workflow not found")
 		return
 	}
 	targetID, err := validateDesignSettings(ctx, h.q, wfID, kind, dLabels, dTrans, in.DesignTargetWorkflow, in.DesignTargetLabel)
@@ -319,7 +344,7 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if l.DesignGate {
+		if l.DesignGate != nil && *l.DesignGate {
 			if err := tq.SetWorkflowLabelDesignGate(ctx, gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: created.ID}); err != nil {
 				Err(w, http.StatusInternalServerError, err.Error())
 				return
@@ -338,12 +363,13 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 	for _, t := range in.Transitions {
 		if _, err := tq.CreateWorkflowTransition(ctx, gen.CreateWorkflowTransitionParams{
-			ID:          uuid.NewString(),
-			WorkflowID:  wfID,
-			FromLabel:   t.From,
-			ToLabel:     t.To,
-			TriggerType: t.TriggerType,
-			Path:        t.Path,
+			ID:            uuid.NewString(),
+			WorkflowID:    wfID,
+			FromLabel:     t.From,
+			ToLabel:       t.To,
+			TriggerType:   t.TriggerType,
+			Path:          t.Path,
+			AgentConfigID: nonEmptyPtr(t.AgentConfig),
 		}); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
@@ -388,6 +414,10 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 
 	ctx := r.Context()
+	if err := h.checkAgentConfigs(ctx, in.Transitions); err != nil {
+		Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	// Enforce name uniqueness on import
 	if _, err := h.q.GetWorkflowByName(ctx, in.Name); err == nil {
@@ -488,7 +518,7 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if l.DesignGate {
+		if l.DesignGate != nil && *l.DesignGate {
 			if err := h.q.SetWorkflowLabelDesignGate(ctx, gen.SetWorkflowLabelDesignGateParams{DesignGate: 1, ID: created.ID}); err != nil {
 				Err(w, http.StatusInternalServerError, err.Error())
 				return
@@ -503,7 +533,7 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 			FromLabel:     t.From,
 			ToLabel:       t.To,
 			TriggerType:   t.TriggerType,
-			AgentConfigID: t.AgentConfig,
+			AgentConfigID: nonEmptyPtr(t.AgentConfig),
 			Path:          t.Path,
 		}); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
@@ -517,4 +547,109 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		return
 	}
 	JSON(w, http.StatusCreated, resp)
+}
+
+func nonEmptyPtr(s *string) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	return s
+}
+
+// checkAgentConfigs rejects transitions that reference an unknown agent config.
+func (h *WorkflowsHandler) checkAgentConfigs(ctx context.Context, ts []yamlTransition) error {
+	for _, t := range ts {
+		if id := nonEmptyPtr(t.AgentConfig); id != nil {
+			if _, err := h.q.GetAgentConfig(ctx, *id); err != nil {
+				return fmt.Errorf("agent_config %q not found", *id)
+			}
+		}
+	}
+	return nil
+}
+
+// presentKeys returns the top-level mapping keys present in a YAML document,
+// including keys whose value is null (a struct decode cannot tell those from
+// absent keys).
+func presentKeys(n *yaml.Node) map[string]bool {
+	out := map[string]bool{}
+	if n.Kind == yaml.DocumentNode && len(n.Content) > 0 {
+		n = n.Content[0]
+	}
+	if n.Kind != yaml.MappingNode {
+		return out
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		out[n.Content[i].Value] = true
+	}
+	return out
+}
+
+// mergeStoredDesign applies the keep-if-absent rule of PUT /workflows/{id}/yaml:
+// design settings left out of the document keep their stored values; removing
+// them takes an explicit kind: build, a null/empty value, or design_gate: false.
+func mergeStoredDesign(in yamlWorkflow, present map[string]bool, cur gen.Workflow, oldLabels []gen.WorkflowLabel) (yamlWorkflow, error) {
+	explicitBuild := present["kind"] && in.Kind == workflow.KindBuild
+	if !present["kind"] || in.Kind == "" {
+		in.Kind = cur.Kind
+	}
+	if in.Kind == "" {
+		in.Kind = workflow.KindBuild
+	}
+	if explicitBuild {
+		// import semantics: nothing is carried over from the stored design
+		return in, nil
+	}
+	if !present["design_target_workflow"] && cur.DesignTargetWorkflowID != nil {
+		id := *cur.DesignTargetWorkflowID
+		in.DesignTargetWorkflow = &id
+	}
+	if !present["design_target_label"] && cur.DesignTargetLabel != nil {
+		l := *cur.DesignTargetLabel
+		in.DesignTargetLabel = &l
+	}
+	if !present["design_save_path"] && cur.DesignSavePath != "" {
+		in.DesignSavePath = cur.DesignSavePath
+	}
+	if in.Kind != workflow.KindDesign {
+		return in, nil
+	}
+	// Carry stored gate flags (by label name) unless some label sets one.
+	for _, l := range in.Labels {
+		if l.DesignGate != nil && *l.DesignGate {
+			return in, nil
+		}
+	}
+	stored := map[string]bool{}
+	for _, l := range oldLabels {
+		if l.DesignGate != 0 {
+			stored[l.Name] = true
+		}
+	}
+	labels := make([]yamlLabel, len(in.Labels))
+	copy(labels, in.Labels)
+	carried := map[string]bool{}
+	for i, l := range labels {
+		if l.DesignGate == nil && stored[l.Name] {
+			t := true
+			labels[i].DesignGate = &t
+			carried[l.Name] = true
+		}
+	}
+	in.Labels = labels
+	for name := range stored {
+		if carried[name] {
+			continue
+		}
+		explicitFalse := false
+		for _, l := range in.Labels {
+			if l.Name == name && l.DesignGate != nil && !*l.DesignGate {
+				explicitFalse = true
+			}
+		}
+		if !explicitFalse {
+			return in, fmt.Errorf("design gate label %q was renamed or removed; set design_gate: true on the label that should be the approval gate (or kind: build to turn design off)", name)
+		}
+	}
+	return in, nil
 }

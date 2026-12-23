@@ -1,0 +1,125 @@
+{
+  "name": "Default",
+  "description": "Default agentic code editor workflow",
+  "kind": "build",
+  "labels": [
+    {
+      "name": "not_ready",
+      "display_name": "Not ready",
+      "color": "#123456",
+      "sort_order": 0,
+      "agent_ignore": true
+    },
+    {
+      "name": "plan",
+      "display_name": "Plan",
+      "color": "#8B5CF6",
+      "sort_order": 1
+    },
+    {
+      "name": "review-plan",
+      "display_name": "Plan review",
+      "color": "#3B82F6",
+      "sort_order": 2
+    },
+    {
+      "name": "work",
+      "display_name": "Work",
+      "color": "#F59E0B",
+      "sort_order": 3
+    },
+    {
+      "name": "testing",
+      "display_name": "Testing",
+      "color": "#F97316",
+      "sort_order": 4
+    },
+    {
+      "name": "agent-review",
+      "display_name": "Agent review",
+      "color": "#6366F1",
+      "sort_order": 5
+    },
+    {
+      "name": "review",
+      "display_name": "Human review",
+      "color": "#EC4899",
+      "sort_order": 6,
+      "create_pr": true
+    },
+    {
+      "name": "done",
+      "display_name": "Done",
+      "color": "#10B981",
+      "sort_order": 7,
+      "is_terminal": true
+    }
+  ],
+  "transitions": [
+    {
+      "from": "agent-review",
+      "to": "review",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "agent-review",
+      "to": "work",
+      "trigger": "agent",
+      "path": "failure"
+    },
+    {
+      "from": "not_ready",
+      "to": "plan",
+      "trigger": "human"
+    },
+    {
+      "from": "plan",
+      "to": "review-plan",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "review-plan",
+      "to": "plan",
+      "trigger": "human",
+      "path": "failure"
+    },
+    {
+      "from": "review-plan",
+      "to": "work",
+      "trigger": "human",
+      "path": "success"
+    },
+    {
+      "from": "review",
+      "to": "done",
+      "trigger": "human",
+      "path": "success"
+    },
+    {
+      "from": "review",
+      "to": "work",
+      "trigger": "human",
+      "path": "failure"
+    },
+    {
+      "from": "testing",
+      "to": "agent-review",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "testing",
+      "to": "work",
+      "trigger": "agent",
+      "path": "failure"
+    },
+    {
+      "from": "work",
+      "to": "testing",
+      "trigger": "agent",
+      "path": "success"
+    }
+  ]
+}

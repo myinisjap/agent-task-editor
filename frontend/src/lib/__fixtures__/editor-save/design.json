@@ -1,0 +1,87 @@
+{
+  "name": "Design",
+  "description": "Plan large changes: a designer agent writes a spec, mockups and a task breakdown for human approval",
+  "kind": "design",
+  "design_target_workflow": "Default",
+  "design_target_label": "work",
+  "design_save_path": "docs/designs/{slug}/",
+  "labels": [
+    {
+      "name": "idea",
+      "display_name": "Idea",
+      "color": "#123456",
+      "sort_order": 0,
+      "agent_ignore": true,
+      "design_gate": false
+    },
+    {
+      "name": "design",
+      "display_name": "Design",
+      "color": "#8B5CF6",
+      "sort_order": 1,
+      "verify_mode": "disabled",
+      "design_gate": false
+    },
+    {
+      "name": "design-critique",
+      "display_name": "Design critique",
+      "color": "#6366F1",
+      "sort_order": 2,
+      "verify_mode": "disabled",
+      "design_gate": false
+    },
+    {
+      "name": "design-review",
+      "display_name": "Design review",
+      "color": "#EC4899",
+      "sort_order": 3,
+      "agent_ignore": true,
+      "design_gate": true
+    },
+    {
+      "name": "approved",
+      "display_name": "Approved",
+      "color": "#10B981",
+      "sort_order": 4,
+      "is_terminal": true,
+      "design_gate": false
+    }
+  ],
+  "transitions": [
+    {
+      "from": "design-critique",
+      "to": "design-review",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "design-critique",
+      "to": "design",
+      "trigger": "agent",
+      "path": "failure"
+    },
+    {
+      "from": "design-review",
+      "to": "approved",
+      "trigger": "human",
+      "path": "success"
+    },
+    {
+      "from": "design-review",
+      "to": "design",
+      "trigger": "human",
+      "path": "failure"
+    },
+    {
+      "from": "design",
+      "to": "design-critique",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "idea",
+      "to": "design",
+      "trigger": "human"
+    }
+  ]
+}

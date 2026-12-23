@@ -204,5 +204,5 @@ export function reposWithoutVerify(workflow: Workflow, repos: Repo[], workflows:
 export function withGateAutonomy(wf: Workflow, labelName: string, cfg: LabelAutonomy | null): string {
   const draft = draftFromWorkflow(wf)
   draft.labels = draft.labels.map((l) => (l.name === labelName ? { ...l, autonomy: cfg } : l))
-  return serializeDraft(draft, { keepAgentConfig: true })
+  return serializeDraft(draft)
 }

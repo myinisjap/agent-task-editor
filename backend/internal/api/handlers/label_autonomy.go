@@ -144,7 +144,7 @@ type yamlAutonomy struct {
 // resolveYAMLAutonomy converts and validates a YAML label's autonomy block.
 func resolveYAMLAutonomy(l yamlLabel, isGate bool) (autonomy.Config, error) {
 	if l.Autonomy == nil {
-		return resolveLabelAutonomy(l.Name, nil, isGate, l.DesignGate)
+		return resolveLabelAutonomy(l.Name, nil, isGate, l.DesignGate != nil && *l.DesignGate)
 	}
 	cfg := autonomy.Config{Mode: autonomy.Mode(l.Autonomy.Mode), AskOn: l.Autonomy.AskOn, HoldSeconds: autonomy.DefaultHoldSeconds, MaxCostUSD: l.Autonomy.MaxCostUSD}
 	if l.Autonomy.Hold != "" {
@@ -154,7 +154,7 @@ func resolveYAMLAutonomy(l yamlLabel, isGate bool) (autonomy.Config, error) {
 		}
 		cfg.HoldSeconds = sec
 	}
-	return resolveLabelAutonomy(l.Name, &cfg, isGate, l.DesignGate)
+	return resolveLabelAutonomy(l.Name, &cfg, isGate, l.DesignGate != nil && *l.DesignGate)
 }
 
 // yamlGateSet computes gate-ness over a submitted YAML workflow.
