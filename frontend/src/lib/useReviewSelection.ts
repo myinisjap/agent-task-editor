@@ -17,6 +17,8 @@ export function useReviewSelection(flat: InboxEntry[], loaded: boolean) {
   const locState = location.state
   // The last param value that matched an entry, and where it sat in the queue.
   const lastSel = useRef<{ param?: string; index: number }>({ index: 0 })
+  // Snapshot of the last matched entry, so the popup can still show it once it vanishes.
+  const lastEntry = useRef<InboxEntry | undefined>(undefined)
 
   const found = param ? flat.find((e) => entryKey(e) === param) ?? flat.find((e) => entryTaskId(e) === param) : undefined
   const selectedKey = found ? resolveSelection(flat, param) : undefined
@@ -48,6 +50,7 @@ export function useReviewSelection(flat: InboxEntry[], loaded: boolean) {
   useEffect(() => {
     if (found) {
       lastSel.current = { param: param ?? undefined, index: flat.indexOf(found) }
+      lastEntry.current = found
       return
     }
     if (!loaded) return
@@ -59,15 +62,14 @@ export function useReviewSelection(flat: InboxEntry[], loaded: boolean) {
     }
     if (!param) return
     if (lastSel.current.param === param) {
-      // Resolved earlier and now gone: move to the neighbour at its old index (empty queue: the popup shows All clear).
-      if (flat.length > 0) {
-        move(entryKey(flat[Math.min(lastSel.current.index, flat.length - 1)]))
-      }
+      // Resolved elsewhere: stay on it (the popup shows a "resolved elsewhere" notice).
+      // The selection only ever changes by the user's own action.
       return
     }
     // Never matched an entry: drop the param and don't open.
     setParams((p) => { p.delete('task'); return p }, { replace: true })
   }, [found, flat, loaded, param, review, move, setParams])
 
-  return { selectedKey, isOpen, openKey, move, close }
+  const nextAfterVanished = vanished && flat.length > 0 ? entryKey(flat[Math.min(lastSel.current.index, flat.length - 1)]) : undefined
+  return { selectedKey, isOpen, openKey, move, close, vanished, vanishedEntry: vanished ? lastEntry.current : undefined, nextAfterVanished }
 }

@@ -5012,6 +5012,9 @@ paths:
               type: object
               properties:
                 note: { type: string }
+                expected_label:
+                  type: string
+                  description: Optional. Refuse with 409 if the task is no longer on this label.
       responses:
         "200":
           content:
@@ -5025,6 +5028,8 @@ paths:
           description: >
             An agent run on this task is `pending` (claimed but not yet
             started) or `running`. Cancel the run before approving.
+            Also returned when `expected_label` was given and the task is no
+            longer on it (nothing changed).
 
   /tasks/{id}/reject:
      post:
@@ -5042,6 +5047,9 @@ paths:
                properties:
                  note:     { type: string }
                  to_label: { type: string }
+                 expected_label:
+                   type: string
+                   description: Optional. Refuse with 409 if the task is no longer on this label.
        responses:
          "200":
            content:
@@ -5051,6 +5059,8 @@ paths:
            description: >
              An agent run on this task is `pending` (claimed but not yet
              started) or `running`. Cancel the run before rejecting.
+             Also returned when `expected_label` was given and the task is no
+             longer on it (nothing changed).
 
   /tasks/{id}/notes:
     patch:

@@ -35,7 +35,7 @@ export default function HomePage() {
   const needsMeLoaded = useNeedsMeStore((st) => st.loaded)
   const effectsLoaded = useInboxStore((st) => st.loaded)
   const healthLoaded = useHealthStore((st) => st.loaded)
-  const { selectedKey, isOpen, openKey, move, close } = useReviewSelection(flat, needsMeLoaded && effectsLoaded && healthLoaded)
+  const { selectedKey, isOpen, openKey, move, close, vanished, vanishedEntry, nextAfterVanished } = useReviewSelection(flat, needsMeLoaded && effectsLoaded && healthLoaded)
   const openerKey = useRef<string | undefined>(undefined)
   const wasOpen = useRef(false)
   const refreshNeedsMe = useNeedsMeStore((st) => st.refresh)
@@ -156,7 +156,7 @@ export default function HomePage() {
         )
       })()}
       {isOpen && (
-        <ReviewPopup flat={flat} selectedKey={selectedKey} onMove={move} onClose={close} workflows={workflows} />
+        <ReviewPopup flat={flat} selectedKey={selectedKey} onMove={move} onClose={close} workflows={workflows} vanished={vanished} vanishedEntry={vanishedEntry} nextKey={nextAfterVanished} />
       )}
 
       {!dash ? (
