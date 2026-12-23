@@ -195,6 +195,7 @@ func (h *TasksHandler) FollowUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.wakeDispatcher()
+	h.publishTaskCreated(task)
 	JSON(w, http.StatusCreated, h.withIntake(ctx, toTaskResponse(task), task))
 }
 

@@ -111,6 +111,7 @@ func (h *TasksHandler) SetAlwaysAsk(w http.ResponseWriter, r *http.Request) {
 	if body.AlwaysAsk {
 		recheckPendingAutonomy(id)
 	}
+	h.publishTaskUpdated(id)
 	JSON(w, http.StatusOK, toTaskResponse(task))
 }
 

@@ -12,7 +12,7 @@ import TaskBoard from '../components/board/TaskBoard'
 import BoardFilterSheet, { TASK_TYPES, GIT_STATES } from '../components/board/BoardFilterSheet'
 import NewTaskModal from '../components/board/NewTaskModal'
 import OnboardingChecklist from '../components/board/OnboardingChecklist'
-import { api, type BulkAction, type BulkResult, type Task, type TaskCost } from '../api/client'
+import { api, ApiError, type BulkAction, type BulkResult, type Task, type TaskCost } from '../api/client'
 import { wsClient } from '../api/ws'
 import HelpModal from '../components/shared/HelpModal'
 import { Button, Icon, PageFrame } from '../components/ui'
@@ -39,7 +39,9 @@ const REFETCH_COALESCE_THRESHOLD = 3
 
 export default function BoardPage() {
   const tasks = useTasksStore((s) => s.tasks)
-  const loading = useTasksStore((s) => s.loading)
+  const loaded = useTasksStore((s) => s.loaded)
+  const loadError = useTasksStore((s) => s.error)
+  const removeTask = useTasksStore((s) => s.remove)
   const fetchTasks = useTasksStore((s) => s.fetch)
   const upsert = useTasksStore((s) => s.upsert)
   const { workflows, fetch: fetchWorkflows, setSelectedId, active } = useWorkflowStore()
@@ -144,6 +146,8 @@ export default function BoardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showArchived])
 
+  const retryLoad = () => fetchTasks(showArchived ? { archived: 'all' } : undefined)
+
   useEffect(() => {
     fetchWorkflows()
     fetchRepos()
@@ -181,7 +185,10 @@ export default function BoardPage() {
     if (ids.length === 0) return
     if (ids.length <= REFETCH_COALESCE_THRESHOLD) {
       for (const id of ids) {
-        api.tasks.get(id).then(upsert).catch(() => {})
+        api.tasks.get(id).then(upsert).catch((e) => {
+          // The task no longer exists (deleted in another tab, or by MCP).
+          if (e instanceof ApiError && e.status === 404) removeTask(id)
+        })
       }
     } else {
       // Above the threshold, a single list refresh is cheaper than N
@@ -214,6 +221,28 @@ export default function BoardPage() {
         const taskId = event.type === 'task.created' ? event.payload.id : event.payload.task_id
         pendingRefetchIdsRef.current.add(taskId)
         flushPendingRefetches()
+      }
+      if (event.type === 'task.deleted') {
+        const id = event.payload.id
+        removeTask(id)
+        pendingRefetchIdsRef.current.delete(id)
+        const without = <T,>(prev: Set<T>, v: T) => {
+          if (!prev.has(v)) return prev
+          const next = new Set(prev)
+          next.delete(v)
+          return next
+        }
+        setSelectedIds((prev) => without(prev, id))
+        setRunningTaskIds((prev) => without(prev, id))
+        setVerifyingTaskIds((prev) => without(prev, id))
+        setCostWarnedTaskIds((prev) => without(prev, id))
+        setRateLimitedTaskIds((prev) => {
+          if (!prev.has(id)) return prev
+          const next = new Map(prev)
+          next.delete(id)
+          return next
+        })
+        setDuplicateSource((prev) => (prev?.id === id ? null : prev))
       }
       if (event.type === 'task.verification') {
         const id = event.payload.task_id
@@ -334,7 +363,7 @@ export default function BoardPage() {
     })
     return off
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [upsert, showArchived])
+  }, [upsert, removeTask, showArchived])
 
   // Clear the WS-derived "running" set whenever the connection drops so a
   // missed task.agent_done can't leave a permanently-stuck pulse dot. Once
@@ -750,14 +779,25 @@ export default function BoardPage() {
         />
       )}
 
-      {loading ? (
+      {!loaded && loadError ? (
+        <div role="alert" className="flex items-center gap-3 text-sm text-danger">
+          <span>Couldn't load the board: {loadError}</span>
+          <button type="button" className="px-2 py-1 rounded border border-border text-fg" onClick={retryLoad}>Retry</button>
+        </div>
+      ) : !loaded ? (
         <div className="text-fg-muted text-sm">Loading…</div>
       ) : labels.length === 0 ? (
         <div className="text-fg-subtle text-sm">
           No workflow configured. Add a repo and workflow first.
         </div>
       ) : (
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 flex flex-col">
+          {loadError && (
+            <div role="alert" className="flex items-center gap-3 text-xs text-danger mb-2">
+              <span>Couldn't refresh the board</span>
+              <button type="button" className="underline" onClick={retryLoad}>Retry</button>
+            </div>
+          )}
           <TaskBoard
             labels={labels}
             tasks={filteredTasks}

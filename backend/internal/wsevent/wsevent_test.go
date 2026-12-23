@@ -123,6 +123,7 @@ func TestPayloadsMatchOpenAPI(t *testing.T) {
 		{TypeTaskSubtaskConflict, TaskSubtaskConflict{TaskID: "t", ParentID: "p", Files: []string{"f"}}, TaskSubtaskConflict{Files: []string{}}},
 		{TypeTaskSourceCommentAdded, TaskSourceCommentAdded{TaskID: "t", CommentID: "c"}, TaskSourceCommentAdded{}},
 		{TypeTaskCreated, TaskCreated{ID: "i", Title: "t", Label: "l", RepoID: "r", Source: &src, SourceRef: &ref, ParentID: "p"}, TaskCreated{}},
+		{TypeTaskDeleted, TaskDeleted{ID: "i"}, TaskDeleted{}},
 		{TypeTaskCreatedBulk, TaskCreatedBulk{RepoID: "r", Source: "s", Count: 1, IDs: []string{"i"}}, TaskCreatedBulk{IDs: []string{}}},
 		{TypeRepoCloneDone, RepoClone{RepoID: "r", CloneStatus: "ready", CloneError: ""}, RepoClone{}},
 		{TypeRepoCloneFailed, RepoClone{RepoID: "r", CloneStatus: "error", CloneError: "e"}, RepoClone{}},

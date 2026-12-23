@@ -950,6 +950,7 @@ func (im *Importer) applyGoneAction(ctx context.Context, repo gen.Repo, task gen
 			log.Warn("issue import: archive gone task failed", "task_id", task.ID, "err", err)
 			return true
 		}
+		im.hub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: task.ID})
 		log.Info("issue import: archived gone task", "task_id", task.ID)
 	case "move":
 		if activeRun {
