@@ -32,7 +32,8 @@ become an XSS vector (#142).
 - Auto-clone (`POST /repos` with only `remote_url`) is asynchronous: 201 with
   `clone_status: cloning`, clone in a goroutine under a detached 30-minute
   context (not the request context, because of the server's 60s
-  `WriteTimeout`), then `repo.clone_done`/`repo.clone_failed`.
+  `WriteTimeout`), then `repo.clone_done`/`repo.clone_failed`. The outcome is written
+  with a fresh context, so a timeout is still recorded.
 
 ## Consequences
 

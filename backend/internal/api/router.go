@@ -199,6 +199,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 	if deps.VerifyTry != nil {
 		reposH.SetVerifyTry(deps.VerifyTry)
 	}
+	if deps.DispatchWaker != nil {
+		reposH.SetDispatchWaker(deps.DispatchWaker)
+	}
 	reviewH := handlers.NewReviewCommentsHandler(q)
 	templatesH := handlers.NewTemplatesHandler(q)
 	lessonsH := handlers.NewLessonsHandler(q)
@@ -586,6 +589,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Get("/repos/{id}", reposH.Get)
 			r.Patch("/repos/{id}", reposH.Update)
 			r.Delete("/repos/{id}", reposH.Delete)
+			r.Post("/repos/{id}/clone/retry", reposH.RetryClone)
 			r.Get("/repos/{id}/tree", reposH.Tree)
 			r.Post("/repos/{id}/runtime/detect", reposH.Detect)
 			r.Post("/repos/{id}/verify/try", reposH.TryVerify)

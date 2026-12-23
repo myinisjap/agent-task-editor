@@ -454,9 +454,10 @@ should do a single task-list/board refresh rather than fetching each id.
 ```
 
 ### `repo.clone_done`
-An async repo clone (started by `POST /repos` with an `isClone` request)
-finished successfully. The `ReposPage` listens for this to stop showing its
-cloning spinner and refresh the repo list/state.
+An async repo clone (started by `POST /repos` without a `path`, or by
+`POST /repos/{id}/clone/retry`) finished successfully. The Repos page flips the
+card from "Cloning…" to ready, and waiting tasks start. After a reconnect
+(`resync`) the page refetches the list instead.
 
 ```json
 {
@@ -470,8 +471,10 @@ cloning spinner and refresh the repo list/state.
 ```
 
 ### `repo.clone_failed`
-An async repo clone failed. Same purpose as `repo.clone_done` — the
-`ReposPage` uses this to stop the spinner and surface the error.
+An async repo clone failed, timed out, or hit an existing folder. The Repos
+page shows "Clone failed" with `clone_error` and a Retry clone button.
+Credentials in URLs are redacted from `clone_error`. Removing a repo during
+its clone publishes nothing.
 
 ```json
 {

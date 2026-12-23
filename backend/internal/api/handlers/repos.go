@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
@@ -40,11 +41,19 @@ type ReposHandler struct {
 	repoBaseDir string // host-side base dir; paths under it are rewritten to /repos inside the container
 	pub         RepoEventPublisher
 	verifyTry   VerifyTryService
+	waker       DispatchWaker
+
+	cloneMu sync.Mutex
+	clones  map[string]*cloneJob // running background clones by repo id
 }
 
 func NewReposHandler(q *gen.Queries, repoBaseDir string, pub RepoEventPublisher) *ReposHandler {
-	return &ReposHandler{q: q, repoBaseDir: repoBaseDir, pub: pub}
+	return &ReposHandler{q: q, repoBaseDir: repoBaseDir, pub: pub, clones: map[string]*cloneJob{}}
 }
+
+// SetDispatchWaker wires the dispatcher wake used when a clone succeeds, so
+// tasks waiting on the repo start without waiting for the next tick.
+func (h *ReposHandler) SetDispatchWaker(w DispatchWaker) { h.waker = w }
 
 // List returns a page of repos, newest first. Query parameters:
 //   - limit: page size (default 200, capped at 500)
@@ -329,7 +338,7 @@ func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isClone {
-		h.startAsyncClone(r, &repo, remoteURL, body.Path)
+		h.beginCreateClone(r, &repo, remoteURL, body.Path)
 	} else {
 		setClaudeTrust(r.Context(), body.Path)
 	}
@@ -337,57 +346,6 @@ func (h *ReposHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.prewarmRuntime(repo.ID, repo.Path, runtimeLanguages)
 	}
 	JSON(w, http.StatusCreated, newRepoResponse(repo))
-}
-
-// resolveCloneDestination validates the auto-clone inputs and derives the clone
-// destination path under repoBaseDir. It writes the 400 response and returns
-// ok=false on the first violation.
-func (h *ReposHandler) resolveCloneDestination(w http.ResponseWriter, remoteURL, name string) (destPath string, ok bool) {
-	if remoteURL == "" {
-		Err(w, http.StatusBadRequest, "path or remote_url is required")
-		return "", false
-	}
-	if h.repoBaseDir == "" {
-		Err(w, http.StatusBadRequest, "repo_base_dir must be configured on the server to enable auto-cloning")
-		return "", false
-	}
-
-	// Derive the clone destination from the parsed name (org/repo) or fall back
-	// to the last path segment of the remote URL.
-	cloneSubdir := name
-	if cloneSubdir == "" {
-		// Name not yet known; use last segment of URL as subdir.
-		seg := remoteURL[strings.LastIndex(remoteURL, "/")+1:]
-		cloneSubdir = strings.TrimSuffix(seg, ".git")
-	}
-	destPath = filepath.Join(h.repoBaseDir, cloneSubdir)
-
-	// Validate destPath is within repoBaseDir BEFORE any filesystem operations
-	// to prevent path traversal via a crafted name or URL segment (e.g. "../../etc").
-	// The destination doesn't exist yet, so this is a lexical (cleaned-path)
-	// check; withinBaseDir's symlink resolution is for already-existing paths.
-	cleanDest := filepath.Clean(destPath)
-	cleanBase := filepath.Clean(h.repoBaseDir)
-	sep := string(os.PathSeparator)
-	if cleanDest != cleanBase && !strings.HasPrefix(cleanDest+sep, cleanBase+sep) {
-		Err(w, http.StatusBadRequest, "derived clone path is outside the allowed base directory")
-		return "", false
-	}
-
-	// Only allow https:// and git@ schemes to avoid unexpected behaviour.
-	if !strings.HasPrefix(remoteURL, "https://") && !strings.HasPrefix(remoteURL, "git@") {
-		Err(w, http.StatusBadRequest, "remote_url must use https:// or git@ scheme")
-		return "", false
-	}
-
-	// Refuse to clone over an existing directory — the async clone would fail
-	// anyway, and this keeps the error synchronous and clear.
-	if _, err := os.Stat(destPath); err == nil {
-		Err(w, http.StatusBadRequest, "clone destination already exists")
-		return "", false
-	}
-
-	return destPath, true
 }
 
 // validateExistingRepoPath enforces the base-dir restriction (resolving symlinks,
@@ -574,66 +532,6 @@ func resolveRuntimeLanguages(w http.ResponseWriter, pins []runtime.Pin) (resolve
 		return "", false
 	}
 	return string(encoded), true
-}
-
-// startAsyncClone marks the freshly-created repo row 'cloning' and kicks off the
-// background clone. Runs in the background so a slow clone of a large repo doesn't
-// exceed the server's WriteTimeout and get cut off mid-clone. The UI shows a
-// spinner and refreshes on the repo.clone_done / repo.clone_failed WS event.
-func (h *ReposHandler) startAsyncClone(r *http.Request, repo *gen.Repo, remoteURL, destPath string) {
-	if err := h.q.SetRepoCloneStatus(r.Context(), gen.SetRepoCloneStatusParams{
-		CloneStatus: "cloning",
-		CloneError:  "",
-		ID:          repo.ID,
-	}); err != nil {
-		middleware.LoggerFromContext(r.Context()).Warn("failed to mark repo cloning", "repo_id", repo.ID, "err", err)
-	}
-	repo.CloneStatus = "cloning"
-	go h.cloneRepoAsync(repo.ID, remoteURL, destPath)
-}
-
-// cloneRepoAsync performs the git clone for an auto-cloned repo outside the HTTP
-// request. On success it marks the repo 'ready' and records claude trust; on
-// failure it records the error, removes the partial clone directory (so a retry
-// can reuse the path), and marks the repo 'error'. Either way it publishes a WS
-// event so connected boards refresh.
-func (h *ReposHandler) cloneRepoAsync(repoID, remoteURL, destPath string) {
-	// Detached from any request context; a generous ceiling guards against a
-	// clone that hangs indefinitely.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-
-	fail := func(msg string) {
-		_ = os.RemoveAll(destPath) // best-effort partial-clone cleanup
-		if err := h.q.SetRepoCloneStatus(ctx, gen.SetRepoCloneStatusParams{
-			CloneStatus: "error",
-			CloneError:  msg,
-			ID:          repoID,
-		}); err != nil {
-			slog.Warn("cloneRepoAsync: mark error", "repo_id", repoID, "err", err)
-		}
-		h.publishRepoEvent(wsevent.TypeRepoCloneFailed, repoID, "error", msg)
-	}
-
-	// Create parent directory structure (e.g. repoBaseDir/org/).
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
-		fail(fmt.Sprintf("failed to create parent directory: %v", err))
-		return
-	}
-	if out, err := gitcmd.Combined(ctx, "", "clone", remoteURL, destPath); err != nil {
-		fail(fmt.Sprintf("git clone failed: %s", strings.TrimSpace(string(out))))
-		return
-	}
-
-	if err := h.q.SetRepoCloneStatus(ctx, gen.SetRepoCloneStatusParams{
-		CloneStatus: "ready",
-		CloneError:  "",
-		ID:          repoID,
-	}); err != nil {
-		slog.Warn("cloneRepoAsync: mark ready", "repo_id", repoID, "err", err)
-	}
-	setClaudeTrust(ctx, destPath)
-	h.publishRepoEvent(wsevent.TypeRepoCloneDone, repoID, "ready", "")
 }
 
 // publishRepoEvent broadcasts a repo clone lifecycle event to WS clients.
@@ -972,16 +870,17 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Enforce base-dir restriction when configured.
-	if h.repoBaseDir != "" && !withinBaseDir(path, h.repoBaseDir) {
-		Err(w, http.StatusBadRequest, "repo path is outside the allowed base directory")
-		return
-	}
-
-	// Verify the path is still a valid git repository.
-	if err := gitcmd.Run(r.Context(), path, "rev-parse", "--git-dir"); err != nil {
-		Err(w, http.StatusBadRequest, "path is not a git repository")
-		return
+	// The path is only validated when it changes, so a repo whose clone failed
+	// (path missing) can still have its other settings edited.
+	if path != existing.Path {
+		if h.repoBaseDir != "" && !withinBaseDir(path, h.repoBaseDir) {
+			Err(w, http.StatusBadRequest, "repo path is outside the allowed base directory")
+			return
+		}
+		if err := gitcmd.Run(r.Context(), path, "rev-parse", "--git-dir"); err != nil {
+			Err(w, http.StatusBadRequest, "path is not a git repository")
+			return
+		}
 	}
 
 	repo, err := h.q.UpdateRepo(r.Context(), gen.UpdateRepoParams{
@@ -1048,8 +947,10 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	setClaudeTrust(r.Context(), path)
-	if runtimeChanged && runtimeLanguages != "" {
+	if existing.CloneStatus == "ready" {
+		setClaudeTrust(r.Context(), path)
+	}
+	if runtimeChanged && runtimeLanguages != "" && existing.CloneStatus == "ready" {
 		h.prewarmRuntime(repo.ID, repo.Path, runtimeLanguages)
 	}
 	JSON(w, http.StatusOK, newRepoResponse(repo))
@@ -1061,7 +962,8 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 // would otherwise surface as a raw 500 "FOREIGN KEY constraint failed".
 func (h *ReposHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if _, err := h.q.GetRepo(r.Context(), id); err != nil {
+	existing, err := h.q.GetRepo(r.Context(), id)
+	if err != nil {
 		Err(w, http.StatusNotFound, "repo not found")
 		return
 	}
@@ -1071,6 +973,15 @@ func (h *ReposHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	} else if n > 0 {
 		Err(w, http.StatusConflict, fmt.Sprintf("repo is used by %d task(s)", n))
 		return
+	}
+	// Removing a repo stops its clone; the scratch dir is ours to delete, the
+	// destination folder is never touched.
+	h.cancelClone(id)
+	if h.repoBaseDir != "" {
+		tmp := filepath.Clean(gitcmd.CloneTempDir(existing.Path, id))
+		if strings.HasPrefix(tmp, filepath.Clean(h.repoBaseDir)+string(os.PathSeparator)) {
+			_ = os.RemoveAll(tmp)
+		}
 	}
 	if err := h.q.DeleteRepo(r.Context(), id); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -1119,6 +1030,10 @@ func (h *ReposHandler) Detect(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "repo not found")
 		return
 	}
+	if repoNotReady(repo) {
+		Err(w, http.StatusConflict, repoNotReadyMsg)
+		return
+	}
 	suggestions := runtime.Detect(repo.Path)
 	if suggestions == nil {
 		suggestions = []runtime.Suggestion{}
@@ -1134,6 +1049,10 @@ func (h *ReposHandler) SuggestVerify(w http.ResponseWriter, r *http.Request) {
 	repo, err := h.q.GetRepo(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	if repoNotReady(repo) {
+		Err(w, http.StatusConflict, repoNotReadyMsg)
 		return
 	}
 	JSON(w, http.StatusOK, map[string]any{"suggestions": verifysuggest.Suggest(r.Context(), repo.Path, maxVerifyCommandLen)})
@@ -1439,8 +1358,8 @@ func (h *ReposHandler) TryVerify(w http.ResponseWriter, r *http.Request) {
 		}
 		secs = *body.TimeoutSeconds
 	}
-	if repo.CloneStatus != "ready" || !gitcmd.DirExists(repo.Path) {
-		Err(w, http.StatusConflict, "repo is not ready (clone incomplete or path missing)")
+	if repoNotReady(repo) || !gitcmd.DirExists(repo.Path) {
+		Err(w, http.StatusConflict, repoNotReadyMsg)
 		return
 	}
 	if h.verifyTry == nil {

@@ -654,3 +654,40 @@ func TestBlockReasonResolver_CheckRateLimited_Credits(t *testing.T) {
 		t.Errorf("want cfgB chosen, got %v / %+v", cand, reason)
 	}
 }
+
+func TestBlockReasonResolver_RepoNotReady_HeldThenReleased(t *testing.T) {
+	ctx := context.Background()
+	f := newBlockReasonFixture(t)
+	f.createEnabledConfig(t, "ready")
+	task := f.newTask(t, "ready")
+	r := NewBlockReasonResolver(f.q, nil, nil, nil)
+
+	for _, tc := range []struct{ status, errMsg, wantMsg string }{
+		{"cloning", "", "repo is still cloning"},
+		{"error", "git clone failed: nope", "repo clone failed: git clone failed: nope"},
+	} {
+		if err := f.q.SetRepoCloneStatus(ctx, gen.SetRepoCloneStatusParams{CloneStatus: tc.status, CloneError: tc.errMsg, ID: f.repoID}); err != nil {
+			t.Fatal(err)
+		}
+		reason := resolveOne(t, r, task)
+		if reason == nil || reason.Code != BlockRepoNotReady || !strings.HasPrefix(reason.Message, tc.wantMsg) {
+			t.Fatalf("%s: got %+v", tc.status, reason)
+		}
+		// The dispatcher holds the task too: it returns before touching the
+		// pool (nil here) and starts no run.
+		d := &Dispatcher{q: f.q}
+		d.dispatch(ctx, task, nil, usagePools{}, nil, map[string]int64{}, nil)
+		var runs int
+		_ = f.db.QueryRow(`SELECT COUNT(*) FROM agent_runs WHERE task_id = ?`, task.ID).Scan(&runs)
+		if runs != 0 {
+			t.Fatalf("%s: a run was started on a repo that is not ready", tc.status)
+		}
+	}
+
+	if err := f.q.SetRepoCloneStatus(ctx, gen.SetRepoCloneStatusParams{CloneStatus: "ready", ID: f.repoID}); err != nil {
+		t.Fatal(err)
+	}
+	if reason := resolveOne(t, r, task); reason != nil && reason.Code == BlockRepoNotReady {
+		t.Fatalf("still blocked after the clone succeeded: %+v", reason)
+	}
+}

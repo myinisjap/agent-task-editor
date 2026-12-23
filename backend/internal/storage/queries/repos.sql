@@ -21,7 +21,7 @@ LIMIT ?2;
 SELECT * FROM repos WHERE id = ?;
 
 -- name: ListIssueSyncRepos :many
-SELECT * FROM repos WHERE issue_sync_enabled != 0 ORDER BY created_at DESC;
+SELECT * FROM repos WHERE issue_sync_enabled != 0 AND clone_status = 'ready' ORDER BY created_at DESC;
 
 -- name: CreateRepo :one
 INSERT INTO repos (id, name, path, remote_url, workflow_id, issue_sync_enabled, issue_sync_label, issue_writeback_enabled, pr_review_auto_transition_enabled, issue_sync_update_policy, issue_sync_gone_action, issue_sync_gone_label, issue_comment_sync_enabled, max_concurrent_runs, issue_writeback_label, runtime_languages, verify_command, verify_timeout_seconds, preview_command, preview_routes, preview_paths_glob, auto_merge_mode, auto_merge_method, auto_merge_without_approval)
@@ -38,6 +38,23 @@ RETURNING *;
 UPDATE repos
 SET clone_status = ?, clone_error = ?
 WHERE id = ?;
+
+-- name: ClaimRepoCloneRetry :execrows
+-- Atomically move a failed repo back to 'cloning' (optionally with a corrected
+-- remote_url). Zero rows affected means another retry already claimed it, or
+-- the repo is not in the 'error' state.
+UPDATE repos
+SET clone_status = 'cloning', clone_error = '', remote_url = ?2
+WHERE id = ?1 AND clone_status = 'error';
+
+-- name: FailInterruptedClones :many
+-- Startup recovery: a clone cannot survive a server restart, so any repo still
+-- 'cloning' is marked failed. Returns id and path so the caller can remove the
+-- clone's scratch directory.
+UPDATE repos
+SET clone_status = 'error', clone_error = 'clone was interrupted by a server restart; use Retry clone'
+WHERE clone_status = 'cloning'
+RETURNING id, path;
 
 -- name: DeleteRepo :exec
 DELETE FROM repos WHERE id = ?;

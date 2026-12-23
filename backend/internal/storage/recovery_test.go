@@ -202,3 +202,67 @@ func TestRecoverInterruptedRuns_ClearsFinalizing(t *testing.T) {
 		t.Errorf("lock not cleared: %v err=%v", active, err)
 	}
 }
+
+func TestRecoverInterruptedClones(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	sq := db.SQL()
+	for _, q := range []string{
+		`INSERT INTO repos (id,name,path,clone_status) VALUES ('c1','a','/tmp/a','cloning')`,
+		`INSERT INTO repos (id,name,path,clone_status) VALUES ('c2','b','/tmp/b','ready')`,
+	} {
+		if _, err := sq.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := storage.RecoverInterruptedClones(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != "c1" || rows[0].Path != "/tmp/a" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	q := gen.New(sq)
+	r1, _ := q.GetRepo(ctx, "c1")
+	if r1.CloneStatus != "error" || r1.CloneError == "" {
+		t.Errorf("c1 = %q / %q", r1.CloneStatus, r1.CloneError)
+	}
+	r2, _ := q.GetRepo(ctx, "c2")
+	if r2.CloneStatus != "ready" {
+		t.Errorf("ready repo changed: %q", r2.CloneStatus)
+	}
+}
+
+// Import must skip repos that are not ready (cloning or failed).
+func TestListIssueSyncRepos_SkipsNotReady(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "i.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	sq := db.SQL()
+	for _, q := range []string{
+		`INSERT INTO repos (id,name,path,issue_sync_enabled,clone_status) VALUES ('s1','a','/tmp/a',1,'error')`,
+		`INSERT INTO repos (id,name,path,issue_sync_enabled,clone_status) VALUES ('s2','b','/tmp/b',1,'cloning')`,
+		`INSERT INTO repos (id,name,path,issue_sync_enabled,clone_status) VALUES ('s3','c','/tmp/c',1,'ready')`,
+		`INSERT INTO repos (id,name,path,pr_review_enabled,remote_url,clone_status) VALUES ('p1','d','/tmp/d',1,'https://github.com/o/r','error')`,
+	} {
+		if _, err := sq.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := gen.New(sq)
+	repos, err := q.ListIssueSyncRepos(ctx)
+	if err != nil || len(repos) != 1 || repos[0].ID != "s3" {
+		t.Fatalf("ListIssueSyncRepos = %+v, %v", repos, err)
+	}
+	pr, err := q.ListPRReviewRepos(ctx)
+	if err != nil || len(pr) != 0 {
+		t.Fatalf("ListPRReviewRepos = %+v, %v", pr, err)
+	}
+}

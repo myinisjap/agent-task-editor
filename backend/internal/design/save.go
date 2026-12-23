@@ -311,17 +311,9 @@ func PushBranch(ctx context.Context, repoPath, branch string) error {
 	return nil
 }
 
-var credURL = regexp.MustCompile(`(https?://)[^/@\s]+@`)
-
 // SanitizeGitError redacts URL credentials and caps the length; use it for
 // every stored save_error.
-func SanitizeGitError(s string) string {
-	s = strings.TrimSpace(credURL.ReplaceAllString(s, "${1}***@"))
-	if len(s) > 500 {
-		s = strings.ToValidUTF8(s[:500], "") + "…"
-	}
-	return s
-}
+func SanitizeGitError(s string) string { return gitcmd.SanitizeError(s) }
 
 // PRBody is the docs PR description.
 func PRBody(taskID, title string, rev int64, files []string) string {

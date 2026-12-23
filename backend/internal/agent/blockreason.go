@@ -36,6 +36,7 @@ const (
 	BlockRetryBackoff     = "retry_backoff"
 	BlockNoConfig         = "no_config"
 	BlockRepoConcurrency  = "repo_concurrency"
+	BlockRepoNotReady     = "repo_not_ready"
 	BlockRateLimited      = "rate_limited"
 	BlockCreditLimit      = "credit_limit"
 	BlockCostBudget       = "cost_budget"
@@ -273,6 +274,10 @@ func (r *BlockReasonResolver) resolveOne(ctx context.Context, t gen.Task, state 
 	if reason := r.checkRetryBackoff(t); reason != nil {
 		return reason
 	}
+	// Mirrors the dispatcher, which checks the repo before matching configs.
+	if reason := r.checkRepoNotReady(t, state); reason != nil {
+		return reason
+	}
 
 	matches := matchConfigs(state.configs, t.Label)
 	if len(matches) == 0 {
@@ -397,6 +402,24 @@ func (r *BlockReasonResolver) checkRetryBackoff(t gen.Task) *BlockReason {
 		Message:  msg,
 		ClearsAt: &clearsAt,
 		Detail:   map[string]int64{"retry_count": t.TransientRetryCount},
+	}
+}
+
+// checkRepoNotReady mirrors the clone_status gate in Dispatcher.dispatch: a
+// repo that is still cloning, or whose clone failed, has no checkout to run in.
+func (r *BlockReasonResolver) checkRepoNotReady(t gen.Task, state *blockSharedState) *BlockReason {
+	repo, ok := state.repos[t.RepoID]
+	if !ok || repo.CloneStatus == "ready" {
+		return nil
+	}
+	msg := "repo is still cloning"
+	if repo.CloneStatus == "error" {
+		msg = fmt.Sprintf("repo clone failed: %s — retry the clone on the Repos page", repo.CloneError)
+	}
+	return &BlockReason{
+		Code:    BlockRepoNotReady,
+		Message: msg,
+		Detail:  map[string]string{"clone_status": repo.CloneStatus, "clone_error": repo.CloneError},
 	}
 }
 

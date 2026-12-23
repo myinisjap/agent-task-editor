@@ -71,6 +71,8 @@ instance.
 
 ## Enabling it
 
+Repos whose clone is not finished (still cloning, or failed) are skipped by issue import and PR review ingest until the clone succeeds.
+
 Issue sync is configured **per repo** (Repos page in the UI, or the REST
 API):
 

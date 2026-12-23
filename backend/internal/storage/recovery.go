@@ -1,6 +1,10 @@
 package storage
 
-import "context"
+import (
+	"context"
+
+	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
+)
 
 // RecoverInterruptedRuns is the boot-time sweep for runs the previous process
 // never finished (crash, SIGKILL after the drain window, power loss). Every
@@ -36,4 +40,11 @@ func RecoverInterruptedRuns(ctx context.Context, db *DB) (int64, error) {
 		return n, err
 	}
 	return n, nil
+}
+
+// RecoverInterruptedClones marks every repo still 'cloning' as failed: a clone
+// runs inside the server process, so none can have survived a restart. The
+// returned rows (id, path) let the caller remove each clone's scratch dir.
+func RecoverInterruptedClones(ctx context.Context, db *DB) ([]gen.FailInterruptedClonesRow, error) {
+	return gen.New(db.SQL()).FailInterruptedClones(ctx)
 }
