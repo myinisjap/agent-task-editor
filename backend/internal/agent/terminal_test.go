@@ -20,7 +20,7 @@ func terminalTestHandler(t *testing.T, m *TerminalManager, sessionID, repoDir st
 	// Swap the command builder to launch an interactive shell with no prompt/rc
 	// noise. Restored after the test via t.Cleanup.
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) {
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) {
 		return "sh", nil, nil
 	}
 	t.Cleanup(func() { buildTerminalCommand = orig })
@@ -41,23 +41,27 @@ func terminalTestHandler(t *testing.T, m *TerminalManager, sessionID, repoDir st
 func TestTerminalCommand(t *testing.T) {
 	cases := []struct {
 		provider string
-		resume   bool
+		rs       resumeSpec
 		wantName string
 		wantArgs []string
 		wantErr  bool
 	}{
-		{"claude", false, "claude", nil, false},
-		{"claude", true, "claude", []string{"--continue"}, false},
-		{"codex_cli", true, "codex", []string{"-c", "check_for_update_on_startup=false", "resume", "--last"}, false}, // subcommand
-		{"qwen_code", true, "qwen", []string{"--continue"}, false},
-		{"opencode", true, "opencode", []string{"--continue"}, false},
-		{"antigravity", true, "agy", nil, false}, // resume ignored (unverified)
-		{"antigravity", false, "agy", nil, false},
-		{"anthropic", false, "", nil, true}, // API provider: no terminal
-		{"bogus", false, "", nil, true},
+		{"claude", resumeSpec{}, "claude", nil, false},
+		{"claude", resumeSpec{Resume: true}, "claude", nil, false}, // never --continue
+		{"claude", resumeSpec{SessionID: "x"}, "claude", []string{"--resume", "x"}, false},
+		{"claude", resumeSpec{NewSessionID: "y"}, "claude", []string{"--session-id", "y"}, false},
+		{"codex_cli", resumeSpec{Resume: true}, "codex", []string{"-c", "check_for_update_on_startup=false", "resume", "--last"}, false}, // subcommand
+		{"qwen_code", resumeSpec{Resume: true}, "qwen", []string{"--continue"}, false},
+		{"opencode", resumeSpec{SessionID: "s"}, "opencode", []string{"--session", "s"}, false},
+		{"opencode", resumeSpec{}, "opencode", nil, false},
+		{"opencode", resumeSpec{Resume: true}, "opencode", nil, false}, // never --continue
+		{"antigravity", resumeSpec{Resume: true}, "agy", nil, false},   // resume ignored (unverified)
+		{"antigravity", resumeSpec{Resume: false}, "agy", nil, false},
+		{"anthropic", resumeSpec{Resume: false}, "", nil, true}, // API provider: no terminal
+		{"bogus", resumeSpec{Resume: false}, "", nil, true},
 	}
 	for _, c := range cases {
-		name, args, err := terminalCommand(c.provider, "", c.resume)
+		name, args, err := terminalCommand(c.provider, "", c.rs)
 		if (err != nil) != c.wantErr {
 			t.Fatalf("%s: err=%v wantErr=%v", c.provider, err, c.wantErr)
 		}
@@ -170,7 +174,7 @@ func TestTerminalManager_ChatMCPInjectsEnv(t *testing.T) {
 	}
 
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -235,7 +239,7 @@ func TestTerminalManager_EnvAllowlistScopesSubprocessEnv(t *testing.T) {
 	}
 
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -290,7 +294,7 @@ func TestTerminalManager_MaxSessionsCapsNewSessionsOnly(t *testing.T) {
 	m := NewTerminalManager()
 	m.MaxSessions = 1
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -325,7 +329,7 @@ func TestTerminalManager_ReapIdleOnceStopsDetachedSessionsPastTimeout(t *testing
 	m := NewTerminalManager()
 	m.IdleTimeout = 50 * time.Millisecond
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -370,7 +374,7 @@ func TestTerminalManager_ReapIdleOnceStopsDetachedSessionsPastTimeout(t *testing
 func TestTerminalManager_ReapIdleOnceDisabledByDefault(t *testing.T) {
 	m := NewTerminalManager() // IdleTimeout left at its zero value
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -403,7 +407,7 @@ func TestTerminalManager_ReapIdleOnceDisabledByDefault(t *testing.T) {
 func TestTerminalManager_OutputPumpDeleteIsOwnerScoped(t *testing.T) {
 	m := NewTerminalManager()
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()
@@ -470,7 +474,7 @@ func TestTerminalManager_AttachUnblocksOnProcessExit(t *testing.T) {
 	defer m.Stop(sessionID)
 
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) {
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) {
 		return "sh", nil, nil
 	}
 	t.Cleanup(func() { buildTerminalCommand = orig })

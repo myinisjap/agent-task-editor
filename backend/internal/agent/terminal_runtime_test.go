@@ -301,7 +301,7 @@ func TestTerminalManager_Attach_NoPinsNeverWraps(t *testing.T) {
 	defer m.Stop(sessionID)
 
 	orig := buildTerminalCommand
-	buildTerminalCommand = func(_, _ string, _ bool) (string, []string, error) { return "sh", nil, nil }
+	buildTerminalCommand = func(_, _ string, _ resumeSpec) (string, []string, error) { return "sh", nil, nil }
 	t.Cleanup(func() { buildTerminalCommand = orig })
 
 	repoDir := t.TempDir()

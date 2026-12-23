@@ -123,8 +123,8 @@ var ErrTooManySessions = errors.New("too many concurrent terminal sessions")
 
 // Attach connects conn to the session's PTY, starting the process on first use.
 // It blocks until the connection closes (client disconnect or process exit),
-// then leaves the process running for the next attach. resume asks the CLI to
-// continue its most recent session in this cwd (used when the session has run
+// then leaves the process running for the next attach. resume means this chat has
+// launched before; it is resolved to the chat's own session (see resolveChatResume) (used when the session has run
 // before — i.e. after a process exit or backend restart); it's ignored when the
 // process is already live (in-uptime reconnect just reattaches).
 //
@@ -239,8 +239,8 @@ func (m *TerminalManager) isRunning(sessionID string) bool {
 }
 
 // ensure returns the running session, starting it if not present. When it must
-// start the process, resume asks the CLI to continue its most recent session in
-// this cwd (see Attach). pins (already prepared by Attach via
+// start the process, resume (this chat launched before) is resolved to this chat's own session
+// (see resolveChatResume). pins (already prepared by Attach via
 // prepareChatRuntime before this is called) wraps the launch command with
 // `mise x` exactly like providers.applyRuntime does for headless task runs —
 // see applyChatRuntime.
@@ -258,46 +258,28 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 		return nil, ErrTooManySessions
 	}
 
-	name, args, err := buildTerminalCommand(provider, model, resume)
-	if err != nil {
-		return nil, err
-	}
-
 	// Wire the board MCP tools into this session's CLI when configured. Failures
 	// are non-fatal: the chat still works, just without the create-task tools.
-	var extraEnv []string
+	var extraEnv, mcpArgs []string
 	var cleanup func()
 	if m.ChatMCP != nil {
-		mcpArgs, mcpEnv, cl, perr := m.ChatMCP(provider, sessionID, repoPath)
+		margs, mcpEnv, cl, perr := m.ChatMCP(provider, sessionID, repoPath)
 		if perr != nil {
 			slog.Warn("chat MCP provisioning failed; continuing without board tools", "session_id", sessionID, "err", perr)
 		} else {
-			args = append(args, mcpArgs...)
+			mcpArgs = margs
 			extraEnv = mcpEnv
 			cleanup = cl
 		}
 	}
-
-	// Wrap with `mise x` for any non-python pins, exactly like
-	// providers.applyRuntime does for headless task runs (mirrored here
-	// rather than shared, since providers imports agent and this package
-	// can't import providers back). A python pin instead prepends the
-	// chat-specific venv's bin/ to PATH (see prepareChatRuntime / chatVenvDir
-	// — never <repoPath>/.venv: that would live inside the user's own
-	// checkout across reconnects). A node pin gets the explicit-interpreter
-	// rewrite (see applyChatRuntime's doc comment) so claude/qwen's own CLI
-	// process still runs on the image's bundled node even while node/npm/npx
-	// inside the agent's Bash tool resolve to the pin.
-	name, args, runtimeEnv, venvBin, err := applyChatRuntime(pins, repoID, name, args)
-	if err != nil {
+	// Every error return after this point must release the MCP/settings state.
+	fail := func(err error) (*ptySession, error) {
 		if cleanup != nil {
 			cleanup()
 		}
-		return nil, fmt.Errorf("apply chat runtime: %w", err)
+		return nil, err
 	}
 
-	cmd := exec.Command(name, args...)
-	cmd.Dir = repoPath // ← run the CLI in the selected repo's worktree
 	// Base env: the provider's allowlisted subset of the backend's own
 	// environment (see EnvAllowlist doc comment / #321), not the full
 	// os.Environ() — a chat session's CLI has the same Bash access as a
@@ -317,7 +299,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	// disable color. xterm.js on the client is a 256-color/truecolor emulator, so
 	// these values are accurate. Set after the base env so they win over any
 	// inherited value.
-	cmd.Env = append(baseEnv, "TERM=xterm-256color", "COLORTERM=truecolor")
+	env := append(baseEnv, "TERM=xterm-256color", "COLORTERM=truecolor")
 	// Force-disabled per provider: each CLI's binary is pinned by a
 	// *_CLI_VERSION build arg in backend/Dockerfile, so a self-update mid-session
 	// would silently drift the running binary away from what's pinned — and
@@ -327,14 +309,14 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	// (see terminalCommand above) instead.
 	switch provider {
 	case "claude":
-		cmd.Env = append(cmd.Env, "DISABLE_AUTOUPDATER=1")
+		env = append(env, "DISABLE_AUTOUPDATER=1")
 	case "qwen_code":
 		// NO_UPDATE_NOTIFIER is never read by qwen (0.25.2/0.29.2); auto-update
 		// is the general.enableAutoUpdate setting, set via a system settings file.
 		if p, cl, werr := writeQwenChatSettings(); werr != nil {
 			slog.Warn("qwen chat settings failed; continuing without auto-update opt-out", "session_id", sessionID, "err", werr)
 		} else {
-			cmd.Env = append(cmd.Env, "QWEN_CODE_SYSTEM_SETTINGS_PATH="+p)
+			env = append(env, "QWEN_CODE_SYSTEM_SETTINGS_PATH="+p)
 			prev := cleanup
 			cleanup = func() {
 				cl()
@@ -344,13 +326,40 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 			}
 		}
 	case "opencode":
-		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1")
+		env = append(env, "OPENCODE_DISABLE_AUTOUPDATE=1")
 	case "antigravity":
 		// Must be exactly "true"; "1" still starts agy's updater.
-		cmd.Env = append(cmd.Env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+		env = append(env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	}
-	cmd.Env = append(cmd.Env, extraEnv...)
-	cmd.Env = append(cmd.Env, runtimeEnv...)
+	env = append(env, extraEnv...)
+
+	// Resolve the per-chat resume form (needs the final env so the lookup reads
+	// the same session store as the chat).
+	rs := resolveChatResume(provider, sessionID, repoPath, resume, env)
+	name, args, err := buildTerminalCommand(provider, model, rs)
+	if err != nil {
+		return fail(err)
+	}
+	args = append(args, mcpArgs...)
+
+	// Wrap with `mise x` for any non-python pins, exactly like
+	// providers.applyRuntime does for headless task runs (mirrored here
+	// rather than shared, since providers imports agent and this package
+	// can't import providers back). A python pin instead prepends the
+	// chat-specific venv's bin/ to PATH (see prepareChatRuntime / chatVenvDir
+	// — never <repoPath>/.venv: that would live inside the user's own
+	// checkout across reconnects). A node pin gets the explicit-interpreter
+	// rewrite (see applyChatRuntime's doc comment) so claude/qwen's own CLI
+	// process still runs on the image's bundled node even while node/npm/npx
+	// inside the agent's Bash tool resolve to the pin.
+	name, args, runtimeEnv, venvBin, err := applyChatRuntime(pins, repoID, name, args)
+	if err != nil {
+		return fail(fmt.Errorf("apply chat runtime: %w", err))
+	}
+
+	cmd := exec.Command(name, args...)
+	cmd.Dir = repoPath // ← run the CLI in the selected repo's worktree
+	cmd.Env = append(env, runtimeEnv...)
 	if venvBin != "" {
 		cmd.Env = prependChatPath(cmd.Env, venvBin)
 	}
@@ -367,10 +376,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 
 	tty, err := pty.Start(cmd)
 	if err != nil {
-		if cleanup != nil {
-			cleanup()
-		}
-		return nil, fmt.Errorf("start pty: %w", err)
+		return fail(fmt.Errorf("start pty: %w", err))
 	}
 
 	s := &ptySession{cmd: cmd, tty: tty, done: make(chan struct{}), cleanup: cleanup}
@@ -707,22 +713,24 @@ func (s *ptySession) appendScrollback(chunk []byte) {
 // buildTerminalCommand is the seam ensure() uses to build the launch command;
 // a var so tests can substitute an always-present program (e.g. sh) for a real
 // provider CLI, which would otherwise need auth to start.
-var buildTerminalCommand func(provider, model string, resume bool) (string, []string, error) = terminalCommand
+var buildTerminalCommand func(provider, model string, rs resumeSpec) (string, []string, error) = terminalCommand
 
-// terminalCommand builds the interactive-launch command for a provider. When
-// resume is set it appends the CLI's "continue most recent session in this cwd"
-// form — unambiguous here because each chat session runs in its own worktree
-// dir (.ate-worktrees/<session-id>), so a cwd only ever hosts one session's
-// history. These continue forms differ per CLI and were verified against each
-// tool's help/docs:
-//   - claude/qwen/opencode: `--continue` (cwd/project-scoped)
-//   - codex: `resume --last` (a subcommand; cwd-filtered by default)
-func terminalCommand(provider, model string, resume bool) (name string, args []string, err error) {
+// terminalCommand builds the interactive-launch command from the per-launch resume
+// spec (see resolveChatResume). What scopes each CLI resume:
+//   - claude: explicit ids only (--resume <id> / --session-id <id>); never
+//     --continue, which fails on an unused chat.
+//   - opencode: --session <id>; sessions are per git project and every worktree
+//     of a repo shares one, so --continue would cross chats and tasks.
+//   - codex: `resume --last` (subcommand; cwd-filtered unless --all)
+//   - qwen: --continue (project = the target cwd, verified in its source)
+func terminalCommand(provider, model string, rs resumeSpec) (name string, args []string, err error) {
 	switch provider {
 	case "claude":
 		name = "claude"
-		if resume {
-			args = append(args, "--continue")
+		if rs.SessionID != "" {
+			args = append(args, "--resume", rs.SessionID)
+		} else if rs.NewSessionID != "" {
+			args = append(args, "--session-id", rs.NewSessionID)
 		}
 		if model != "" {
 			args = append(args, "--model", model)
@@ -737,7 +745,7 @@ func terminalCommand(provider, model string, resume bool) (name string, args []s
 		// is check_for_update_on_startup (a bare check_for_update is not a codex
 		// config key and is silently ignored).
 		args = append(args, "-c", "check_for_update_on_startup=false")
-		if resume {
+		if rs.Resume {
 			args = append(args, "resume", "--last") // subcommand; cwd-filtered
 		}
 		if model != "" {
@@ -745,7 +753,7 @@ func terminalCommand(provider, model string, resume bool) (name string, args []s
 		}
 	case "qwen_code":
 		name = "qwen"
-		if resume {
+		if rs.Resume {
 			args = append(args, "--continue")
 		}
 		if model != "" {
@@ -753,8 +761,8 @@ func terminalCommand(provider, model string, resume bool) (name string, args []s
 		}
 	case "opencode":
 		name = "opencode"
-		if resume {
-			args = append(args, "--continue")
+		if rs.SessionID != "" {
+			args = append(args, "--session", rs.SessionID)
 		}
 		if model != "" {
 			args = append(args, "--model", model)

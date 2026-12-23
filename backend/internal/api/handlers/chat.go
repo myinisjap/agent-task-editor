@@ -182,10 +182,13 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An existing worktree means this session has launched a terminal before, so
-	// ask the CLI to continue its most recent session in that worktree's cwd
-	// (each session has its own worktree, so "most recent in cwd" is this
-	// session's history — no cross-session mixups). Captured before provisioning.
+	// An existing worktree means this chat has launched a terminal before. resume
+	// only carries that fact: TerminalManager turns it into a concrete per-chat
+	// session (OpenCode: newest session whose directory is this worktree, since
+	// sessions are per git project and every worktree of a repo shares one, so
+	// --continue could load another chat or task; Claude: a derived per-chat id;
+	// codex/qwen: cwd-scoped continue). See resolveChatResume. Captured before
+	// provisioning.
 	resume := sess.WorktreePath != ""
 
 	// Provision the worktree on first connect and persist it; reuse afterwards so
