@@ -88,3 +88,10 @@ func TestApprovalNote(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateNewReviewCommentAsks(t *testing.T) {
+	d := Evaluate(Input{Mode: ModeAuto, NewReviewComments: 2})
+	if d.Decision != DecisionAsk || len(d.Reasons) != 1 || d.Reasons[0].Code != ReasonReviewComment {
+		t.Fatalf("got %+v", d)
+	}
+}

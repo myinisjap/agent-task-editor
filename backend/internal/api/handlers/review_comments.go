@@ -137,6 +137,7 @@ func (h *ReviewCommentsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	recheckPendingAutonomy(taskID)
 	JSON(w, http.StatusCreated, comment)
 }
 

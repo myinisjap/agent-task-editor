@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,8 +33,9 @@ const queueCap = 256
 const DefaultSweepInterval = 10 * time.Second
 
 type event struct {
-	taskID string
-	to     string
+	taskID  string
+	to      string
+	recheck bool
 }
 
 // Approver is the part of *workflow.Engine the policy needs.
@@ -124,7 +126,11 @@ func (r *Service) Run(ctx context.Context) {
 		case <-tick.C:
 			r.Sweep(ctx)
 		case ev := <-r.queue:
-			r.Handle(ctx, ev.taskID, ev.to)
+			if ev.recheck {
+				r.recheckPending(ctx, ev.taskID)
+			} else {
+				r.Handle(ctx, ev.taskID, ev.to)
+			}
 		}
 	}
 }
@@ -213,7 +219,7 @@ func (r *Service) handle(ctx context.Context, taskID, toLabel string) error {
 	if err != nil {
 		return err
 	}
-	r.process(ctx, stored)
+	r.processRow(ctx, stored, true)
 	return nil
 }
 
@@ -221,17 +227,28 @@ func (r *Service) handle(ctx context.Context, taskID, toLabel string) error {
 // pending with hold/due/note for approve decisions, nil outcome for ask).
 func (r *Service) evaluate(ctx context.Context, task gen.Task, label gen.WorkflowLabel) (gen.CreateAutonomyDecisionParams, error) {
 	var zero gen.CreateAutonomyDecisionParams
-	mode, err := autonomy.ParseMode(label.AutonomyMode)
+	in, mode, err := r.buildInput(ctx, task, label, false)
 	if err != nil {
 		return zero, err
+	}
+	return r.rowFor(task, label, in, mode)
+}
+
+// buildInput gathers the evaluator input from current state. In strict mode a
+// diff that is needed but unavailable is an error (the re-check fails safe).
+func (r *Service) buildInput(ctx context.Context, task gen.Task, label gen.WorkflowLabel, strict bool) (autonomy.Input, autonomy.Mode, error) {
+	var zero autonomy.Input
+	mode, err := autonomy.ParseMode(label.AutonomyMode)
+	if err != nil {
+		return zero, "", err
 	}
 	var askOn []string
 	if err := json.Unmarshal([]byte(label.AutonomyAskOn), &askOn); err != nil {
-		return zero, err
+		return zero, "", err
 	}
 	cost, err := r.q.SumTaskCost(ctx, task.ID)
 	if err != nil {
-		return zero, err
+		return zero, "", err
 	}
 	in := autonomy.Input{
 		Mode:       mode,
@@ -250,7 +267,7 @@ func (r *Service) evaluate(ctx context.Context, task gen.Task, label gen.Workflo
 		}
 	case errors.Is(err, sql.ErrNoRows):
 	default:
-		return zero, err
+		return zero, "", err
 	}
 	if task.CurrentAgentRunID != nil {
 		v, err := r.q.GetRunVerification(ctx, *task.CurrentAgentRunID)
@@ -259,12 +276,12 @@ func (r *Service) evaluate(ctx context.Context, task gen.Task, label gen.Workflo
 			in.VerifyStatus = v.Status
 		case errors.Is(err, sql.ErrNoRows):
 		default:
-			return zero, err
+			return zero, "", err
 		}
 	}
 	rules, err := LoadApplicableRules(ctx, r.q, task)
 	if err != nil {
-		return zero, err
+		return zero, "", err
 	}
 	in.Rules = rules
 	needDiff := mode == autonomy.ModeOnFlags
@@ -274,7 +291,13 @@ func (r *Service) evaluate(ctx context.Context, task gen.Task, label gen.Workflo
 	in.Facts.TaskType = task.Type
 	if needDiff {
 		res, err := r.cache.Diff(ctx, r.q, task)
+		if err == nil && strict && !res.Available {
+			err = errors.New("diff not available")
+		}
 		if err != nil {
+			if strict {
+				return zero, "", err
+			}
 			slog.Warn("autonomy policy: diff failed", "task_id", task.ID, "err", err)
 		} else if res.Available && res.Changed.Files > 0 {
 			in.Facts.HasDiff = true
@@ -288,6 +311,12 @@ func (r *Service) evaluate(ctx context.Context, task gen.Task, label gen.Workflo
 			}
 		}
 	}
+	return in, mode, nil
+}
+
+// rowFor evaluates the input and builds the decision row.
+func (r *Service) rowFor(task gen.Task, label gen.WorkflowLabel, in autonomy.Input, mode autonomy.Mode) (gen.CreateAutonomyDecisionParams, error) {
+	var zero gen.CreateAutonomyDecisionParams
 	d := autonomy.Evaluate(in)
 	reasons, err := json.Marshal(d.Reasons)
 	if err != nil {
@@ -360,7 +389,7 @@ func (r *Service) safeProcess(ctx context.Context, row gen.AutonomyDecision) {
 			slog.Error("autonomy policy: panic", "task_id", row.TaskID, "panic", rec)
 		}
 	}()
-	r.process(ctx, row)
+	r.processRow(ctx, row, false)
 }
 
 func (r *Service) setOutcome(ctx context.Context, id, outcome, note string) {
@@ -378,7 +407,7 @@ func (r *Service) setOutcome(ctx context.Context, id, outcome, note string) {
 // process acts on one pending approve decision: it approves only if the task
 // is still on the gate, not paused, has no live or waiting run, and the row was
 // not held in the meantime (the claim is the race-free arbiter with Hold).
-func (r *Service) process(ctx context.Context, row gen.AutonomyDecision) {
+func (r *Service) processRow(ctx context.Context, row gen.AutonomyDecision, skipRecheck bool) {
 	if r.approver == nil {
 		return
 	}
@@ -410,6 +439,14 @@ func (r *Service) process(ctx context.Context, row gen.AutonomyDecision) {
 		r.setOutcome(ctx, row.ID, autonomy.OutcomeSkipped, "Auto-approval skipped: "+cause)
 		r.publishAsked(task.ID, row.Label, row.ID, wsevent.AskedSkipped, nil)
 		return
+	}
+	// Re-check the gate with current state right before the claim. A change
+	// made between this check and the claim is not caught (small window).
+	if !skipRecheck {
+		if cause, codes, evalErr := r.recheck(ctx, row, task); cause != "" {
+			r.cancelPending(ctx, row, task, cause, codes, evalErr)
+			return
+		}
 	}
 	now := r.now()
 	n, err := r.q.ClaimAutonomyApproval(ctx, gen.ClaimAutonomyApprovalParams{OutcomeAt: &now, ID: row.ID})
@@ -569,4 +606,128 @@ func (r *Service) doDetectEscape(ctx context.Context, task gen.Task, toLabel str
 		DecisionID: &d.ID, Actor: h.ActorID, Note: &note,
 	})
 	return err
+}
+
+// RecheckPending asks Run to re-check pending approvals now ("" = every
+// task), so a tightened gate cancels the visible countdown promptly. It never
+// blocks; a dropped request is covered by the re-check at due time.
+func (r *Service) RecheckPending(taskID string) {
+	if r == nil {
+		return
+	}
+	select {
+	case r.queue <- event{taskID: taskID, recheck: true}:
+	default:
+		slog.Warn("autonomy policy: queue full, dropping recheck", "task_id", taskID)
+	}
+}
+
+func (r *Service) recheckPending(ctx context.Context, taskID string) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("autonomy policy: recheck panic", "task_id", taskID, "panic", rec)
+		}
+	}()
+	rows, err := r.q.ListPendingAutonomyApprovals(ctx)
+	if err != nil {
+		slog.Warn("autonomy policy: list pending failed", "err", err)
+		return
+	}
+	for _, row := range rows {
+		if taskID != "" && row.TaskID != taskID {
+			continue
+		}
+		task, err := r.q.GetTask(ctx, row.TaskID)
+		if err != nil {
+			continue
+		}
+		if cause, codes, evalErr := r.recheck(ctx, row, task); cause != "" {
+			r.cancelPending(ctx, row, task, cause, codes, evalErr)
+		}
+	}
+}
+
+// cancelPending records a skipped outcome for a still-pending row (a
+// conditional update, so a concurrent Hold wins) and tells the UI.
+func (r *Service) cancelPending(ctx context.Context, row gen.AutonomyDecision, task gen.Task, cause string, codes []string, evalErr bool) {
+	now := r.now()
+	note := "Auto-approval cancelled: " + cause
+	n, err := r.q.CancelPendingAutonomy(ctx, gen.CancelPendingAutonomyParams{Outcome: &autonomySkipped, Note: &note, OutcomeAt: &now, ID: row.ID})
+	if err != nil {
+		slog.Warn("autonomy policy: cancel pending failed", "decision_id", row.ID, "err", err)
+		return
+	}
+	if n == 0 {
+		return
+	}
+	reason := wsevent.AskedSkipped
+	if evalErr {
+		reason = wsevent.AskedEvaluationError
+	}
+	r.publishAsked(task.ID, row.Label, row.ID, reason, codes)
+	r.publish(wsevent.TypeTaskUpdated, map[string]any{"id": task.ID})
+}
+
+var autonomySkipped = autonomy.OutcomeSkipped
+
+// recheck evaluates the gate again with current state. A non-empty cause means
+// the approval must not go through; evalErr marks "could not re-check".
+func (r *Service) recheck(ctx context.Context, row gen.AutonomyDecision, task gen.Task) (cause string, codes []string, evalErr bool) {
+	fail := func(err error) (string, []string, bool) {
+		return "could not re-check the gate: " + err.Error(), nil, true
+	}
+	labels, err := r.q.ListWorkflowLabels(ctx, task.WorkflowID)
+	if err != nil {
+		return fail(err)
+	}
+	transitions, err := r.q.ListWorkflowTransitions(ctx, task.WorkflowID)
+	if err != nil {
+		return fail(err)
+	}
+	var label *gen.WorkflowLabel
+	for i := range labels {
+		if labels[i].Name == task.Label {
+			label = &labels[i]
+			break
+		}
+	}
+	if label == nil || !needsme.IsHumanGate(needsme.WorkflowDef{Labels: labels, Transitions: transitions}, task.Label) {
+		return "gate is no longer a human gate", nil, false
+	}
+	if label.AutonomyMode == string(autonomy.ModeAsk) || label.AutonomyMode == "" {
+		return "gate is now set to Always ask", []string{autonomy.ReasonModeAsk}, false
+	}
+	in, _, err := r.buildInput(ctx, task, *label, true)
+	if err != nil {
+		return fail(err)
+	}
+	comments, err := r.q.ListOpenTaskReviewComments(ctx, task.ID)
+	if err != nil {
+		return fail(err)
+	}
+	since := row.CreatedAt.Truncate(time.Second) // CURRENT_TIMESTAMP has second resolution
+	for _, c := range comments {
+		if !c.CreatedAt.Before(since) {
+			in.NewReviewComments++
+		}
+	}
+	d := autonomy.Evaluate(in)
+	if d.Decision != autonomy.DecisionAsk {
+		return "", nil, false
+	}
+	var parts, cs []string
+	for _, x := range d.Reasons {
+		cs = append(cs, x.Code)
+		switch x.Code {
+		case autonomy.ReasonModeAsk:
+			parts = append(parts, "gate is now set to Always ask")
+		case autonomy.ReasonAlwaysAsk:
+			parts = append(parts, "task is marked Always ask")
+		case autonomy.ReasonAskRule:
+			parts = append(parts, "ask rule matched: "+x.Detail)
+		default:
+			parts = append(parts, x.Detail)
+		}
+	}
+	return strings.Join(parts, "; "), cs, false
 }

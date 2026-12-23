@@ -18,6 +18,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/providers"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
 	"github.com/myinisjap/agent-task-editor/backend/internal/api"
+	"github.com/myinisjap/agent-task-editor/backend/internal/api/handlers"
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"github.com/myinisjap/agent-task-editor/backend/internal/automerge"
 	"github.com/myinisjap/agent-task-editor/backend/internal/autonomy/escape"
@@ -223,6 +224,7 @@ func main() {
 	policyRec.SetPublisher(pub)
 	escapeRec := escape.New(termQ, pub)
 	policyRec.SetEscapeRecorder(escapeRec)
+	handlers.SetAutonomyRechecker(policyRec)
 
 	// Subtask coordinator: owns child→parent branch merge-back and parent
 	// auto-advance (Mechanism 2). Git identity is filled in once resolved below.

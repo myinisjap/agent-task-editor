@@ -276,7 +276,7 @@ export default function TaskDetailPage() {
         setCostWarning(null)
         refreshTask()
         refreshLabelHistory()
-      } else if ((event.type === 'task.autonomy_approved' || event.type === 'task.autonomy_undone' || event.type === 'task.autonomy_held') && event.payload.task_id === id) {
+      } else if ((event.type === 'task.autonomy_approved' || event.type === 'task.autonomy_undone' || event.type === 'task.autonomy_held' || event.type === 'task.autonomy_asked') && event.payload.task_id === id) {
         refreshTask()
         refreshLabelHistory()
       } else if (event.type === 'task.cost_warning' && event.payload.task_id === id) {

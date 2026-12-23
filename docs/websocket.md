@@ -537,7 +537,7 @@ Published by the autonomy policy (see [workflows.md](workflows.md#autonomy-per-g
 - `task.autonomy_held` — `{task_id, label, decision_id, actor}`: a pending approval was held.
 - `task.autonomy_approved` — `{task_id, decision_id, from, to, note}`: the policy approved the task.
 - `task.autonomy_undone` — `{task_id, label, from, pr_url}`: an auto-approval was undone; `label` is the gate, `from` the label it left.
-- `task.autonomy_asked` — `{task_id, label, decision_id, reason, reasons}`: a person must decide. `reason` is `policy`, `skipped`, `failed`, `evaluation_error` or `stepped_down` (the gate was lowered while the approval was pending); `reasons` are the policy reason codes (`ask_rule` among them).
+- `task.autonomy_asked` — `{task_id, label, decision_id, reason, reasons}`: a person must decide. `reason` is `policy`, `skipped`, `failed`, `evaluation_error` or `stepped_down` (the gate was lowered while the approval was pending); `skipped` also covers a re-check that now asks, `evaluation_error` a re-check that failed; `reasons` are the policy reason codes (`ask_rule` among them).
 - `autonomy.stepped_down` — `{workflow_id, label, from_mode, to_mode, actor, reason, escapes, change_id}`: a gate was lowered one notch after enough escapes (actor `policy`).
 
 ### `resync`

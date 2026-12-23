@@ -472,6 +472,7 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	recheckPendingAutonomy("")
 
 	resp, err := h.buildResponse(r, wf)
 	if err != nil {

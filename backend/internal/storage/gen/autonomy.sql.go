@@ -11,6 +11,32 @@ import (
 	"time"
 )
 
+const cancelPendingAutonomy = `-- name: CancelPendingAutonomy :execrows
+UPDATE autonomy_decisions
+SET outcome = ?1, note = ?2, outcome_at = ?3, outcome_actor = 'policy'
+WHERE id = ?4 AND outcome = 'pending'
+`
+
+type CancelPendingAutonomyParams struct {
+	Outcome   *string    `json:"outcome"`
+	Note      *string    `json:"note"`
+	OutcomeAt *time.Time `json:"outcome_at"`
+	ID        string     `json:"id"`
+}
+
+func (q *Queries) CancelPendingAutonomy(ctx context.Context, arg CancelPendingAutonomyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, cancelPendingAutonomy,
+		arg.Outcome,
+		arg.Note,
+		arg.OutcomeAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimAutonomyApproval = `-- name: ClaimAutonomyApproval :execrows
 UPDATE autonomy_decisions
 SET outcome = 'approved', outcome_at = ?1, outcome_actor = 'policy'
