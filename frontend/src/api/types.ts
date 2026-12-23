@@ -121,6 +121,13 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description Multipart request exceeds the 50 MB upload limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description More than 10 children */
                 422: {
                     headers: {

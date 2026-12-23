@@ -384,3 +384,28 @@ func TestSaveUploadedAttachments_GIFStoredWithGifExtensionRegardlessOfClientName
 		t.Errorf("expected .gif extension (sniffed), got %q", got)
 	}
 }
+
+func TestCreate_MultipartOverLimitReturns413(t *testing.T) {
+	h := &TasksHandler{uploadDir: t.TempDir()}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("attachments", "a.png")
+	if _, err := fw.Write(make([]byte, 2<<10)); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/tasks", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	req.Body = http.MaxBytesReader(w, req.Body, 512)
+
+	h.Create(w, req)
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d: %s", w.Code, w.Body.String())
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte("50 MB")) {
+		t.Errorf("expected limit in message, got %s", w.Body.String())
+	}
+}

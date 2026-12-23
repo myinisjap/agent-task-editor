@@ -577,4 +577,17 @@ describe('NewTaskModal multi-repo (ADR 0041 stage 4)', () => {
     expect(await screen.findByTestId('new-task-children-nogate')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
   })
+
+  it("keeps typed values and shows the limit when the server answers 413", async () => {
+    const { ApiError, TOO_LARGE_MESSAGE } = await import("../../api/client")
+    createMock.mockReset().mockRejectedValue(new ApiError(TOO_LARGE_MESSAGE, 413, {}))
+    const user = userEvent.setup()
+    render(<NewTaskModal onClose={() => {}} />)
+    await screen.findByTestId("new-task-repo-select")
+    const titleInput = screen.getByPlaceholderText("Short task description") as HTMLInputElement
+    await user.type(titleInput, "Big upload")
+    await user.click(screen.getByRole("button", { name: "Create" }))
+    expect(await screen.findByText(/Upload too large.*50 MB per task/)).toBeInTheDocument()
+    expect(titleInput.value).toBe("Big upload")
+  })
 })
