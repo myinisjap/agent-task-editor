@@ -65,7 +65,7 @@ describe('workflowEdit', () => {
   })
 
   it('deletes a label together with its transitions', () => {
-    const d = deleteLabel(base(), 'work')
+    const d = deleteLabel(base(), 'work').draft
     expect(d.labels.map((l) => l.name)).toEqual(['todo', 'done'])
     expect(d.transitions).toEqual([])
   })
@@ -89,27 +89,25 @@ describe('workflowEdit', () => {
   it('toggles a human gate on outgoing non-failure transitions', () => {
     let d = base()
     expect(isGated(d, 'work')).toBe(false)
-    d = setGate(d, 'work', true)
+    d = setGate(d, 'work', true).draft
     expect(isGated(d, 'work')).toBe(true)
     expect(d.transitions[1]).toMatchObject({ trigger_type: 'human', path: null })
-    d = setGate(d, 'work', false)
+    d = setGate(d, 'work', false).draft
     expect(d.transitions[1]).toMatchObject({ trigger_type: 'agent', path: 'success' })
   })
 
   it('un-gating clears the label autonomy', () => {
-    let d = setGate(base(), 'work', true)
+    let d = setGate(base(), 'work', true).draft
     d = updateLabel(d, 'work', { autonomy: { mode: 'auto', ask_on: [], hold_seconds: 600 } })
-    d = setGate(d, 'work', false)
+    d = setGate(d, 'work', false).draft
     expect(d.labels.find((l) => l.name === 'work')?.autonomy).toBeNull()
   })
 
-  it('keepAgentConfig emits per-transition agent_config and the autonomy hold', () => {
+  it('emits per-transition agent_config and the autonomy hold', () => {
     let d = base()
     d = { ...d, transitions: d.transitions.map((t, i) => (i === 1 ? { ...t, agent_config_id: 'ag1' } : t)) }
     d = updateLabel(d, 'work', { autonomy: { mode: 'auto', ask_on: [], hold_seconds: 600 } })
-    const plain = JSON.parse(serializeDraft(d))
-    expect(plain.transitions[1].agent_config).toBeUndefined()
-    const kept = JSON.parse(serializeDraft(d, { keepAgentConfig: true }))
+    const kept = JSON.parse(serializeDraft(d))
     expect(kept.transitions[1].agent_config).toBe('ag1')
     expect(kept.labels.find((l: { name: string }) => l.name === 'work').autonomy.hold).toBe('600s')
   })
@@ -201,6 +199,10 @@ describe('pr_feedback_label', () => {
   const base = (): WorkflowDraft => ({
     name: 'w',
     description: '',
+    kind: 'build',
+    design_target_workflow_id: null,
+    design_target_label: null,
+    design_save_path: '',
     labels: ['review', 'pr-fix', 'done', 'hidden'].map((n) => ({
       ...newLabel(n),
       is_terminal: n === 'done',
@@ -238,6 +240,65 @@ describe('pr_feedback_label', () => {
     const d = withTarget(base(), 'pr-fix')
     const r = renameLabel(d, 'pr-fix', 'fixer').draft
     expect(r.labels.find((l) => l.name === 'review')?.pr_feedback_label).toBe('fixer')
-    expect(deleteLabel(d, 'pr-fix').labels.find((l) => l.name === 'review')?.pr_feedback_label).toBe('')
+    expect(deleteLabel(d, 'pr-fix').draft.labels.find((l) => l.name === 'review')?.pr_feedback_label).toBe('')
+  })
+})
+
+describe('design workflow settings', () => {
+  const dwf = {
+    id: 'd1', name: 'Design', description: '', created_at: '', updated_at: '',
+    kind: 'design', design_target_workflow_id: 'w1', design_target_label: 'work', design_save_path: 'docs/x/{slug}/',
+    labels: [
+      { id: 'a', workflow_id: 'd1', name: 'idea', color: '#111111', sort_order: 0, agent_ignore: 1, is_terminal: 0, create_pr: 0, wip_limit_hard: 0, verify_mode: 'inherit', verify_command: '' },
+      { id: 'b', workflow_id: 'd1', name: 'review', color: '#222222', sort_order: 1, agent_ignore: 1, is_terminal: 0, create_pr: 0, wip_limit_hard: 0, verify_mode: 'inherit', verify_command: '', design_gate: 1 },
+      { id: 'c', workflow_id: 'd1', name: 'approved', color: '#333333', sort_order: 2, agent_ignore: 0, is_terminal: 1, create_pr: 0, wip_limit_hard: 0, verify_mode: 'inherit', verify_command: '' },
+    ],
+    transitions: [
+      { id: 't1', workflow_id: 'd1', from_label: 'idea', to_label: 'review', trigger_type: 'agent', path: 'success', agent_config_id: 'ag1' },
+      { id: 't2', workflow_id: 'd1', from_label: 'review', to_label: 'approved', trigger_type: 'human', path: 'success' },
+    ],
+  } as unknown as Workflow
+  const dbase = () => draftFromWorkflow(dwf)
+
+  it('is valid as loaded and serialises every design setting and agent_config', () => {
+    expect(validateDraft(dbase())).toEqual([])
+    const doc = JSON.parse(serializeDraft(dbase()))
+    expect(doc).toMatchObject({ kind: 'design', design_target_workflow: 'w1', design_target_label: 'work', design_save_path: 'docs/x/{slug}/' })
+    expect(doc.labels.map((l: { design_gate: boolean }) => l.design_gate)).toEqual([false, true, false])
+    expect(doc.transitions[0].agent_config).toBe('ag1')
+  })
+
+  it('sends an explicit null when the target is unset', () => {
+    const doc = JSON.parse(serializeDraft({ ...dbase(), design_target_workflow_id: null, design_target_label: null }))
+    expect(doc).toHaveProperty('design_target_workflow', null)
+    expect(doc).toHaveProperty('design_target_label', null)
+  })
+
+  it('refuses to delete or un-gate the design gate', () => {
+    const d = dbase()
+    const del = deleteLabel(d, 'review')
+    expect(del.error).toMatch(/approval gate/)
+    expect(del.draft).toBe(d)
+    const ungate = setGate(d, 'review', false)
+    expect(ungate.error).toMatch(/approval gate/)
+    expect(ungate.draft).toBe(d)
+    expect(deleteLabel(d, 'idea').error).toBeUndefined()
+  })
+
+  it('keeps the gate flag when the gate label is renamed', () => {
+    const r = renameLabel(dbase(), 'review', 'sign-off').draft
+    expect(r.labels.find((l) => l.name === 'sign-off')?.design_gate).toBe(true)
+    expect(validateDraft(r)).toEqual([])
+  })
+
+  it('validates the design rules', () => {
+    const msgs = (d: WorkflowDraft) => validateDraft(d).map((e) => e.message).join('\n')
+    expect(msgs(setTransitionKind(dbase(), 1, 'agent_success'))).toMatch(/human-only/)
+    expect(msgs(removeTransition(dbase(), 1))).toMatch(/needs a human success transition/)
+    expect(msgs(updateLabel(dbase(), 'approved', { is_terminal: false }))).toMatch(/terminal label/)
+    expect(msgs(updateLabel(dbase(), 'review', { is_terminal: true }))).toMatch(/must not be terminal/)
+    expect(msgs(updateLabel(dbase(), 'review', { autonomy: { mode: 'auto', ask_on: [], hold_seconds: 60 } }))).toMatch(/always ask/)
+    expect(msgs(updateLabel(dbase(), 'review', { design_gate: false }))).toMatch(/exactly one/)
+    expect(msgs({ ...dbase(), kind: 'build' })).toMatch(/only allowed on design/)
   })
 })

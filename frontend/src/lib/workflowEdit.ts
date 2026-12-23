@@ -4,6 +4,11 @@
 // through the same YAML endpoint the Workflow tab uses (PUT /workflows/{id}/yaml),
 // because that is the one write path that round-trips create_pr, wip_limit and
 // verify_* together (see serializeDraft).
+//
+// Every workflow, label and transition field the API returns is carried through
+// load, edit and serialise, including fields the editor does not show (design
+// settings, the design gate, per-transition agents). The compile-time guard at
+// the bottom of this file fails when a schema field is added without a decision.
 
 import type { Workflow } from '../api/client'
 import type { components } from '../api/types'
@@ -30,6 +35,8 @@ export type DraftLabel = {
   pr_feedback_label: string
   /** Per-gate autonomy policy; null = ask. Carried through so graph saves do not drop it. */
   autonomy: LabelAutonomy | null
+  /** The design workflow's approval gate. Not editable here: it moves with the label, and the editor refuses to delete or un-gate it. */
+  design_gate: boolean
 }
 
 export type DraftTransition = {
@@ -38,7 +45,7 @@ export type DraftTransition = {
   trigger_type: TriggerType
   /** null = unset (the "either" default for agent edges; meaningless for human edges). */
   path: TransitionPath | null
-  /** Carried through for display only: the YAML save path cannot persist it. */
+  /** Per-transition agent; carried through and saved as agent_config. */
   agent_config_id: string | null
 }
 
@@ -48,6 +55,11 @@ export type WorkflowDraft = {
   description: string
   labels: DraftLabel[]
   transitions: DraftTransition[]
+  /** Design workflow settings, carried through unchanged (not editable in the graph editor). */
+  kind: 'build' | 'design'
+  design_target_workflow_id: string | null
+  design_target_label: string | null
+  design_save_path: string
 }
 
 export type DraftError = { label?: string; message: string }
@@ -71,6 +83,10 @@ export function draftFromWorkflow(wf: Workflow): WorkflowDraft {
   return {
     name: wf.name,
     description: wf.description ?? '',
+    kind: wf.kind === 'design' ? 'design' : 'build',
+    design_target_workflow_id: wf.design_target_workflow_id ?? null,
+    design_target_label: wf.design_target_label ?? null,
+    design_save_path: wf.design_save_path ?? '',
     labels: labels.map((l) => ({
       name: l.name,
       display_name: l.display_name ?? '',
@@ -84,6 +100,7 @@ export function draftFromWorkflow(wf: Workflow): WorkflowDraft {
       verify_command: l.verify_command ?? '',
       pr_feedback_label: l.pr_feedback_label ?? '',
       autonomy: l.autonomy ?? null,
+      design_gate: Boolean(l.design_gate),
     })),
     transitions: (wf.transitions ?? []).map((t) => ({
       from_label: t.from_label,
@@ -104,6 +121,10 @@ export function draftToWorkflow(draft: WorkflowDraft, base: Workflow): Workflow 
     ...base,
     name: draft.name,
     description: draft.description,
+    kind: draft.kind,
+    design_target_workflow_id: draft.design_target_workflow_id,
+    design_target_label: draft.design_target_label,
+    design_save_path: draft.design_save_path,
     labels: draft.labels.map((l, i) => ({
       id: `draft-${l.name}`,
       workflow_id: base.id,
@@ -120,6 +141,7 @@ export function draftToWorkflow(draft: WorkflowDraft, base: Workflow): Workflow 
       verify_command: l.verify_command,
       pr_feedback_label: l.pr_feedback_label,
       autonomy: l.autonomy,
+      design_gate: l.design_gate ? 1 : 0,
     })),
     transitions: draft.transitions.map((t, i) => ({
       id: `draft-t-${i}`,
@@ -151,6 +173,7 @@ export function newLabel(name: string, color: string = DEFAULT_LABEL_COLOR): Dra
     verify_command: '',
     pr_feedback_label: '',
     autonomy: null,
+    design_gate: false,
   }
 }
 
@@ -208,14 +231,25 @@ export function renameLabel(
   }
 }
 
-/** Removes a label and every transition touching it. */
-export function deleteLabel(draft: WorkflowDraft, name: string): WorkflowDraft {
+/** Why a label can't be removed or un-gated, or undefined when it can: the design gate is what the workflow's approval hangs on. */
+export function gateLockReason(draft: WorkflowDraft, name: string): string | undefined {
+  const l = draft.labels.find((x) => x.name === name)
+  if (!l?.design_gate) return undefined
+  return `"${name}" is the approval gate of this Design workflow and can't be deleted or un-gated here. Move the gate (design_gate) to another stage in the Workflow YAML tab first.`
+}
+
+/** Removes a label and every transition touching it. Refused for the design gate. */
+export function deleteLabel(draft: WorkflowDraft, name: string): { draft: WorkflowDraft; error?: string } {
+  const error = gateLockReason(draft, name)
+  if (error) return { draft, error }
   return {
-    ...draft,
-    labels: draft.labels
-      .filter((l) => l.name !== name)
-      .map((l) => (l.pr_feedback_label === name ? { ...l, pr_feedback_label: '' } : l)),
-    transitions: draft.transitions.filter((t) => t.from_label !== name && t.to_label !== name),
+    draft: {
+      ...draft,
+      labels: draft.labels
+        .filter((l) => l.name !== name)
+        .map((l) => (l.pr_feedback_label === name ? { ...l, pr_feedback_label: '' } : l)),
+      transitions: draft.transitions.filter((t) => t.from_label !== name && t.to_label !== name),
+    },
   }
 }
 
@@ -302,7 +336,15 @@ export function isGated(draft: WorkflowDraft, name: string): boolean {
  * Human approval gate: make the transitions out of `name` human-triggered
  * (failure edges are left alone), or hand them back to the agent (on success).
  */
-export function setGate(draft: WorkflowDraft, name: string, gated: boolean): WorkflowDraft {
+export function setGate(draft: WorkflowDraft, name: string, gated: boolean): { draft: WorkflowDraft; error?: string } {
+  if (!gated) {
+    const error = gateLockReason(draft, name)
+    if (error) return { draft, error }
+  }
+  return { draft: setGateUnchecked(draft, name, gated) }
+}
+
+function setGateUnchecked(draft: WorkflowDraft, name: string, gated: boolean): WorkflowDraft {
   return {
     ...draft,
     // The server rejects un-gating a label that still has autonomy, so clear it in the same save.
@@ -379,6 +421,39 @@ export function validateDraft(draft: WorkflowDraft): DraftError[] {
       })
     }
   }
+  errors.push(...validateDesign(draft))
+  return errors
+}
+
+/** Client-side mirror of workflow.ValidateDesignWorkflow (the gate rules; target settings are the server's). */
+function validateDesign(draft: WorkflowDraft): DraftError[] {
+  const gates = draft.labels.filter((l) => l.design_gate)
+  if (draft.kind !== 'design') {
+    return gates.length > 0
+      ? [{ label: gates[0].name, message: `design_gate is only allowed on design workflows (label ${gates.map((g) => g.name).join(', ')}).` }]
+      : []
+  }
+  if (gates.length !== 1) {
+    return [{ message: `A design workflow needs exactly one design gate label, found ${gates.length}.` }]
+  }
+  const gate = gates[0]
+  const errors: DraftError[] = []
+  if (gate.is_terminal) errors.push({ label: gate.name, message: `Design gate label "${gate.name}" must not be terminal.` })
+  if (gate.autonomy && gate.autonomy.mode !== 'ask') {
+    errors.push({ label: gate.name, message: 'Design gate autonomy is always ask.' })
+  }
+  const byName = new Map(draft.labels.map((l) => [l.name, l]))
+  const exits = draft.transitions.filter((t) => t.from_label === gate.name && (t.path === null || t.path === 'success' || t.path === 'either'))
+  if (exits.length === 0) {
+    errors.push({ label: gate.name, message: `Design gate "${gate.name}" needs a human success transition to a terminal label.` })
+  }
+  for (const t of exits) {
+    if (t.trigger_type !== 'human') {
+      errors.push({ label: gate.name, message: `Design gate success transition "${t.from_label}" -> "${t.to_label}" must be human-only.` })
+    } else if (!byName.get(t.to_label)?.is_terminal) {
+      errors.push({ label: gate.name, message: `Design gate success transition lands on "${t.to_label}", which must be a terminal label.` })
+    }
+  }
   return errors
 }
 
@@ -387,10 +462,17 @@ export function validateDraft(draft: WorkflowDraft): DraftError[] {
  * sidesteps quoting rules for arbitrary names and commands, so the body is the
  * JSON encoding of the yaml-shaped object, sent as application/yaml.
  */
-export function serializeDraft(draft: WorkflowDraft, opts?: { keepAgentConfig?: boolean }): string {
+export function serializeDraft(draft: WorkflowDraft): string {
+  const design = draft.kind === 'design'
   const doc = {
     name: draft.name,
     description: draft.description || undefined,
+    kind: draft.kind,
+    // The server resolves a workflow id or name. null is sent explicitly so the
+    // document says what it means (an omitted key would keep the stored value).
+    design_target_workflow: design ? draft.design_target_workflow_id : undefined,
+    design_target_label: design ? draft.design_target_label : undefined,
+    design_save_path: design ? draft.design_save_path || undefined : undefined,
     labels: draft.labels.map((l, i) => ({
       name: l.name,
       display_name: l.display_name.trim() || undefined,
@@ -413,14 +495,24 @@ export function serializeDraft(draft: WorkflowDraft, opts?: { keepAgentConfig?: 
               max_cost_usd: l.autonomy.max_cost_usd ?? undefined,
             }
           : undefined,
+      design_gate: design ? l.design_gate : undefined,
     })),
     transitions: draft.transitions.map((t) => ({
       from: t.from_label,
       to: t.to_label,
       trigger: t.trigger_type,
       path: t.path ?? undefined,
-      agent_config: opts?.keepAgentConfig ? (t.agent_config_id ?? undefined) : undefined,
+      agent_config: t.agent_config_id ?? undefined,
     })),
   }
   return JSON.stringify(doc)
 }
+
+// Compile-time guard: every field of the API schemas is either carried by the
+// draft or listed here as deliberately not editable (ids, timestamps, derived).
+type Schemas = components['schemas']
+type Missing<T, Draft, Skip extends PropertyKey> = Exclude<keyof T, keyof Draft | Skip>
+const _labelCarried: [Missing<Schemas['WorkflowLabel'], DraftLabel, 'id' | 'workflow_id' | 'sort_order'>] extends [never] ? true : never = true
+const _transitionCarried: [Missing<Schemas['WorkflowTransition'], DraftTransition, 'id' | 'workflow_id'>] extends [never] ? true : never = true
+const _workflowCarried: [Missing<Schemas['Workflow'], WorkflowDraft, 'id' | 'created_at' | 'updated_at' | 'is_default'>] extends [never] ? true : never = true
+void [_labelCarried, _transitionCarried, _workflowCarried]

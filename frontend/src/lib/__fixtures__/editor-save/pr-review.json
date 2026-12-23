@@ -1,0 +1,51 @@
+{
+  "name": "PR review",
+  "description": "Review-only: an agent reviews a pull request and posts comments on it",
+  "kind": "build",
+  "labels": [
+    {
+      "name": "pr-review",
+      "display_name": "PR review",
+      "color": "#123456",
+      "sort_order": 0,
+      "verify_mode": "disabled"
+    },
+    {
+      "name": "needs-attention",
+      "display_name": "Needs attention",
+      "color": "#EF4444",
+      "sort_order": 1
+    },
+    {
+      "name": "done",
+      "display_name": "Done",
+      "color": "#10B981",
+      "sort_order": 2,
+      "is_terminal": true
+    }
+  ],
+  "transitions": [
+    {
+      "from": "done",
+      "to": "pr-review",
+      "trigger": "human"
+    },
+    {
+      "from": "needs-attention",
+      "to": "pr-review",
+      "trigger": "human"
+    },
+    {
+      "from": "pr-review",
+      "to": "done",
+      "trigger": "agent",
+      "path": "success"
+    },
+    {
+      "from": "pr-review",
+      "to": "needs-attention",
+      "trigger": "agent",
+      "path": "failure"
+    }
+  ]
+}

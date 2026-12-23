@@ -78,7 +78,7 @@ func (wf yamlWorkflow) designRows() ([]gen.WorkflowLabel, []gen.WorkflowTransiti
 		}
 		ls = append(ls, gen.WorkflowLabel{
 			Name: l.Name, IsTerminal: boolInt(l.IsTerminal), AgentIgnore: boolInt(l.AgentIgnore),
-			DesignGate: boolInt(l.DesignGate), AutonomyMode: string(cfg.Mode),
+			DesignGate: boolInt(l.DesignGate != nil && *l.DesignGate), AutonomyMode: string(cfg.Mode),
 		})
 	}
 	var ts []gen.WorkflowTransition

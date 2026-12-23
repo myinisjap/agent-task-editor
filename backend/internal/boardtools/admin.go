@@ -127,7 +127,7 @@ func init() {
 	})
 	register(Tool{
 		Name:        "update_workflow",
-		Description: "Replace a workflow's name, description, labels and transitions with the given YAML document. It is a full replacement: start from get_workflow and send back the whole edited document. Refused if it would drop a label that still holds tasks; move or archive those tasks first.\n\n" + workflowYAMLHelp,
+		Description: "Replace a workflow's name, description, labels and transitions with the given YAML document. It is a full replacement: start from get_workflow and send back the whole edited document. Refused if it would drop a label that still holds tasks; move or archive those tasks first. Design settings (kind, design_target_*, design_save_path, design_gate) you leave out keep their stored values; set `kind: build` or `design_gate: false` to remove them.\n\n" + workflowYAMLHelp,
 		InputSchema: obj(map[string]any{
 			"workflow_id": str("Workflow ID (from list_workflows)"),
 			"yaml":        str("The complete workflow as a YAML document"),

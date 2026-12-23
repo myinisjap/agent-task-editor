@@ -37,7 +37,7 @@ Click a node to open the assign panel: tick or untick an agent config to add or 
 - **Suggested ask rules** (model-proposed, see [Suggested ask rules](#suggested-ask-rules)): pick the provider config that writes them, **Find rules**, the last run's result, and one card per suggestion with what it would have caught and cost, the model's reason, links to the caught tasks, **Add as ask rule** and **Dismiss**. Ideas for new checks from the last run are listed underneath.
 - **Escapes and history**: recent mode changes including automatic step-downs ("2 escapes in 14 days. Moved from Auto to Ask on flags") with a **Change back** button.
 
-Save rewrites the workflow through the YAML update (`PUT /workflows/{id}/yaml`) after re-reading the workflow, so everything else (including `create_pr` and per-transition agents) is preserved. "No diff yet" is a heuristic: when every agent stage upstream of the gate is named like a plan stage (or there is none), tasks have no code changes there, so only Always ask / Auto are offered and a note says Ask on flags would always ask. A saved Ask on flags value is never changed silently.
+Save rewrites the workflow through the YAML update (`PUT /workflows/{id}/yaml`) after re-reading the workflow, so everything else (including `create_pr`, per-transition agents and, for a Design workflow, its design settings) is preserved. The graph editor refuses to delete or un-gate the design gate. "No diff yet" is a heuristic: when every agent stage upstream of the gate is named like a plan stage (or there is none), tasks have no code changes there, so only Always ask / Auto are offered and a note says Ask on flags would always ask. A saved Ask on flags value is never changed silently.
 
 On phones the page lists the gates under the graph (dial chip per gate); tapping one opens a bottom sheet with the segmented control, a one-line backtest summary, "Flags that ask: n of 7 · Edit" and Save. `/pipeline/overview?gate=<label>` opens a gate directly.
 
@@ -327,6 +327,8 @@ Design workflows run the designer and critic in a read-only scratch checkout. At
 | `design_gate` | label | Marks the approval gate. Only allowed on design workflows. |
 
 A design workflow must have exactly one `design_gate` label. It must not be terminal, its autonomy is always `ask`, and every success-path transition out of it (path unset, `success` or `either`) must be `human` and land on a terminal label, with at least one such transition. Violations return 400 on YAML import/update and `PUT /workflows/{id}`. A workflow that other design workflows target cannot become a design workflow.
+
+**Saving an existing workflow.** Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent.
 
 ### Seeded Design workflow
 
