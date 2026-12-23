@@ -35,6 +35,8 @@ Loads server configuration from a YAML file (path from `CONFIG_FILE` env var) wi
 
 ## Notes
 
+- A new env var read here must also be added to both compose files (`${VAR:-}`) or to the exceptions in `scripts/check-compose-env.sh`; CI runs `compose-env-drift`. Compose passes unset vars as empty strings, which every read here treats as "not set".
+
 - `REPO_BASE_DIR` empty is valid (warn-only at startup); an empty `API_TOKEN`/`API_TOKENS` also warns. Keep new safety config permissive-by-default with a startup warning (ADR 0005).
 - `APITokens` is `name -> token`; a match resolves to an actor name (`middleware.ActorFromContext`) recorded in `task_label_history.actor_id`. `API_TOKENS` format: `name1:token1,name2:token2` (split on the first `:`, whitespace trimmed, malformed entries skipped with `slog.Warn`); env entries override same-named YAML entries. The legacy `APIToken` resolves to actor `""`.
 - `/metrics` auth: `MetricsToken` set → that token only; else if `APIToken`/`APITokens` configured → an API token is required; `MetricsPublic=true` opts out; no API auth → open.

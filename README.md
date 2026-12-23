@@ -234,7 +234,7 @@ Agent shell commands run inside the **backend** Docker container, against your b
 
 - [ ] Set `API_TOKEN` (or `API_TOKENS` for named, per-actor tokens — recommended so approvals are attributable in the audit trail) — without it, anyone who can reach port 8080 can create repos, dispatch agents, and run shell commands
 - [ ] Set `REPO_BASE_DIR` — without it, agents can be pointed at any path on the host
-- [ ] Set `CORS_ORIGINS` to your actual origin instead of `*`
+- [ ] Set `CORS_ORIGINS` to your actual origin instead of `*` (both compose files read it from `.env`; it defaults to `http://localhost:5173`)
 - [ ] Run behind a reverse proxy or VPN; do not expose port 8080 directly to the internet
 
 `docker-compose.yml`/`docker-compose.release.yml` publish the backend (`8080`) and frontend

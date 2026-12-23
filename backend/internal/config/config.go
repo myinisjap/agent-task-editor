@@ -551,3 +551,12 @@ func isReservedActor(name string) bool {
 	}
 	return false
 }
+
+// FormatCostCap renders a spend cap for the startup log; 0 (or less) means no
+// cap is enforced.
+func FormatCostCap(v float64) string {
+	if v <= 0 {
+		return "no cap set"
+	}
+	return fmt.Sprintf("$%.2f", v)
+}

@@ -98,6 +98,8 @@ Run exactly one backend replica. Some state is held in process memory (WebSocket
 
 All variables can also be set via a YAML config file pointed to by `CONFIG_FILE` (env vars always take precedence over file values).
 
+Both `docker-compose.yml` and `docker-compose.release.yml` pass every server variable listed here from `.env`/your shell to the backend; an unset variable keeps its default. The only server variable not passed is `PREVIEW_CAPTURE_SCRIPT` (an image-internal path). CI enforces this with `scripts/check-compose-env.sh`. In Docker, `CONFIG_FILE` is a path *inside the container*, so you must also mount the file.
+
 ### Core
 
 | Variable | Default | Description |
@@ -114,7 +116,7 @@ All variables can also be set via a YAML config file pointed to by `CONFIG_FILE`
 | `MAX_WORKERS` | `5` | Maximum concurrent agent runs |
 | `ISSUE_SYNC_INTERVAL` | `60s` | Poll interval for the GitHub Issues importer ([task-sources.md](task-sources.md)) |
 | `SCHEDULE_INTERVAL` | `30s` | Poll interval for the recurring task-schedule sweep ([task-templates.md](task-templates.md#recurring-schedules)) |
-| `CONFIG_FILE` | _(empty)_ | Path to a YAML config file (all keys are optional) |
+| `CONFIG_FILE` | _(empty)_ | Path to a YAML config file (all keys are optional; in Docker a path inside the container, so mount the file too) |
 | `AGENT_ISOLATION` | `true` | Run provider CLIs (task runs, chat terminals) as a separate unprivileged `agent` user. `false` runs them as the server user. See [Agent user isolation](#agent-user-isolation). |
 | `AGENT_UID` | `10001` | uid of the `agent` account (set by `entrypoint.sh`; bumped to `10002` if it equals `PUID`). Its gid is always `PGID`. |
 | `AGENT_FIX_REPO_PERMS` | `auto` | `auto`: at startup add group-write (`chmod -R g+rwX`) to each repo directly under `REPO_BASE_DIR` whose top-level dir isn't already group-writable, re-open its `.git` when any directory in it has lost group write (e.g. object dirs created by host-side git with a `022` umask), and set `core.sharedRepository=group`. `always`: re-walk every start. `never`: skip (manage permissions yourself). |
@@ -125,6 +127,8 @@ All variables can also be set via a YAML config file pointed to by `CONFIG_FILE`
 |---|---|---|
 | `MAX_DAILY_COST_USD` | `0` (unlimited) | Global cap on total recorded agent spend for the current UTC calendar day, across every task/provider/agent config. Once reached, the dispatcher stops starting new runs system-wide (in-flight runs finish normally) until the next UTC day. Distinct from the per-task `max_cost_usd` budget — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling). |
 | `MAX_MONTHLY_COST_USD` | `0` (unlimited) | Same as above, for the current UTC calendar month. |
+
+Both caps are logged at startup (`global spend caps`), including `no cap set`. With Docker Compose, set them in `.env`.
 
 ### Notifications
 
@@ -206,10 +210,10 @@ Each Chat-tab session keeps a live interactive CLI subprocess (plus a scrollback
 | Variable | Default | Description |
 |---|---|---|
 | `BACKUP_DIR` | _(empty)_ | If set, enables the built-in scheduler that periodically writes a rotated `VACUUM INTO` snapshot of the database to this directory. Empty = disabled (on-demand backup via `GET /api/v1/backup` and the Health page's "Download backup" button is always available regardless). This is the only backup setting that requires a restart to change. |
-| `BACKUP_INTERVAL` | `24h` | **Initial** value only — seeds the DB-backed setting on first migration. How often the scheduler writes a new snapshot. Accepts Go duration strings. Only meaningful when `BACKUP_DIR` is set. Editable afterwards without a restart via `PUT /api/v1/backup/settings` or the Health page (10-minute minimum). |
-| `BACKUP_KEEP` | `7` | **Initial** value only — seeds the DB-backed setting on first migration. Number of most-recent snapshots to retain in `BACKUP_DIR` before pruning older ones. Editable afterwards without a restart via `PUT /api/v1/backup/settings` or the Health page. |
-| `LOG_RETENTION_DAYS` | `30` | Built-in pruner deletes `agent_logs` rows for terminal-status runs (`completed`/`failed`/`waiting_human`) older than this many days. `0` = keep forever (disabled). Fresh installs start at 30; existing databases keep whatever is already stored. |
-| `LOG_RETENTION_INTERVAL` | `1h` | How often the log pruner runs. Accepts Go duration strings. Only meaningful when `LOG_RETENTION_DAYS` is set. |
+| `BACKUP_INTERVAL` | `24h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Default `24h`. |
+| `BACKUP_KEEP` | `7` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Default `7`. |
+| `LOG_RETENTION_DAYS` | `30` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Default `30`. |
+| `LOG_RETENTION_INTERVAL` | `1h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Default `1h`. |
 | `WORKTREE_SWEEP_INTERVAL` | `10m` | How often the built-in orphan-worktree sweeper reconciles each repo's `.ate-worktrees/<id>` directories against live (non-archived) task/chat-session ids, reclaiming anything else — worktrees left behind by archiving a task on a non-terminal label, or orphaned by a crash. Always on (unlike `BACKUP_DIR`, there's no disable switch); this only controls the interval. Accepts Go duration strings (1-minute minimum). |
 | `GIT_TIMEOUT` | `120s` | Bounds every individual `git` shell-out made by the agent package (worktree `fetch`/`add`, safety-net `commit`, `push`, subtask `merge`, branch cleanup). Without this bound a stalled remote or an interactive credential prompt could hang a `git` call indefinitely, blocking the whole dispatch sweep loop (tasks dispatch serially) since nothing else could run. With it, a stuck git call fails just that one task within `GIT_TIMEOUT`, is classified as a transient failure eligible for retry, and dispatch keeps working on the rest of the board. Interactive credential prompts are also suppressed (`GIT_TERMINAL_PROMPT=0` and related env vars) so an auth prompt fails fast rather than hanging on stdin. Accepts Go duration strings. |
 
@@ -223,6 +227,8 @@ See [backup.md](backup.md) for the full backup/restore guide, including the "Age
 | `LOG_LEVEL` | `INFO` | Logging level: `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `AGENT_RAW_LOG_DIR` | _(empty)_ | Dev/debug only. If set, every raw stream-json line from CLI providers (`claude`, `codex`, `qwen_code`, `opencode`) is written verbatim to `<dir>/<run_id>.jsonl` before parsing — useful for reviewing what the CLIs emit vs. what the app extracts. No retention or compression; clean up the directory yourself. Off by default. With `dev.sh`, pass `--raw-log-dir <path>` instead of setting this directly: `dev` mode writes to that host path, while docker `start`/`restart` redirect to `/data/raw-logs` on the `db_data` volume (get files out via `./dev.sh shell`). |
 | `UPDATE_CHECK_ENABLED` | `false` | If `true`, the Health page's `update_check` row shells out to `gh release view` to compare the running version (`GET /healthz`) against the latest GitHub release and warns when one is available. Disabled by default so the app never phones home without opting in; degrades to a warning (never an error) when offline or `gh` isn't configured. See [api.md](api.md#get-healthproviders). |
+| `TZ` | `UTC` | Timezone for the server process (e.g. `Europe/Berlin`), used for day-based windows such as the "today" stats. Empty = UTC. |
+| `SKIP_PREMIGRATE_SNAPSHOT` | _(empty)_ | `true` skips the snapshot of the database taken before applying migrations. |
 
 ### YAML Config File
 
@@ -244,6 +250,7 @@ repo_base_dir: /repos
 upload_dir: /data/uploads
 github_sync_interval: 30s
 backup_dir: /data/backups
+# backup_interval and backup_keep currently have no effect: the database settings win
 backup_interval: 24h
 backup_keep: 7
 ```

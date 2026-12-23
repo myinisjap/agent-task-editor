@@ -75,8 +75,8 @@ required:
 | Variable | Default | Description |
 |---|---|---|
 | `BACKUP_DIR` | _(empty)_ | Directory to write snapshots to. Empty = scheduler disabled (on-demand backup via the API/UI above is always available regardless). |
-| `BACKUP_INTERVAL` | `24h` | How often to write a new snapshot. Accepts Go duration strings (e.g. `6h`, `24h`). |
-| `BACKUP_KEEP` | `7` | Number of most-recent snapshots to retain before pruning older ones. |
+| `BACKUP_INTERVAL` | `24h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
+| `BACKUP_KEEP` | `7` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
 
 Snapshots are named `agent-task-editor-<UTC timestamp>.db`. On each run, the
 scheduler writes one new snapshot to `BACKUP_DIR`, then deletes the oldest
@@ -95,8 +95,7 @@ environment:
   - BACKUP_KEEP=7
 ```
 
-Both `docker-compose.yml` and `docker-compose.release.yml` ship this as a
-commented-out example.
+Both `docker-compose.yml` and `docker-compose.release.yml` pass `BACKUP_DIR` (any non-empty value maps to `/data/backups`) and `BACKUP_INTERVAL`/`BACKUP_KEEP` (no effect, see above).
 
 Whether automatic backups are currently enabled is also surfaced as an
 `auto_backup` check on the `GET /api/v1/health/providers` endpoint (and
@@ -105,8 +104,7 @@ scheduler is visible at a glance rather than a silent gap.
 
 ### Changing the interval/retention count at runtime
 
-`BACKUP_INTERVAL`/`BACKUP_KEEP` above only set the *initial* values (seeded
-into the database on first migration). Once the app is running, both are
+`BACKUP_INTERVAL`/`BACKUP_KEEP` above currently have no effect; the values stored in the database are used. Once the app is running, both are
 editable without a restart via `GET`/`PUT /api/v1/backup/settings` — the
 **Health** page has a "Automatic backup schedule" form that calls these
 endpoints:
@@ -188,8 +186,8 @@ so `days=0` alone fully disables cleanup:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_RETENTION_DAYS` | `30` | Default retention days. `0` = keep forever (pruning disabled). Fresh databases start at 30; existing installs keep their stored value (including `0`) — change it via the settings API/Health page. |
-| `LOG_RETENTION_INTERVAL` | `1h` | Seeds the initial pruner run interval. Accepts Go duration strings. |
+| `LOG_RETENTION_DAYS` | `30` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Fresh databases start at 30 days. |
+| `LOG_RETENTION_INTERVAL` | `1h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
 
 ```yaml
 environment:
@@ -244,8 +242,7 @@ keeps applying after archiving is switched off, so existing files still age out.
 
 ### Changing retention days/interval at runtime
 
-`LOG_RETENTION_DAYS`/`LOG_RETENTION_INTERVAL` above only set the *initial*
-values (seeded into the database on first migration). Once the app is
+`LOG_RETENTION_DAYS`/`LOG_RETENTION_INTERVAL` above currently have no effect; the values stored in the database are used. Once the app is
 running, both are editable without a restart via
 `GET`/`PUT /api/v1/log-retention/settings` — the **Health** page has an
 "Agent log retention" form that calls these endpoints:

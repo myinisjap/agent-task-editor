@@ -517,6 +517,7 @@ func main() {
 	dispatcher.Publisher = pub
 	dispatcher.MaxDailyCostUSD = cfg.MaxDailyCostUSD
 	dispatcher.MaxMonthlyCostUSD = cfg.MaxMonthlyCostUSD
+	slog.Info("global spend caps", "max_daily_cost_usd", config.FormatCostCap(cfg.MaxDailyCostUSD), "max_monthly_cost_usd", config.FormatCostCap(cfg.MaxMonthlyCostUSD))
 
 	// Shares the dispatcher's own collaborators (queries, pool, rate-limit
 	// registry, and the dispatcher itself for the global cost-ceiling status)
