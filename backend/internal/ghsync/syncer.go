@@ -95,6 +95,9 @@ type Syncer struct {
 	// failing (while its repo is healthy) waits out a growing delay without
 	// delaying its neighbours. Guarded by backoffMu; nil-safe.
 	taskBackoff map[string]*repoBackoff
+	// capDenied: repo+capability -> retry time for 403s (see capability.go).
+	// Guarded by backoffMu; nil-safe.
+	capDenied map[string]time.Time
 
 	// syncMu serializes syncTask between the polling sweep and
 	// webhook-triggered refreshes so they never process one task concurrently.
@@ -123,6 +126,7 @@ type Syncer struct {
 // a given repo's remote, not just GitHub.
 func New(db *sql.DB, hub Publisher, interval time.Duration, engine *workflow.Engine) *Syncer {
 	return &Syncer{
+		capDenied: map[string]time.Time{},
 		q:           gen.New(db),
 		hub:         hub,
 		interval:    interval,
@@ -348,6 +352,10 @@ func (s *Syncer) resolveRepoInfo(ctx context.Context, repoID string) repoInfo {
 // getPRHead call or any forge call inside ingestPRFeedback / auto-merge
 // failed, so the caller can classify it and feed back-off bookkeeping (see
 // backoff.go); nil otherwise. The remaining steps still run after a
+// feedback/auto-merge error. A permission-denied (403) error from the
+// follow-up calls is scoped to a capability: it is recorded per repo (see
+// capability.go) and not returned, so it neither backs off the repo nor the
+// task. A 403 from getPRHead is still returned and stays repo-wide.
 // feedback/auto-merge error. The caller logs the error; syncTask does not.
 func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) error {
 	log := slog.With("component", "ghsync", "task_id", task.ID)
@@ -366,7 +374,7 @@ func (s *Syncer) syncTask(ctx context.Context, task gen.Task, repo repoInfo) err
 	if head.Number != 0 && head.State == "pr_open" {
 		decision, amErr := s.reconcileAutoMerge(ctx, task, repo, head)
 		if amErr != nil {
-			if firstErr == nil {
+			if firstErr == nil && !errors.Is(amErr, forge.ErrPermissionDenied) {
 				firstErr = amErr
 			}
 		} else {
@@ -453,11 +461,15 @@ type funcSource struct {
 }
 
 func (f funcSource) PRChecks(ctx context.Context, n int) ([]forge.Check, error) {
-	return f.s.getChecks(ctx, f.repo, n)
+	var out []forge.Check
+	err := f.s.gated(f.repo, capChecks, func() (e error) { out, e = f.s.getChecks(ctx, f.repo, n); return })
+	return out, err
 }
 
 func (f funcSource) PRReviews(ctx context.Context, n int) ([]forge.Review, error) {
-	return f.s.getReviews(ctx, f.repo, n)
+	var out []forge.Review
+	err := f.s.gated(f.repo, capReviews, func() (e error) { out, e = f.s.getReviews(ctx, f.repo, n); return })
+	return out, err
 }
 
 // reconcileAutoMerge evaluates the repo's opt-in auto-merge policy for a task
