@@ -52,6 +52,13 @@ const (
 	ReasonMergeableUnknown = "mergeable_unknown"
 	ReasonChangesRequested = "changes_requested"
 	ReasonChecksFailed     = "checks_failed"
+	// ReasonRejected: the latest human decision was a rejection and the task
+	// has not passed review again.
+	ReasonRejected = "rejected"
+	// ReasonInProgress: the task is in a working (or unknown) stage.
+	ReasonInProgress = "in_progress"
+	// ReasonAwaitingApproval: the task sits at a human gate, not yet approved.
+	ReasonAwaitingApproval = "awaiting_approval"
 	ReasonChecksPending    = "checks_pending"
 	ReasonNoChecks         = "no_checks"
 	ReasonHeadMoved        = "head_moved"
@@ -102,6 +109,8 @@ type Input struct {
 	ChangeSet ChangeSetFacts
 	// ForgeUnsupported is the forge's UnsupportedReason ("" = supported).
 	ForgeUnsupported string
+	// Stage is the task's position in its workflow and review history.
+	Stage StageFacts
 }
 
 func unsupportedMessage(msg string) string { return "Auto-merge is not available: " + msg }
@@ -140,6 +149,10 @@ func Precheck(in Input) Decision {
 		return blocked(ReasonAlwaysAsk, "task is marked always ask")
 	case in.HasLiveRun:
 		return blocked(ReasonActiveRun, "an agent run is still active")
+	case in.Stage.OpenRejection:
+		return blocked(ReasonRejected, "changes were requested on the task; waiting for it to pass review again")
+	case in.Stage.Kind != StageReady && in.Stage.Kind != StageGate:
+		return blocked(ReasonInProgress, "task is back in a working stage")
 	case in.PR.Draft:
 		return blocked(ReasonDraft, "PR is a draft")
 	case len(in.ChangeSet.RedSiblings) > 0:
@@ -150,6 +163,8 @@ func Precheck(in Input) Decision {
 		return blocked(ReasonConflict, "PR has merge conflicts")
 	case in.PR.Mergeable != forge.MergeableClean:
 		return blocked(ReasonMergeableUnknown, "forge has not computed mergeability yet")
+	case in.Stage.Kind == StageGate && in.Repo.AutoMergeWithoutApproval == 0:
+		return blocked(ReasonAwaitingApproval, "waiting for your approval")
 	}
 	return Decision{Applies: true, Eligible: true}
 }
@@ -210,9 +225,9 @@ type Source interface {
 	PRReviews(ctx context.Context, prNumber int) ([]forge.Review, error)
 }
 
-// Assess gathers the inputs for a task's PR and evaluates them, making forge
-// calls only when the local preconditions already pass.
-func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
+// localInput loads every Precheck fact that needs no forge call beyond the
+// already-fetched PR head.
+func localInput(ctx context.Context, q *gen.Queries, fg forge.Forge, task gen.Task, repo gen.Repo, head forge.PRHead) (Input, error) {
 	in := Input{Task: task, Repo: repo, PR: head, ForgeUnsupported: forge.UnsupportedReason(fg)}
 	if task.CurrentAgentRunID != nil && *task.CurrentAgentRunID != "" {
 		run, err := q.GetAgentRun(ctx, *task.CurrentAgentRunID)
@@ -225,20 +240,44 @@ func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, tas
 				in.HasLiveRun = true
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			return Decision{}, fmt.Errorf("get current run: %w", err)
+			return in, fmt.Errorf("get current run: %w", err)
 		}
 	}
-	if Mode(repo) == ModeWhenGreen && task.ParentTaskID != nil && head.State == "pr_open" {
-		cs, err := LoadChangeSetFacts(ctx, q, task)
-		if err != nil {
-			return Decision{}, err
+	if Mode(repo) == ModeWhenGreen && head.State == "pr_open" {
+		if task.ParentTaskID != nil {
+			cs, err := LoadChangeSetFacts(ctx, q, task)
+			if err != nil {
+				return in, err
+			}
+			in.ChangeSet = cs
 		}
-		in.ChangeSet = cs
+		labels, err := q.ListWorkflowLabels(ctx, task.WorkflowID)
+		if err != nil {
+			return in, fmt.Errorf("list workflow labels: %w", err)
+		}
+		transitions, err := q.ListWorkflowTransitions(ctx, task.WorkflowID)
+		if err != nil {
+			return in, fmt.Errorf("list workflow transitions: %w", err)
+		}
+		history, err := q.ListTaskLabelHistory(ctx, task.ID)
+		if err != nil {
+			return in, fmt.Errorf("list label history: %w", err)
+		}
+		in.Stage = ClassifyStage(labels, transitions, history, task.Label)
+	}
+	return in, nil
+}
+
+// Assess gathers the inputs for a task's PR and evaluates them, making forge
+// calls only when the local preconditions already pass.
+func Assess(ctx context.Context, q *gen.Queries, src Source, fg forge.Forge, task gen.Task, repo gen.Repo, head forge.PRHead) (Decision, error) {
+	in, err := localInput(ctx, q, fg, task, repo, head)
+	if err != nil {
+		return Decision{}, err
 	}
 	if d := Precheck(in); !d.Applies || !d.Eligible {
 		return d, nil
 	}
-	var err error
 	if in.Checks, err = src.PRChecks(ctx, head.Number); err != nil {
 		return Decision{}, fmt.Errorf("list checks: %w", err)
 	}
@@ -369,7 +408,32 @@ func Merge(ctx context.Context, q *gen.Queries, pub Publisher, f forge.Forge, re
 		log.Info("auto-merge skipped: no longer eligible", "reason", d.Reason)
 		return nil
 	}
-	method := Method(repo)
+	// Final local re-check right before the forge call: a person may have
+	// rejected the task (or changed the repo settings) since the facts above
+	// were loaded.
+	freshTask, err := q.GetTask(ctx, task.ID)
+	if err != nil {
+		return fmt.Errorf("re-read task: %w", err)
+	}
+	freshRepo, err := q.GetRepo(ctx, repo.ID)
+	if err != nil {
+		return fmt.Errorf("re-read repo: %w", err)
+	}
+	in, err := localInput(ctx, q, f, freshTask, freshRepo, head)
+	if err != nil {
+		return err
+	}
+	if d := Precheck(in); !d.Applies || !d.Eligible {
+		log.Info("auto-merge skipped: no longer eligible", "reason", d.Reason)
+		if d.Applies {
+			_ = q.UpsertTaskAutoMerge(ctx, gen.UpsertTaskAutoMergeParams{
+				TaskID: task.ID, State: StateWaiting, Reason: d.Reason, Message: d.Message, HeadSha: head.HeadSHA,
+			})
+			publishUpdated(pub, task.ID)
+		}
+		return nil
+	}
+	method := Method(freshRepo)
 	if err := f.MergePullRequest(ctx, repoName, head.Number, method, head.HeadSHA); err != nil {
 		if errors.Is(err, forge.ErrHeadMoved) {
 			log.Info("auto-merge skipped: head moved", "err", err)
@@ -384,11 +448,11 @@ func Merge(ctx context.Context, q *gen.Queries, pub Publisher, f forge.Forge, re
 		return err
 	}
 	log.Info("auto-merged PR", "pr", head.Number, "method", method)
-	from := task.Label
+	from := freshTask.Label
 	actor := workflow.ActorAutoMerge
 	note := fmt.Sprintf("Auto-merged PR #%d (%s) after checks passed", head.Number, method)
 	if err := q.CreateTaskLabelHistory(ctx, gen.CreateTaskLabelHistoryParams{
-		ID: uuid.NewString(), TaskID: task.ID, FromLabel: &from, ToLabel: task.Label,
+		ID: uuid.NewString(), TaskID: task.ID, FromLabel: &from, ToLabel: freshTask.Label,
 		Trigger: string(workflow.TriggerHuman), ActorID: &actor, Note: &note,
 	}); err != nil {
 		// The PR is merged; failing here would retry a merge that can't happen.

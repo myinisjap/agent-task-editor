@@ -19,8 +19,13 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
+
 ### Fixed
 
+- A task that was just rejected (Request changes) could still be auto-merged while it waited for a worker. Auto-merge now never merges a task whose latest decision is a rejection until it passes review again, even with "Merge without approval" on, and re-checks this right before calling the forge.
 - **Task attachments, preview screenshots and skills were lost whenever the backend container was recreated** (upgrade, `run.sh stop`/`restart`, config change): they lived in `/app/uploads` and `/app/skills` inside the container, and only `/data` is a volume. They now default to the database file's directory (`/data/uploads` and `/data/skills` in Docker); explicit `UPLOAD_DIR`/`SKILLS_DIR` still win. `run.sh` and `dev.sh` copy the old files out of the existing container into the volume before removing it (never overwriting newer files; they stop with an error if the copy fails). **Plain `docker compose` users must copy the files before recreating the container** (works on a stopped container too):
   ```sh
   docker compose cp backend:/app/uploads ./ate-uploads

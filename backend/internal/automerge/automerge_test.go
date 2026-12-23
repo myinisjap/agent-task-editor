@@ -20,6 +20,7 @@ func green() []forge.Check { return []forge.Check{{Name: "ci", Bucket: "pass"}} 
 func baseInput() automerge.Input {
 	return automerge.Input{
 		Task:    gen.Task{Branch: "ate/x", GitState: "pr_open"},
+		Stage:   automerge.StageFacts{Kind: automerge.StageReady},
 		Repo:    gen.Repo{AutoMergeMode: "when_green", AutoMergeMethod: "squash"},
 		PR:      forge.PRHead{Number: 3, HeadSHA: "abc", State: "pr_open", Mergeable: forge.MergeableClean},
 		Checks:  green(),
@@ -103,6 +104,7 @@ type fakeForge struct {
 	mergeErr    error
 	merges      []string
 	mergeSHA    string
+	onReviews   func()
 }
 
 func (f *fakeForge) PRHead(context.Context, string, string) (forge.PRHead, error) { return f.head, nil }
@@ -110,6 +112,9 @@ func (f *fakeForge) PRChecks(context.Context, string, int) ([]forge.Check, error
 	return f.checks, nil
 }
 func (f *fakeForge) PRReviews(context.Context, string, int) ([]forge.Review, error) {
+	if f.onReviews != nil {
+		f.onReviews()
+	}
 	return f.reviews, nil
 }
 func (f *fakeForge) MergePullRequest(_ context.Context, _ string, _ int, m forge.MergeMethod, sha string) error {
@@ -141,7 +146,7 @@ func setup(t *testing.T) (*storage.DB, *gen.Queries, gen.Task, gen.Repo) {
 	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "r", Path: t.TempDir(), WorkflowID: &wfs[0].ID, AutoMergeMode: "when_green", AutoMergeMethod: "merge"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wfs[0].ID, RepoID: repoID, Label: "review"})
+	task, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wfs[0].ID, RepoID: repoID, Label: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}

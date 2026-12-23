@@ -6989,7 +6989,7 @@ export interface paths {
         put?: never;
         /**
          * Register a repo
-         * @description The body also accepts verify_command (string) and verify_timeout_seconds (integer, 1-3600); see the Repo schema. It also accepts preview_command, preview_routes and preview_paths_glob (strings). It also accepts design_kit_paths (string, newline-separated globs; see the Repo schema). It also accepts the pr_review_* policy fields (see the Repo schema). It also accepts auto_merge_mode (off|when_green) and auto_merge_method (squash|merge|rebase).
+         * @description The body also accepts verify_command (string) and verify_timeout_seconds (integer, 1-3600); see the Repo schema. It also accepts preview_command, preview_routes and preview_paths_glob (strings). It also accepts design_kit_paths (string, newline-separated globs; see the Repo schema). It also accepts the pr_review_* policy fields (see the Repo schema). It also accepts auto_merge_mode (off|when_green), auto_merge_method (squash|merge|rebase) and auto_merge_without_approval (boolean).
          */
         post: {
             parameters: {
@@ -7138,6 +7138,8 @@ export interface paths {
                          * @enum {string}
                          */
                         auto_merge_method?: "squash" | "merge" | "rebase";
+                        /** @description Merge PRs without anyone reviewing them: auto-merge proceeds at a human gate without approval. Default false. Never merges a task whose latest decision is a rejection. Omit to leave unchanged. */
+                        auto_merge_without_approval?: boolean;
                     };
                 };
             };
@@ -10347,7 +10349,7 @@ export interface components {
                  * @enum {string}
                  */
                 state: "waiting" | "merging";
-                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing); empty when merging */
+                /** @description Blocking code, e.g. checks_pending, checks_failed, conflict, changes_requested, draft, always_ask, paused, active_run, no_checks, merge_refused, forge_unsupported (the repo's forge is not supported for auto-merge; Gitea is not supported yet), change_set_order (a predecessor in the change set has not merged yet), change_set_sibling_failed (a sibling PR in the change set is closed or failing), awaiting_approval (the task sits at a human review gate and has not been approved; the repo has not enabled auto_merge_without_approval), in_progress (the task is in a working stage), rejected (changes were requested and the task has not passed review again); empty when merging */
                 reason: string;
                 /** @description Human-readable explanation of reason */
                 message: string;
@@ -11240,6 +11242,8 @@ export interface components {
              * @enum {string}
              */
             auto_merge_method?: "squash" | "merge" | "rebase";
+            /** @description Merge PRs without anyone reviewing them: auto-merge proceeds at a human gate without approval. Default false, also for existing repos. Never merges a task whose latest decision is a rejection. */
+            auto_merge_without_approval?: boolean;
             /** Format: date-time */
             created_at: string;
         };
