@@ -64,10 +64,6 @@ triggers the "Release" workflow the same way.
 - **Docker Compose now passes every documented server setting through** (both `docker-compose.yml` and `docker-compose.release.yml`). Previously `MAX_DAILY_COST_USD`/`MAX_MONTHLY_COST_USD` set in `.env` had no effect in Docker (no cap, no warning); the same applied to `MAX_WORKERS`, `METRICS_TOKEN`/`METRICS_PUBLIC`, `SHUTDOWN_DRAIN_TIMEOUT`, `CHAT_*`, `GIT_TIMEOUT`, the sync/schedule/sweep intervals, `UPDATE_CHECK_ENABLED`, `NOTIFY_DEBOUNCE`, `LOG_LEVEL`, `CONFIG_FILE`, `SKIP_PREMIGRATE_SNAPSHOT` and `TZ`. `CORS_ORIGINS` is now read from `.env` (default unchanged: `http://localhost:5173`), and the release file gains `BACKUP_DIR` and `NOTIFY_WEBHOOK_URL`/`NOTIFY_BASE_URL`. Unset variables behave exactly as before. The effective spend caps are logged at startup (`global spend caps`, including `no cap set`), and a new CI check (`compose-env-drift`) fails when the server reads a variable a compose file doesn't pass. `BACKUP_INTERVAL`, `BACKUP_KEEP`, `LOG_RETENTION_DAYS` and `LOG_RETENTION_INTERVAL` are passed too but currently have no effect (the database settings on the Health page win); the docs no longer describe them as working. **Changing the compose files recreates the backend container on the next `up`, so do the uploads/skills copy step from the entry above first.**
 - A task is now treated as busy until its verify command and the resulting label move finish. Previously the run showed completed while verification ran, so Re-run, Move, Delete and Archive were accepted, and Re-run could start a second agent in the same worktree. Stop now cancels a running verify command, including its child processes. Steer is refused while verifying (`agent_runs.finalizing_since`).
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 
 - Gitea is now marked as not supported yet in the docs and UI. Auto-merge is blocked on Gitea repos on the server, whatever the stored `auto_merge_mode` is, including merges queued before the upgrade; such tasks show the waiting reason `forge_unsupported`. A startup warning is logged when `GITEA_HOST` is set.
@@ -95,10 +91,6 @@ triggers the "Release" workflow the same way.
 - The workflow editor no longer refuses to save the seeded "PR review" workflow. Its `done` -> `pr-review` re-review transition was flagged as a terminal label with outgoing transitions; the editor now allows human-triggered (reopen) transitions out of a terminal label and still rejects `agent` and `both` ones.
 - `GET /tasks/{id}/verifications` now returns `head_sha` and `reused_from_run_id` as documented.
 - `docker compose build` (and `./dev.sh start`) now works behind a TLS-inspecting corporate proxy when `SSL_CA_CERT_PATH` is set. The CA is passed to the backend and frontend image builds as a BuildKit secret, so the gh/mise downloads, `go mod download` and `npm` installs verify against it instead of failing with `unable to get local issuer certificate`. Before this, the CA was trusted only at runtime.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 
@@ -153,10 +145,6 @@ triggers the "Release" workflow the same way.
 
 - **Design workflow:** tasks.yaml `repo`/`also_touches` now accept a repo's short name when unambiguous (case-insensitive), the rejection error lists the accepted values, the designer prompt's example uses the real design repo name, and a design run retried after an ingest rejection now sees the rejection reason in its prompt.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 
 - New Task dialog: 'Also touches' is now a searchable multi-select with chips instead of a checkbox per repo. Each option shows the repo's owner/name (or path). Keyboard: arrows, Enter, Backspace, Esc. The request is unchanged.
@@ -173,10 +161,6 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - Settings → Pricing lists models that ran with no price (new `agent_runs.cost_model`, `GET /api/v1/settings/pricing/unpriced`), with an "Add row" shortcut. Only runs recorded from now on are listed; a model drops off once it has a price, while past runs stay flagged cost unknown.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 
@@ -203,10 +187,6 @@ triggers the "Release" workflow the same way.
 - Codex `error` items are now classified from their `message` field (codex >=0.173), falling back to `text`.
 
 ## [1.2.0] - 2026-12-02
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 
@@ -288,10 +268,6 @@ triggers the "Release" workflow the same way.
 
 ### Security
 - **Go 1.27.4.** The CI toolchain and the backend Docker builder move from Go 1.27.3 to 1.27.4, which fixes GO-2026-6859 (an HTTP/1 server crash from a `MaxBytesReader` header race in `net/http`). govulncheck was failing on it.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Office / Robots scene: live board view.** The scene now shows one worker per real task (up to six per station) instead of a count per column, kept live over the WebSocket with no polling. Workers are bound to their task by id, so a label change sends that task's own worker to the new station. Only tasks with a running or starting run take the work slot; the rest stand in the line. When a run finishes and the task moves forward the worker celebrates first; when a run fails or the task moves backward it plays a frustrated beat with a small grey smoke puff (robots show their error / celebrate poses). Rate-limited tasks doze with a "z" bubble until the block clears. Hover a worker for the task title and status (running, waiting on you, rate limited until 14:05) and click to open the task. The carried box is tinted by task type (bug red, feature blue, chore grey, spike purple). At the done station workers celebrate, walk off the bottom edge and fade, and a shipped-box pile (1–5 boxes) grows with the done count. Without task data the scene falls back to the count-only behaviour, and reduced motion still draws one static frame. The Factory view is unchanged.
@@ -389,10 +365,6 @@ triggers the "Release" workflow the same way.
 - **`opencode` runs never received the system prompt.** `OpencodeRunner.Run` built it (`buildSystemPrompt`) but never sent it to the CLI — `opencode run` has no `--system-prompt` flag — so the agent config's own `system_prompt` was dropped, and so was the instruction to end with `OUTCOME: success`/`OUTCOME: failure`, opencode's only way to report an outcome (it has no MCP sidecar). Runs routinely finished with no outcome and escalated. The system prompt is now delivered via the `OPENCODE_CONFIG_CONTENT` environment variable (opencode-ai v1.19.1), set on the `build` agent's `prompt` field.
 - **`opencode` undercounted cost and tokens on multi-step runs.** The runner kept only the *last* `step_finish` event's usage, assuming it was a cumulative-to-date snapshot; against opencode-ai v1.19.1 each `step_finish` carries that step's own cost/token delta, so a multi-step run was recorded at roughly one step's cost. The runner now sums `cost` and `tokens.input`/`tokens.output` across every `step_finish` in the run (cost remains authoritative, not estimated), and also folds `tokens.cache.read`/`tokens.cache.write` into the input-token total.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **README and screenshots refreshed for the autonomy dial.** The README documents the autonomy dial (modes, hard stops, hold window, backtest, ask rules, Should have asked, step-down), Home's live layer, and the Auto-approving / Approved for you sections; the Pipeline entry now mentions the gate panel. All screenshots and the hero GIF were retaken against a live instance, with two new shots (`autonomy-gate.png`, `should-have-asked.png`). `docs/screenshots.md` gains a runbook for the autonomy shots, a scriptable headless GIF method, and the CDP traps behind it — chiefly that `Page.enable` starves the devtools socket on the live pages and makes `Page.captureScreenshot` hang; `scripts/cdp_shot.py` no longer sends it.
 - **The Inbox page is gone.** `/inbox` and `/inbox?task=X` redirect to Home (opening the popup on X); the needs-you badge moves to the Home nav item and phone tab; `g i` and the palette entry are now "Review queue"; the installed app starts on Home.
@@ -467,10 +439,6 @@ triggers the "Release" workflow the same way.
 - **"About Task Detail" help modal** on the Task Detail page (`?`/info button next to the tab bar) — the one page that didn't have one, covering the Overview/Logs/Diff tabs, run history, Approve/Reject, diff review comments, and subtasks/dependencies.
 - **Per-repo agent toolchains via `mise`** — repos can now pin language versions (go, node, python, rust, ruby, java) that agent runs use instead of whatever the container image ships. A repo with no pins configured behaves byte-identically to before: the dispatcher only shells out to `mise`/`uv` when `repos.runtime_languages` is non-empty. When pins are set, toolchain prep (`mise install`, and for a python pin, a per-task-worktree virtualenv via `uv venv`) runs in the run's own background goroutine — never on the dispatcher's sweep loop or an HTTP request — so a cold install can't freeze dispatch or get killed by a request timeout; the CLI command is then wrapped with `mise x` (a python pin gets `<worktree>/.venv/bin` on `PATH` instead, so it doesn't shadow mise's own PATH handling, plus a recorded-interpreter-version check that recreates the venv if the pin changed). A node pin gets its own adjustment: since claude/qwen's CLI binaries are themselves node scripts, `mise x`'s PATH prepend would otherwise make the CLI process run on the pinned node instead of the one it was built against — checked by inspecting the binary's actual shebang (never assumed), the spawn instead runs the CLI explicitly on the app's bundled node while node/npm/npx inside the agent's own Bash tool still resolve to the pin; codex/opencode's native binaries are unaffected either way, and a resolution failure fails the run closed rather than ever launching on the wrong interpreter. The venv is excluded from `git status`/`git add -A` so it can never leak into a task's branch. Toolchain prep failure escalates the task straight to `waiting_human` — it never silently falls back to an unprepared spawn. Interactive chat sessions apply the same pins (including the node fix) as task runs — python's venv lives outside the repo checkout for chat, since that worktree is a live, persistent checkout rather than a throwaway one. New `POST /api/v1/repos/{id}/runtime/detect` scans a repo's manifest files (`go.mod`, `.nvmrc`, `.python-version`, `rust-toolchain(.toml)`, `.ruby-version`, `.java-version`) — at the repo root and one subdirectory level deep, so monorepo layouts like `backend/go.mod` are found — and returns suggested pins; it only suggests, it never writes config. The Repos page has a new "Agent runtime" section (add/remove language + version rows, a "Detect from repo" button that pre-fills suggestions without auto-saving, and inline version validation, including a duplicate-language check mirrored server-side) for configuring pins on create/edit. See `docs/runtime.md`.
 - **Backend image base moved `node:26-alpine` → `node:26-bookworm-slim`** (breaking for anything built on top of the old image) — required for the toolchain feature above: `mise`'s prebuilt python/ruby/java runtimes need glibc, which alpine's musl libc doesn't provide. `mise` and `uv` are now baked into the image (both selecting the correct amd64/arm64 release asset via `TARGETARCH`, so `arm64` builds — e.g. Apple Silicon under `dev.sh` — work the same as `amd64`), and the compose files mount two new named volumes (`mise-data`, `uv-cache`) so installed toolchains and uv's package cache persist and are shared across repos. Expect a larger image than before (Debian's base is bigger than Alpine's); if you have a derivative image that `apk add`s on top of this one, it needs to switch to `apt-get`. `su-exec` was replaced by `gosu` (Debian's equivalent) in the entrypoint — no user-facing behavior change. The entrypoint's ownership remap now skips the recursive `chown` on `mise-data`/`uv-cache` (and the other remapped state dirs) when ownership already matches the configured `PUID`/`PGID`, so a populated toolchain cache doesn't get walked on every container start. Both compose files' backend healthcheck switched from `wget` (a busybox built-in that doesn't exist on the Debian base) to `curl`. The entrypoint also now unsets the SSL/TLS override vars (`SSL_CERT_FILE`, `GIT_SSL_NO_VERIFY`, etc.) when they arrive as empty strings — compose defines them unconditionally, and a set-but-empty `SSL_CERT_FILE` made `mise` load zero CA certs and fail every toolchain download (an empty `GIT_SSL_NO_VERIFY` would likewise read as *true* to git). Proxy and CA-trust vars are additionally passed through to `mise`/`uv` during toolchain prep, so cold installs work behind corporate proxies.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
@@ -577,10 +545,6 @@ triggers the "Release" workflow the same way.
   cost/token line, and aggregated per agent config on the dashboard as
   `avg_turns_used`/`p90_turns_used` (averaged only over runs that reported a
   count) alongside the config's current `max_turns` cap.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
@@ -1670,10 +1634,6 @@ triggers the "Release" workflow the same way.
   finish before rendering anything, so it shows real state on the first
   paint instead of a placeholder that immediately disappears.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Compose now publishes on `127.0.0.1` by default instead of all
@@ -1946,10 +1906,6 @@ triggers the "Release" workflow the same way.
 
 ## [0.14.0] - 2026-07-26
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Further mobile layout fixes across the app.** The Workflow page now stacks
@@ -2177,10 +2133,6 @@ triggers the "Release" workflow the same way.
   `prefers-reduced-motion`, off by default, and the on/off state is remembered
   in `localStorage`.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Frontend now consumes the generated OpenAPI types as its single source of
@@ -2400,10 +2352,6 @@ triggers the "Release" workflow the same way.
     root elements got a `data-testid` hook; `client.ts` now exports its
     `BASE` constant so `TaskHeader` can share it instead of hardcoding an
     API path.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
@@ -2757,10 +2705,6 @@ triggers the "Release" workflow the same way.
   `/ws` and `/metrics`); added a router test locking in that it returns 200
   with no `Authorization` header even when a bearer token is configured.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Dispatch queue visibility now gated on worker-pool saturation** (#152).
@@ -2887,10 +2831,6 @@ triggers the "Release" workflow the same way.
   Go code, health checks, or frontend changes were needed — `qwen_code` was
   already fully wired up; this only adds the missing in-image install path.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Split the Dashboard into three focused pages** to reduce clutter on a
@@ -2982,10 +2922,6 @@ triggers the "Release" workflow the same way.
   - New deep-dive docs: `docs/providers/gemini_cli.md`,
     `docs/providers/codex_cli.md`.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - **Human-readable safety-net commit messages** (#63). The pool's automatic
@@ -3057,10 +2993,6 @@ triggers the "Release" workflow the same way.
     every PR with a step summary and an uploaded `*-coverage` artifact for both
     backend and frontend, so coverage trends are visible without a third-party
     account/token.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
@@ -3212,10 +3144,6 @@ triggers the "Release" workflow the same way.
   `0600`) instead of rewriting in place, so a crash or a concurrent claude-CLI subprocess
   write can no longer corrupt the file and break every subsequent claude-provider run.
 
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
 - Centralized the previously-scattered provider error classification (login
@@ -3291,10 +3219,6 @@ First tagged release.
   `parseWorkflowYaml`/`validateWorkflow`, `parseDiff`, `condensedBoard`, and
   `diffComments` — with real captured fixtures, wired into the frontend CI job.
 - This changelog.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
 
 ### Changed
 - **Smoother, larger Office/Robots scene.** `TaskFactory` takes an optional `zoom` prop (integer, default 3, or `'auto'` = the largest zoom up to 6 that fits all stations in one row). Workers have 4-frame walk cycles with a body bob, eased starts and stops, idle breathing and blinking, and longer action loops (robots included). Tasks moving between labels now walk from the old station to the new one instead of popping. New and removed tasks fade in and out. Workers at human-gate stations wave and show a "!" bubble. The animation pauses while the tab is hidden; reduced-motion still shows a single static frame.
