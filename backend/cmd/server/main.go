@@ -65,6 +65,13 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel})))
 
+	// `server db ...` (backup/restore helpers) must be dispatched before config
+	// and storage.Open: Open runs migrations, and restore must never migrate
+	// (or even open) the database it is about to replace.
+	if len(os.Args) > 1 && os.Args[1] == "db" {
+		os.Exit(runDBTool(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	if strings.TrimSpace(os.Getenv("GITEA_HOST")) != "" {
 		slog.Warn("GITEA_HOST is set: Gitea is not supported yet. The Gitea integration is incomplete, and auto-merge is disabled for Gitea repos")
 	}

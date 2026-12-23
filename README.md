@@ -123,7 +123,8 @@ Open **http://localhost:5173** in your browser.
 
 `run.sh` also takes `stop`, `restart`, `pull`, `logs` (tails the backend),
 `login` (runs `claude login` inside the container), and `shell` (drops into
-the backend container). Run `./run.sh --help` any time for the subcommand/flag
+the backend container), `backup [file]` and `restore [--yes] <file>` (database
+snapshot and checked restore, see [docs/backup.md](docs/backup.md)). Run `./run.sh --help` any time for the subcommand/flag
 list — it doesn't print env vars, so here's what `run.sh` itself reads
 (export them, or put them in `agent-task-editor/.env`):
 

@@ -242,6 +242,9 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 COPY --from=builder /app/bin/server .
 COPY --from=builder /app/bin/mcp-server .
 COPY --from=builder /app/bin/mcp-board .
+# Marker run.sh/dev.sh backup|restore probe for: older images would treat
+# `./server db ...` as "start the server" (and migrate the live database).
+RUN mkdir -p /app/.features && touch /app/.features/dbtool
 RUN chown -R node: /app
 
 # Stays root so the entrypoint can remap the node user (PUID/PGID) and chown the
