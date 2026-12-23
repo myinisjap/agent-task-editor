@@ -414,3 +414,18 @@ func TestSubmitReviewFindings_NotAvailableOutsidePass(t *testing.T) {
 		t.Fatalf("got %q", text)
 	}
 }
+
+func TestSignalComplete_RejectsMissingOrInvalidOutcome(t *testing.T) {
+	st := &toolState{commentIDs: map[string]bool{}}
+	for _, args := range []string{`{"summary":"tests failed"}`, `{"outcome":"failed","summary":"x"}`, `not json`} {
+		text, r := dispatchTool("signal_complete", json.RawMessage(args), st, nil)
+		if r != nil || st.terminal != nil || !st.rejected || !strings.Contains(text, "outcome is required") {
+			t.Errorf("args %s: text=%q r=%v terminal=%v rejected=%v", args, text, r, st.terminal, st.rejected)
+		}
+	}
+	st.rejected = false
+	_, r := dispatchTool("signal_complete", json.RawMessage(`{"outcome":"failure","summary":"x"}`), st, nil)
+	if r == nil || r.Outcome != "failure" || st.terminal == nil || st.rejected {
+		t.Errorf("valid retry failed: %v", r)
+	}
+}

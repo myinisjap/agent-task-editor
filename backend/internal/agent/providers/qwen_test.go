@@ -1073,3 +1073,23 @@ func TestQwenRunner_Run_ResumeMissingV029FallsBackToColdStart(t *testing.T) {
 		t.Fatalf("Run = (%+v, %v)", result, err)
 	}
 }
+
+func TestQwenRunner_Run_SubtypeSuccessWithoutMarker_NoOutcome(t *testing.T) {
+	runner := &QwenRunner{BinaryPath: os.Args[0]}
+	logCh := make(chan agent.LogEntry, 256)
+	go func() {
+		for range logCh {
+		}
+	}()
+	result, err := runner.Run(context.Background(), qwenHelperInput("exit0_subtype_success_no_marker"), logCh)
+	close(logCh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "completed" || result.Outcome != "" {
+		t.Errorf("want completed with empty outcome, got %q/%q", result.Status, result.Outcome)
+	}
+	if !strings.Contains(result.FinalText, "could not finish") {
+		t.Errorf("FinalText = %q", result.FinalText)
+	}
+}

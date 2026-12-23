@@ -363,6 +363,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	var (
 		wg                  sync.WaitGroup
 		outcome             string
+		finalText           string
 		sessionID           string
 		rateLimited         bool
 		transient           bool
@@ -439,6 +440,11 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 			if ev.Outcome != "" {
 				mu.Lock()
 				outcome = ev.Outcome
+				mu.Unlock()
+			}
+			if ev.IsResult && ev.ResultText != "" {
+				mu.Lock()
+				finalText = ev.ResultText
 				mu.Unlock()
 			}
 			if ev.SessionID != "" {
@@ -731,6 +737,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		if res.Outcome == "" && outcome != "" {
 			res.Outcome = outcome
 		}
+		res.FinalText = finalText
 		// ReadResult() (the MCP sidecar result file) has no knowledge of
 		// token usage/cost — that only comes from the CLI's stream-json
 		// "result" message — so merge it in here.
@@ -761,7 +768,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 		price(&failed, finalUsage)
 		return failed, info, nil
 	}
-	res := agent.Result{Status: "completed", Outcome: outcome, SessionID: finalSession, CostWarned: finalCostWarned}
+	res := agent.Result{Status: "completed", Outcome: outcome, FinalText: finalText, SessionID: finalSession, CostWarned: finalCostWarned}
 	price(&res, finalUsage)
 	return res, info, nil
 }

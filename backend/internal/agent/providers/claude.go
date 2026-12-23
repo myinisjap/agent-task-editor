@@ -368,6 +368,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	var (
 		wg                  sync.WaitGroup
 		outcome             string
+		finalText           string
 		sessionID           string
 		rateLimited         bool
 		rateLimitMsg        string
@@ -418,6 +419,9 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 			mu.Lock()
 			if ev.Outcome != "" {
 				outcome = ev.Outcome
+			}
+			if ev.IsResult && ev.ResultText != "" {
+				finalText = ev.ResultText
 			}
 			if ev.Model != "" {
 				// Watchdog-pricing fallback for an unset AgentConfig.Model —
@@ -661,6 +665,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		if r.Outcome == "" && outcome != "" {
 			r.Outcome = outcome
 		}
+		r.FinalText = finalText
 		// ReadResult() (the MCP sidecar result file) has no knowledge of
 		// token usage/cost — that only comes from the CLI's stream-json
 		// "result" message — so merge it in here.
@@ -691,7 +696,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 		applyUsage(&failed, finalUsage)
 		return failed, info, nil
 	}
-	res := agent.Result{Status: "completed", Outcome: outcome, SessionID: finalSession}
+	res := agent.Result{Status: "completed", Outcome: outcome, FinalText: finalText, SessionID: finalSession}
 	applyUsage(&res, finalUsage)
 	return res, info, nil
 }

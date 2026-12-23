@@ -60,6 +60,7 @@ Call when your work is done. The system resolves the correct next workflow label
 
 **Notes:**
 - Always call `update_task_notes` before calling `signal_complete` to preserve context for subsequent agents.
+- A missing or invalid `outcome` (anything but `success`/`failure`) is rejected with an error (`isError: true`); nothing is recorded, so call `signal_complete` again with a valid outcome.
 - The sidecar also carries any notes/stored info accumulated during the run and flushes them alongside the result.
 - If the agent exits with a non-zero code, the run is marked `failed` regardless of what was signalled.
 

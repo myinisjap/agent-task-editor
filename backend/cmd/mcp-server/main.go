@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,10 +48,12 @@ type reviewComment struct {
 // signal_complete/request_human has fired) so later resolve_comment calls can
 // re-persist it with updated resolutions.
 type toolState struct {
-	notes          string
-	storedInfo     string
-	resolved       []resolvedComment
-	terminal       *result
+	notes      string
+	storedInfo string
+	resolved   []resolvedComment
+	terminal   *result
+	// rejected is set by dispatchTool when a call was refused as a tool error.
+	rejected       bool
 	commentIDs     map[string]bool
 	prReview       *prReview
 	reviewFindings *reviewFindings
@@ -190,7 +193,7 @@ func main() {
 				},
 				{
 					"name":        "signal_complete",
-					"description": "Call when your work is done. Pass outcome='success' if the work succeeded or outcome='failure' if it did not. The system resolves the correct next workflow label automatically.",
+					"description": "Call when your work is done. outcome is required and must be 'success' (work succeeded) or 'failure' (it did not); a missing or invalid outcome is rejected with an error, so call again. The system resolves the correct next workflow label automatically.",
 					"inputSchema": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -296,6 +299,7 @@ func main() {
 				continue
 			}
 
+			st.rejected = false
 			text, r := dispatchTool(params.Name, params.Arguments, st, transitions)
 			if r != nil {
 				if data, err := json.Marshal(r); err == nil {
@@ -308,7 +312,7 @@ func main() {
 			}
 			respond(map[string]any{
 				"content": []map[string]any{{"type": "text", "text": text}},
-				"isError": false,
+				"isError": st.rejected,
 			})
 
 		default:
@@ -342,9 +346,20 @@ func dispatchTool(name string, args json.RawMessage, st *toolState, transitions 
 			Outcome string `json:"outcome"`
 			Summary string `json:"summary"`
 		}
-		_ = json.Unmarshal(args, &a)
+		uerr := json.Unmarshal(args, &a)
+		o := strings.TrimSpace(a.Outcome)
+		if uerr != nil || (o != "success" && o != "failure") {
+			got := "(missing)"
+			if uerr != nil {
+				got = "(invalid arguments)"
+			} else if o != "" {
+				got = strconv.Quote(o)
+			}
+			st.rejected = true
+			return "error: outcome is required and must be \"success\" or \"failure\" (got " + got + "). Call signal_complete again with outcome set.", nil
+		}
 		msg := a.Summary
-		r := &result{Status: "completed", Outcome: a.Outcome, Message: &msg}
+		r := &result{Status: "completed", Outcome: o, Message: &msg}
 		st.fill(r)
 		st.terminal = r
 		return "acknowledged", r

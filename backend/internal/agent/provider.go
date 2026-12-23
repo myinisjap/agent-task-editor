@@ -35,6 +35,9 @@ type Result struct {
 	Status string
 	// success | failure — resolved to a label by the pool via workflow transitions
 	Outcome string
+	// FinalText is the last result text a stream-json provider saw. Used only
+	// for escalation messages; never persisted.
+	FinalText string
 	// Summary message or human help request
 	Message *string
 	// Agent-written notes to persist on the task (from MCP sidecar)

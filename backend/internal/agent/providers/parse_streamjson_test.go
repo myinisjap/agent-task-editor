@@ -397,3 +397,13 @@ func TestClassifyStreamJSON_ResultNumTurns(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyStreamJSON_SubtypeSuccessIsNotOutcome(t *testing.T) {
+	ev := classifyStreamJSON(`{"type":"result","subtype":"success","result":"Two tests still fail; I could not finish."}`)
+	if ev.Outcome != "" || ev.ResultText == "" {
+		t.Errorf("Outcome=%q ResultText=%q", ev.Outcome, ev.ResultText)
+	}
+	if ev := classifyStreamJSON(`{"type":"result","subtype":"error","result":"x"}`); ev.Outcome != "failure" {
+		t.Errorf("subtype error Outcome=%q", ev.Outcome)
+	}
+}
