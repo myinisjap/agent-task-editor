@@ -8,6 +8,7 @@ import {
   addLabel,
   addTransition,
   deleteLabel,
+  gateLockReason,
   hasHumanTransition,
   isGated,
   kindOf,
@@ -59,6 +60,7 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
   const exits = draft.transitions.filter((t) => t.from_label === label.name)
   const gateNow = !label.is_terminal && !label.agent_ignore && exits.length > 0 && exits.every((t) => t.trigger_type === 'human')
   const touching = transitionsTouching(draft, label.name)
+  const gateLock = gateLockReason(draft, label.name)
 
   const rename = () => {
     const r = renameLabel(draft, label.name, name)
@@ -81,6 +83,7 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
         <button type="button" className={btn} disabled={locked || name.trim() === label.name} onClick={rename}>Rename</button>
       </div>
       {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+      {label.design_gate && <p className="text-xs text-pink-300">Design approval gate: it can't be deleted or un-gated here.</p>}
       <div className="flex items-center gap-2 text-sm text-slate-200">
         <label htmlFor="edit-display-name">Display name</label>
         <input
@@ -107,8 +110,14 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
         Agents work this label
       </label>
       <label className="flex items-center gap-2 text-sm text-slate-200">
-        <input type="checkbox" checked={isGated(draft, label.name)} disabled={!outgoing}
-          onChange={(e) => onChange(setGate(draft, label.name, e.target.checked))} />
+        <input type="checkbox" checked={isGated(draft, label.name)} disabled={!outgoing || Boolean(gateLock)}
+          title={gateLock}
+          onChange={(e) => {
+            const r = setGate(draft, label.name, e.target.checked)
+            if (r.error) { setError(r.error); return }
+            setError(null)
+            onChange(r.draft)
+          }} />
         Human approval gate on outgoing transitions
       </label>
       {!isGated(draft, label.name) && outgoing && label.autonomy && label.autonomy.mode !== 'ask' && (
@@ -180,7 +189,14 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
         type="button"
         disabled={locked}
         className="px-2 py-1 text-xs rounded bg-red-900/60 hover:bg-red-800 text-red-100 disabled:opacity-50"
-        onClick={() => { onChange(deleteLabel(draft, label.name)); onSelectLabel(null) }}
+        title={gateLock}
+        onClick={() => {
+          const r = deleteLabel(draft, label.name)
+          if (r.error) { setError(r.error); return }
+          setError(null)
+          onChange(r.draft)
+          onSelectLabel(null)
+        }}
       >
         Delete label{touching > 0 ? ` (and ${touching} transition${touching === 1 ? '' : 's'})` : ''}
       </button>

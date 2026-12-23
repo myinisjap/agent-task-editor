@@ -1080,7 +1080,7 @@ Delete a workflow (fails if any tasks reference it).
 Download the workflow as a YAML file.
 
 ### `PUT /workflows/{id}/yaml`
-Replace a workflow's definition from YAML. Body is `application/yaml` or `text/yaml`.
+Replace a workflow's definition from YAML. Body is `application/yaml` or `text/yaml`. Design settings (`kind`, `design_target_*`, `design_save_path`, label `design_gate`) left out of the document keep their stored values; send `kind: build` or `design_gate: false` to remove them. Transition `agent_config` is persisted. See [workflows.md](workflows.md#design-workflows-kind-design).
 
 ### `POST /workflows/import`
 Import a workflow from YAML. Body is `application/yaml` or `text/yaml`.

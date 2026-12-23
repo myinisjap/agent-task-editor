@@ -6013,7 +6013,7 @@ export interface paths {
         get?: never;
         /**
          * Replace a workflow's labels and transitions from a YAML body
-         * @description Same YAML shape as GET /workflows/{id}/export.yaml. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate).
+         * @description Same YAML shape as GET /workflows/{id}/export.yaml. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate). Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent.
          */
         put: {
             parameters: {
@@ -10909,7 +10909,7 @@ export interface components {
             pr_feedback_label?: string;
             /** @description Per-gate autonomy policy; null when the mode is ask (the default). Only human-gate labels may have a non-ask mode (every transition out of it human-triggered, at least one, not agent_ignore or terminal). Written via the labels array of PUT /workflows/{id} or the YAML autonomy block (mode, ask_on, hold such as 10m, max_cost_usd). This release only records shadow decisions; nothing is approved automatically. Invalid mode, unknown ask_on code, autonomy on a non-gate label, a missing mode or a negative hold/cost give 400. */
             autonomy?: components["schemas"]["LabelAutonomy"] | null;
-            /** @description Non-zero marks the design workflow's approval gate. Exactly one per design workflow; only allowed on kind=design. Its success transition must be human-only and land on a terminal label; autonomy is always ask. Written via the YAML design_gate key or the labels array of PUT /workflows/{id} (boolean; omitted keeps the current flag). */
+            /** @description Non-zero marks the design workflow's approval gate. Exactly one per design workflow; only allowed on kind=design. Its success transition must be human-only and land on a terminal label; autonomy is always ask. Written via the YAML design_gate key or the labels array of PUT /workflows/{id} (boolean; omitted keeps the current flag). In YAML, an absent design_gate keeps the flag of the label with the same name (design workflows only) and false removes it. */
             design_gate?: number;
         };
         WorkflowTransition: {
@@ -10937,7 +10937,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             /**
-             * @description Defaults to build. design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value. Invalid design settings give 400.
+             * @description Defaults to build. design turns on the design workflow (see docs/designs/design-workflow/spec.md). Set via YAML kind or PUT /workflows/{id}; omitted keeps the current value (in YAML too: a design workflow saved without kind stays design; send kind: build to turn it off). Invalid design settings give 400.
              * @enum {string}
              */
             kind?: "build" | "design";
