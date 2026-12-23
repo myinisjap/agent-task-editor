@@ -27,7 +27,7 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const refreshAll = () => Promise.all([refreshNeedsMe(), refreshEffects()])
 
   // Resolves true on success; `advance` is handed to onSuccess so the caller can move on.
-  const run = async (key: string, fn: () => Promise<unknown>, after: () => Promise<unknown> | void, advance?: string): Promise<boolean> => {
+  const run = async (key: string, fn: () => Promise<unknown>, after: () => Promise<unknown> | void, advance?: string, toastErrors = false): Promise<boolean> => {
     setErrors((e) => ({ ...e, [key]: '' }))
     setBusy((b) => ({ ...b, [key]: true }))
     try {
@@ -36,7 +36,10 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
       onSuccess?.(advance)
       return true
     } catch (e) {
-      setErrors((m) => ({ ...m, [key]: e instanceof Error ? e.message : String(e) }))
+      const msg = e instanceof Error ? e.message : String(e)
+      setErrors((m) => ({ ...m, [key]: msg }))
+      // The item may vanish on the next refresh, so make sure the user sees why it did not go through.
+      if (toastErrors) showError(msg)
       return false
     } finally {
       setBusy((b) => ({ ...b, [key]: false }))
@@ -46,14 +49,19 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const ek = entryKey
   const idOf = (e: InboxEntry) => entryTaskId(e) ?? ''
 
-  const approve = (e: InboxEntry, adv?: string) => run(ek(e), () => api.tasks.approve(idOf(e)), refreshAll, adv)
+  const labelOf = (e: InboxEntry) => (e.kind === 'needs_me' ? e.item.label : undefined)
+  const approve = (e: InboxEntry, adv?: string) => {
+    const label = labelOf(e)
+    return run(ek(e), () => api.tasks.approve(idOf(e), undefined, label), refreshAll, adv, true)
+  }
   const sendChanges = (e: InboxEntry, adv?: string) => {
     const id = idOf(e)
+    const label = labelOf(e)
     return run(ek(e), async () => {
-      await api.tasks.reject(id, (notes[id] ?? '').trim())
+      await api.tasks.reject(id, (notes[id] ?? '').trim(), undefined, label)
       setNotes((n) => ({ ...n, [id]: '' }))
       setNoteOpen((o) => ({ ...o, [id]: false }))
-    }, refreshAll, adv)
+    }, refreshAll, adv, true)
   }
   const sendReply = (e: InboxEntry, adv?: string) => {
     if (e.kind !== 'needs_me' || !e.item.run_id) return Promise.resolve(false)
@@ -78,6 +86,7 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
     const key = ek(e)
     const id = e.item.task_id
     const title = e.item.task_title
+    const label = e.item.label
     setErrors((m) => ({ ...m, [key]: '' }))
     setBusy((b) => ({ ...b, [key]: true }))
     const revert = useNeedsMeStore.getState().markHeld(id)
@@ -86,7 +95,7 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
       await refreshNeedsMe()
       // There is no un-hold endpoint, so undoing a hold means letting the approval go through now.
       // Do not defer the hold call instead: the due time could pass and auto-approve.
-      showUndoToast(`Held "${title}". It's in Decide now.`, () => api.tasks.approve(id).then(refreshAll))
+      showUndoToast(`Held "${title}". It's in Decide now.`, () => api.tasks.approve(id, undefined, label).then(refreshAll))
       onSuccess?.(key)
       return true
     } catch (err) {
@@ -171,7 +180,8 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   }
 
   return {
-    noteRef, replyRef, previewProps, isBusy,
+    noteRef, replyRef, previewProps, isBusy, noteText: (id: string) => notes[id] ?? '', replyText: (id: string) => replies[id] ?? '', errorFor: (e: InboxEntry) => errors[ek(e)] ?? '',
+
     approve, sendChanges, sendReply, retry, dismissEffects, retryEffects, applySource, discardSource, resumeProvider, hold, undoApproval,
     reviewNow: hold,
     closeUndoConfirm: (e: InboxEntry) => setUndoOpen((o) => ({ ...o, [ek(e)]: false })),

@@ -29,7 +29,7 @@ vi.mock('../api/client', async () => {
   }
 })
 
-const gate = { kind: 'needs_me', item: { task_id: 't1', task_title: 'T', reason: 'human_gate', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
+const gate = { kind: 'needs_me', item: { task_id: 't1', task_title: 'T', label: 'review', reason: 'human_gate', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
 const answer = { kind: 'needs_me', item: { task_id: 't3', reason: 'waiting_human', run_id: 'run1', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
 const fx = { kind: 'side_effect', failed: { task: { id: 't2', title: 'P' }, effects: [], since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
 const src = { kind: 'source_edit', edit: { task: { id: 't4', title: 'E' }, since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
@@ -47,7 +47,7 @@ describe('useInboxActions', () => {
     const onSuccess = vi.fn()
     const { result } = renderHook(() => useInboxActions({ onSuccess }))
     await act(() => result.current.approve(gate, 'next'))
-    expect(m.approve).toHaveBeenCalledWith('t1')
+    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
     expect(onSuccess).toHaveBeenCalledWith('next')
   })
 
@@ -59,7 +59,7 @@ describe('useInboxActions', () => {
     })
     expect(result.current.isNoteOpen('t1')).toBe(true)
     await act(() => result.current.sendChanges(gate))
-    expect(m.reject).toHaveBeenCalledWith('t1', 'fix it')
+    expect(m.reject).toHaveBeenCalledWith('t1', 'fix it', undefined, 'review')
     expect(result.current.isNoteOpen('t1')).toBe(false)
   })
 

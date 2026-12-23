@@ -194,10 +194,10 @@ label assignment.
 Human approval — follows the `success` human transition from the task's current label.
 
 ```json
-{ "note": "optional note recorded in label history" }
+{ "note": "optional note recorded in label history", "expected_label": "optional gate the caller saw" }
 ```
 
-Body is optional. Returns `400` if no `success` human transition is defined for the current label.
+Body is optional. Returns `400` if no `success` human transition is defined for the current label. If `expected_label` is given and the task is no longer on that label, returns `409` and nothing changes (the UI always sends it, so two quick approvals cannot pass two gates).
 
 ### `POST /tasks/{id}/reject`
 Human rejection — follows the `failure` human transition from the task's current label. The `note` is stored as feedback on the prior agent run and appears at the top of the next agent's prompt. `to_label` overrides the auto-resolved target.
@@ -205,11 +205,12 @@ Human rejection — follows the `failure` human transition from the task's curre
 ```json
 {
   "note": "optional feedback message",
-  "to_label": "optional override label"
+  "to_label": "optional override label",
+  "expected_label": "optional gate the caller saw"
 }
 ```
 
-Returns `400` if no `failure` human transition is defined and `to_label` is not provided.
+Returns `400` if no `failure` human transition is defined and `to_label` is not provided. A stale `expected_label` returns `409` and nothing changes.
 
 ### `PATCH /tasks/{id}/notes`
 Update the task's agent notes directly. Useful for UI or tooling that wants to set notes without an agent run.

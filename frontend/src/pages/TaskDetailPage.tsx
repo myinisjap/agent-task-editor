@@ -500,7 +500,7 @@ export default function TaskDetailPage() {
     setActionError('')
     setActionPending(true)
     try {
-      const updated = await api.tasks.approve(id)
+      const updated = await api.tasks.approve(id, undefined, task?.label)
       setTask(updated)
       refreshRuns()
     } catch (e: any) {
@@ -517,7 +517,7 @@ export default function TaskDetailPage() {
     setActionError('')
     setActionPending(true)
     try {
-      const updated = await api.tasks.reject(id, rejectNote.trim())
+      const updated = await api.tasks.reject(id, rejectNote.trim(), undefined, task?.label)
       setTask(updated)
       setRejectNote('')
       refreshRuns()

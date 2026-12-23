@@ -23,10 +23,15 @@ type Props = {
   onMove: (key: string) => void
   onClose: () => void
   workflows: Workflow[]
+  /** The open entry disappeared (resolved elsewhere); the popup stays on it. */
+  vanished?: boolean
+  vanishedEntry?: InboxEntry
+  /** Where "Next" goes from the vanished state. */
+  nextKey?: string
 }
 
 /** Needs-you review popup: a centred dialog (bottom sheet on phones) over Home. */
-export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workflows }: Props) {
+export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workflows, vanished = false, vanishedEntry, nextKey }: Props) {
   const navigate = useNavigate()
   const [allClear, setAllClear] = useState(false)
   const [focusTick, setFocusTick] = useState(0)
@@ -35,7 +40,16 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
 
   const index = flat.findIndex((e) => entryKey(e) === selectedKey)
   const entry = index >= 0 ? flat[index] : undefined
-  const clear = allClear || flat.length === 0
+  // An empty queue must not auto-close over typed text while the vanished panel shows.
+  const clear = allClear || (flat.length === 0 && !vanished)
+  // Single-key shortcuts must not act on a new selection from keystrokes meant for the old one.
+  const selectionChangedAt = useRef<number | undefined>(undefined)
+  const prevSelected = useRef(selectedKey)
+  useEffect(() => {
+    // Only a *change* arms the guard; opening the popup on an item does not.
+    if (prevSelected.current !== selectedKey) selectionChangedAt.current = Date.now()
+    prevSelected.current = selectedKey
+  }, [selectedKey])
 
   useEffect(() => {
     if (focusTick > 0) actions.noteRef.current?.focus()
@@ -58,6 +72,10 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
     switch (action) {
       case 'next':
       case 'prev': {
+        if (vanished) {
+          if (action === 'next' && nextKey) onMove(nextKey)
+          return
+        }
         const k = neighborKey(flat, selectedKey, action === 'next' ? 1 : -1)
         if (k) onMove(k)
         return
@@ -94,7 +112,7 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
       }
     }
   }
-  useInboxKeyboard(true, onKey, { ownDialogTestId: 'review-popup' })
+  useInboxKeyboard(true, onKey, { ownDialogTestId: 'review-popup', selectionChangedAt: () => selectionChangedAt.current })
 
   const shaEntry = entry?.kind === 'policy_approval' && actions.shouldAskKey === entryKey(entry) ? entry.approval : undefined
   const shaWorkflow = workflowOf(entry)
@@ -114,13 +132,13 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3 bg-surface-raised border-b border-border">
         <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-fg outline-none">
-          {clear || index < 0 ? 'Needs you' : `${entry && !isCountedEntry(entry) ? (entry.kind === 'policy_approval' ? 'Approved for you' : 'Auto-approving') : 'Needs you'} · ${index + 1} of ${flat.length}`}
+          {!clear && vanished ? 'Needs you · resolved elsewhere' : clear || index < 0 ? 'Needs you' : `${entry && !isCountedEntry(entry) ? (entry.kind === 'policy_approval' ? 'Approved for you' : 'Auto-approving') : 'Needs you'} · ${index + 1} of ${flat.length}`}
         </h2>
         <div className="flex items-center gap-1">
-          <button type="button" aria-label="Previous item" className={ICON_BTN} disabled={clear || index <= 0} onClick={() => prev && onMove(prev)}>
+          <button type="button" aria-label="Previous item" className={ICON_BTN} disabled={clear || vanished || index <= 0} onClick={() => prev && onMove(prev)}>
             <Icon icon={ChevronUp} size="md" />
           </button>
-          <button type="button" aria-label="Next item" className={ICON_BTN} disabled={clear || index < 0 || index >= flat.length - 1} onClick={() => next && onMove(next)}>
+          <button type="button" aria-label="Next item" className={ICON_BTN} disabled={clear || vanished || index < 0 || index >= flat.length - 1} onClick={() => next && onMove(next)}>
             <Icon icon={ChevronDown} size="md" />
           </button>
           <button type="button" aria-label="Close" className={ICON_BTN} onClick={onClose}>
@@ -139,7 +157,11 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
             {entry?.kind === 'needs_me' && entry.item.reason === 'human_gate' && workflowOf(entry)?.kind === 'design' && (
               <DesignThumbStrip taskId={entry.item.task_id} />
             )}
+          {vanished ? (
+            <ResolvedElsewhere entry={vanishedEntry} note={vanishedEntry ? actions.noteText(entryTaskId(vanishedEntry) ?? '') : ''} reply={vanishedEntry ? actions.replyText(entryTaskId(vanishedEntry) ?? '') : ''} error={vanishedEntry ? actions.errorFor(vanishedEntry) : ''} nextKey={nextKey} onNext={() => nextKey && onMove(nextKey)} onClose={onClose} />
+          ) : (
           <InboxPreview {...actions.previewProps(entry, workflowOf(entry), nextAfterRemoval(flat, selectedKey))} />
+          )}
           </>
         )}
       </div>
@@ -154,5 +176,50 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
         />
       )}
     </ModalShell>
+  )
+}
+
+function entryTitle(e: InboxEntry | undefined): string {
+  if (!e) return 'This item'
+  if (e.kind === 'needs_me') return e.item.task_title
+  if (e.kind === 'policy_approval') return e.approval.task_title
+  return 'This item'
+}
+
+/** Shown in place of the preview when the open entry was resolved elsewhere. Typed text stays copyable; nothing here can act on another task. */
+function ResolvedElsewhere({ entry, note, reply, error, nextKey, onNext, onClose }: {
+  entry: InboxEntry | undefined
+  note: string
+  reply: string
+  error: string
+  nextKey: string | undefined
+  onNext: () => void
+  onClose: () => void
+}) {
+  const kept = note.trim() ? note : reply.trim() ? reply : ''
+  return (
+    <div data-testid="review-resolved-elsewhere" className="space-y-3">
+      <p className="text-sm font-semibold text-fg">{entryTitle(entry)}</p>
+      <p className="text-sm text-fg-muted">
+        This was resolved elsewhere (approved, changed or answered in another tab or by someone else).
+      </p>
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      {kept && (
+        <div className="space-y-1">
+          <label className="text-xs text-fg-subtle" htmlFor="resolved-kept-text">Your unsent text</label>
+          <textarea id="resolved-kept-text" readOnly value={kept} rows={4} className="w-full rounded border border-border bg-surface p-2 text-sm text-fg" />
+          <button type="button" className="text-xs underline text-fg-muted hover:text-fg" onClick={() => void navigator.clipboard?.writeText(kept)}>
+            Copy
+          </button>
+        </div>
+      )}
+      <div className="flex gap-2">
+        {nextKey ? (
+          <button type="button" className="px-3 py-1.5 rounded bg-accent text-sm text-white" onClick={onNext}>Next</button>
+        ) : (
+          <button type="button" className="px-3 py-1.5 rounded border border-border text-sm text-fg" onClick={onClose}>Close</button>
+        )}
+      </div>
+    </div>
   )
 }
