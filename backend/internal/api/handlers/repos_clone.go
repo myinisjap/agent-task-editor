@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -133,13 +134,21 @@ func (h *ReposHandler) markCloneStatus(repoID, status, msg string) {
 // already exists there belongs to the user. Only the scratch directory is
 // removed on failure.
 func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID, remoteURL, destPath string) {
-	defer func() {
-		job.cancel()
-		h.cloneMu.Lock()
-		delete(h.clones, repoID)
-		close(job.done)
-		h.cloneMu.Unlock()
-	}()
+	// finish unregisters the job. It runs BEFORE the final status is written so
+	// a retry that arrives right after the row flips to 'error' never finds a
+	// stale registry entry (which would leave its claimed row stuck on
+	// 'cloning'). The defer is the fallback for early returns.
+	var once sync.Once
+	finish := func() {
+		once.Do(func() {
+			job.cancel()
+			h.cloneMu.Lock()
+			delete(h.clones, repoID)
+			close(job.done)
+			h.cloneMu.Unlock()
+		})
+	}
+	defer finish()
 
 	tmp := gitcmd.CloneTempDir(destPath, repoID)
 	cleanup := func() { _ = os.RemoveAll(tmp) }
@@ -150,6 +159,7 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 			return // repo removed while cloning: nothing to record
 		}
 		msg = gitcmd.SanitizeError(msg)
+		finish()
 		slog.Warn("clone failed", "repo_id", repoID, "err", msg)
 		h.markCloneStatus(repoID, "error", msg)
 		h.publishRepoEvent(wsevent.TypeRepoCloneFailed, repoID, "error", msg)
@@ -181,6 +191,7 @@ func (h *ReposHandler) cloneRepoAsync(ctx context.Context, job *cloneJob, repoID
 		return
 	}
 
+	finish()
 	h.markCloneStatus(repoID, "ready", "")
 	setClaudeTrust(context.Background(), destPath)
 	h.publishRepoEvent(wsevent.TypeRepoCloneDone, repoID, "ready", "")
@@ -252,6 +263,8 @@ func (h *ReposHandler) RetryClone(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.startAsyncClone(id, remoteURL, existing.Path); err != nil {
 		middleware.LoggerFromContext(r.Context()).Warn("retry clone: start", "repo_id", id, "err", err)
+		// Un-claim so the repo is not stuck on 'cloning' with no clone running.
+		h.markCloneStatus(id, "error", existing.CloneError)
 		Err(w, http.StatusConflict, errCloneInProgress.Error())
 		return
 	}

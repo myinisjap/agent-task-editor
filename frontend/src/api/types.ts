@@ -7255,7 +7255,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Already cloned */
+                /** @description The repo is already cloned (clone_status ready), or a clone is already running for it (including a concurrent retry that lost the claim) */
                 409: {
                     headers: {
                         [name: string]: unknown;

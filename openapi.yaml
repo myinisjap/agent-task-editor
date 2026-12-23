@@ -7555,7 +7555,7 @@ paths:
               schema: { $ref: "#/components/schemas/Repo" }
         "400": { description: Invalid address or destination }
         "404": { description: Repo not found }
-        "409": { description: Already cloned, or a clone is already in progress }
+        "409": { description: "The repo is already cloned (clone_status ready), or a clone is already running for it (including a concurrent retry that lost the claim)" }
 
   /repos/{id}/tree:
     get:
