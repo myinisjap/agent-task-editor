@@ -270,6 +270,7 @@ func TestVerify_CouldNotRunEscalates(t *testing.T) {
 	// The pool publishes task.needs_human after writing the status; wait for
 	// it so the test does not tear down mid-escalation.
 	waitForEvent(t, f.pub, "task.needs_human")
+	// escalation_reason is written in the same UPDATE as the waiting_human status.
 
 	task, _ := f.q.GetTask(context.Background(), f.taskID)
 	if task.Label != "testing" || task.ActiveAgentRunID == nil {
