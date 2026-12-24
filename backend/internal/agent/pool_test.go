@@ -565,6 +565,9 @@ func TestPool_FailedResult_SetsStatusFailed(t *testing.T) {
 	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider))
 
 	waitForStatus(t, q, runID, "failed")
+	// Stopping mid-finalize would legitimately rewrite the run as interrupted;
+	// wait until finalization has published agent_done.
+	waitForEvent(t, pub, wsevent.TypeTaskAgentDone)
 	stop()
 
 	run, _ := q.GetAgentRun(context.Background(), runID)
@@ -764,9 +767,10 @@ func (blockingProvider) Run(ctx context.Context, _ agent.RunInput, _ chan<- agen
 // blockingProviderWithUsage behaves like blockingProvider but returns
 // pre-accrued usage on cancellation, mimicking a killed run that had already
 // spent money before the human cancelled it.
-type blockingProviderWithUsage struct{}
+type blockingProviderWithUsage struct{ started chan struct{} }
 
-func (blockingProviderWithUsage) Run(ctx context.Context, _ agent.RunInput, _ chan<- agent.LogEntry) (agent.Result, error) {
+func (b blockingProviderWithUsage) Run(ctx context.Context, _ agent.RunInput, _ chan<- agent.LogEntry) (agent.Result, error) {
+	close(b.started)
 	<-ctx.Done()
 	return agent.Result{
 		Status:       "failed",
@@ -1004,9 +1008,16 @@ func TestPool_Cancel_PreservesUsage(t *testing.T) {
 
 	startPool(t, pool)
 
-	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), blockingProviderWithUsage{}))
+	started := make(chan struct{})
+	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), blockingProviderWithUsage{started: started}))
 
 	waitForStatus(t, q, runID, "running")
+	// Cancelling before the provider is entered records no usage; wait for it.
+	select {
+	case <-started:
+	case <-time.After(pollDeadline):
+		t.Fatal("provider never started")
+	}
 	if !pool.Cancel(runID) {
 		t.Fatal("expected Cancel to find the active run")
 	}
