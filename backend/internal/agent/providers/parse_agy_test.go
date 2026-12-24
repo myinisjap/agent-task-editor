@@ -47,7 +47,7 @@ func TestClassifyAgyJSON_Fixture(t *testing.T) {
 	if sid != "conv-123" || outcome != "success" || steps != 2 {
 		t.Errorf("sid=%q outcome=%q steps=%d", sid, outcome, steps)
 	}
-	if usage == nil || usage.InputTokens != 1000 || usage.OutputTokens != 200 || usage.CachedInputTokens != 300 {
+	if usage == nil || usage.InputTokens != 1300 || usage.OutputTokens != 200 || usage.CachedInputTokens != 300 {
 		t.Errorf("usage = %+v", usage)
 	}
 	if result.Status != "SUCCESS" {
@@ -72,7 +72,7 @@ func TestClassifyAgyJSON_ErrorResultAndCamelCase(t *testing.T) {
 	if !ev.IsResult || ev.Status != "ERROR" || ev.Class != agent.ClassRateLimit {
 		t.Errorf("ev = %+v", ev)
 	}
-	if ev.Usage == nil || ev.Usage.InputTokens != 5 || ev.Usage.CachedInputTokens != 2 {
+	if ev.Usage == nil || ev.Usage.InputTokens != 7 || ev.Usage.CachedInputTokens != 2 {
 		t.Errorf("usage = %+v", ev.Usage)
 	}
 }
@@ -94,7 +94,7 @@ func TestClassifyAgyNestedResult(t *testing.T) {
 	if !ev.IsResult || ev.SessionID != "c1" || ev.Status != "SUCCESS" || ev.Outcome != "success" {
 		t.Fatalf("got %+v", ev)
 	}
-	if ev.Usage == nil || ev.Usage.InputTokens != 100 || ev.Usage.OutputTokens != 25 || ev.Usage.CachedInputTokens != 40 {
+	if ev.Usage == nil || ev.Usage.InputTokens != 140 || ev.Usage.OutputTokens != 20 || ev.Usage.CachedInputTokens != 40 {
 		t.Fatalf("usage = %+v", ev.Usage)
 	}
 }
@@ -169,11 +169,11 @@ func TestClassifyAgyJSON_LiveCapture(t *testing.T) {
 	if steps != 1 {
 		t.Errorf("steps = %d, want 1", steps)
 	}
-	// Per-step usage: thinking counted as output, cache_read as cached.
-	if !stepUsage.seen || stepUsage.sum.InputTokens != 12225 || stepUsage.sum.OutputTokens != 120+75+149+147 || stepUsage.sum.CachedInputTokens != 7934 {
+	// Per-step usage: cache_read is added to input; thinking is already in output.
+	if !stepUsage.seen || stepUsage.sum.InputTokens != 20159 || stepUsage.sum.OutputTokens != 269 || stepUsage.sum.CachedInputTokens != 7934 {
 		t.Errorf("stepUsage = %+v", stepUsage)
 	}
-	if result.Status != "SUCCESS" || result.Usage == nil || result.Usage.OutputTokens != 269+222 {
+	if result.Status != "SUCCESS" || result.Usage == nil || result.Usage.OutputTokens != 269 || result.Usage.InputTokens != 20159 || result.Usage.CachedInputTokens != 7934 || *result.Usage != stepUsage.sum {
 		t.Errorf("result = %+v", result)
 	}
 }
@@ -183,5 +183,12 @@ func TestParseAntigravityModels_Live(t *testing.T) {
 	models, def, err := parseAntigravityModels([]byte(data))
 	if err != nil || len(models) != 4 || def != "gemini-4-hydrogen-high" || models[3] != "gemini-4-hydrogen-low" {
 		t.Errorf("models=%v def=%q err=%v", models, def, err)
+	}
+}
+
+func TestAgyUsage_MockGeminiCounts(t *testing.T) {
+	ev := classifyAgyJSON(`{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":600,"cache_read_tokens":400,"output_tokens":15,"thinking_tokens":5,"total_tokens":615}}}`)
+	if ev.Usage == nil || ev.Usage.InputTokens != 1000 || ev.Usage.CachedInputTokens != 400 || ev.Usage.OutputTokens != 15 {
+		t.Fatalf("usage = %+v", ev.Usage)
 	}
 }

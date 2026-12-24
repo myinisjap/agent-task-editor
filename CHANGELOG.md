@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
+
 ### Changed
 
 - **Chat says what state it is in.** The Chat page shows Connecting, Reconnecting, Chat ended (with the exit status) or Could not start (with the reason). It reconnects only after a lost connection, so a chat that ended or failed to start no longer restarts in a loop; an ended chat has a Restart button. New WebSocket close codes `4002` (ended) and `4003` (taken over); every start failure now closes with `4001` and is logged.

@@ -91,7 +91,7 @@ board tools (a warning is logged). agy may prompt before an MCP tool call.
 ## Stream shape
 
 The terminal event is nested: `{"event":"result","result":{"conversation_id","status","response","error","num_turns","usage":{"input_tokens","output_tokens","thinking_tokens","cache_read_tokens","total_tokens"},"finished_reason"}}`.
-The parser also accepts the flat form and a nested `step_update` (`{"event":"step_update","step_update":{...}}`). Thinking tokens are priced as output and `cache_read_tokens` as cached input (unverified whether `input_tokens` already includes cache reads).
+The parser also accepts the flat form and a nested `step_update` (`{"event":"step_update","step_update":{...}}`). `cache_read_tokens` is reported separately from `input_tokens`; the parser adds it to input and records it as cached. `output_tokens` already includes `thinking_tokens`, so thinking is not added again (verified on agy 1.5.22 and 1.6.3).
 
 ## Resume
 
@@ -110,7 +110,7 @@ vocabulary is unverified.
 ## Cost and pricing
 
 agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens are priced against the pricing
-table, cached tokens at the cached rate (treated as a subset of input, as codex does — unverified). **No Gemini prices
+table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
 ship by default**: add a row for your model under *Settings → Pricing*, otherwise runs are flagged "cost unknown".
 
 ## Quota and errors

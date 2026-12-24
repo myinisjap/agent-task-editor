@@ -161,7 +161,7 @@ func TestAntigravityRunner_Success(t *testing.T) {
 	if res.Status != "completed" || res.Outcome != "success" || res.SessionID != "conv-123" {
 		t.Errorf("res = %+v", res)
 	}
-	if res.InputTokens != 1000 || res.OutputTokens != 200 || res.TurnsUsed != 2 || res.CostUSD <= 0 || res.CostUnknown {
+	if res.InputTokens != 1300 || res.OutputTokens != 200 || res.TurnsUsed != 2 || res.CostUSD <= 0 || res.CostUnknown {
 		t.Errorf("usage/cost = %+v", res)
 	}
 
