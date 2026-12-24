@@ -19,10 +19,10 @@ import (
 
 // AntigravityRunner runs Google's Antigravity CLI (`agy -p`) headless.
 //
-// UNVERIFIED: this runner was written from the agy CHANGELOG (1.0.0–1.5.21)
-// and GitHub issues, not against a live `agy`. Every agy-specific assumption
-// is marked "UNVERIFIED" in a comment, and docs/providers/antigravity.md
-// lists them. A human does the first live run after merge.
+// Partly verified: written from the agy CHANGELOG (1.0.0–1.5.21) and then checked on agy 1.6.3
+// (stream format, resume id, deny rules, skills, image reading). Remaining assumptions
+// are marked "UNVERIFIED" in a comment, and docs/providers/antigravity.md
+// lists them.
 //
 // Auth is the agent user's own Google sign-in (stored under ~/.gemini and/or
 // the system keyring) or GEMINI_API_KEY / AGY_ADC_AUTH /
@@ -169,18 +169,112 @@ func buildAntigravityArgs(input agent.RunInput, settingsPath string) []string {
 	return args
 }
 
-func (r *AntigravityRunner) Run(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, error) {
-	res, resumeMissing, err := r.runAttempt(ctx, input, logCh)
-	if resumeMissing && input.ResumeSessionID != "" && ctx.Err() == nil {
-		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy has no conversation %q to resume; starting a fresh conversation", input.ResumeSessionID), At: time.Now()}
-		input.ResumeSessionID = ""
-		res, _, err = r.runAttempt(ctx, input, logCh)
-	}
-	return res, err
+// agyAttemptFlags reports recoverable startup failures seen during one attempt.
+type agyAttemptFlags struct {
+	resumeMissing   bool
+	effortRejected  bool
+	effortAvailable []string
+	effortParsed    bool
 }
 
-func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, bool, error) {
-	var resumeMissing bool
+var agyEffortRejectedRe = regexp.MustCompile(`(?i)has no "([^"]*)" effort(?:\s*\(available:\s*([^)]*)\))?`)
+
+var agyEffortRank = []string{"low", "medium", "high", "xhigh", "max"}
+
+func agyEffortRankOf(l string) int {
+	for i, v := range agyEffortRank {
+		if v == l {
+			return i
+		}
+	}
+	return -1
+}
+
+// antigravityEffortRejected detects agy's `<model> has no "<x>" effort
+// (available: a, b)` startup error. ok is true when at least one known
+// available level was parsed.
+func antigravityEffortRejected(line string) (rejected bool, available []string, ok bool) {
+	m := agyEffortRejectedRe.FindStringSubmatch(line)
+	if m == nil {
+		return false, nil, false
+	}
+	for _, p := range strings.Split(m[2], ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if agyEffortRankOf(p) >= 0 {
+			available = append(available, p)
+			ok = true
+		}
+	}
+	return true, available, ok
+}
+
+// antigravityFallbackEffort picks the highest available level at or below
+// requested, else the lowest available. "" means omit --effort.
+func antigravityFallbackEffort(requested string, available []string) string {
+	req := agyEffortRankOf(strings.ToLower(requested))
+	best, bestRank := "", -1
+	lowest, lowestRank := "", len(agyEffortRank)
+	for _, a := range available {
+		r := agyEffortRankOf(a)
+		if r < 0 {
+			continue
+		}
+		if r <= req && r > bestRank {
+			best, bestRank = a, r
+		}
+		if r < lowestRank {
+			lowest, lowestRank = a, r
+		}
+	}
+	if best == "" {
+		best = lowest
+	}
+	if best == strings.ToLower(requested) {
+		return ""
+	}
+	return best
+}
+
+// Run executes agy. Two recoverable startup failures are each retried at most
+// once, and the retries compose: an unsupported --effort level is retried with
+// the best supported level (or none), and a missing --conversation is retried
+// as a fresh conversation. Both fail before any model call, so retries are free.
+func (r *AntigravityRunner) Run(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, error) {
+	effortRetried, resumeRetried := false, false
+	for {
+		res, flags, err := r.runAttempt(ctx, input, logCh)
+		if ctx.Err() != nil {
+			return res, err
+		}
+		if flags.effortRejected && !effortRetried && input.AgentConfig.Effort != "" {
+			effortRetried = true
+			fb := ""
+			if flags.effortParsed {
+				fb = antigravityFallbackEffort(input.AgentConfig.Effort, flags.effortAvailable)
+			}
+			msg := fmt.Sprintf("agy model does not support effort %q; available levels could not be parsed; retrying without --effort", input.AgentConfig.Effort)
+			if fb != "" {
+				msg = fmt.Sprintf("agy model does not support effort %q (available: %s); retrying with --effort %s", input.AgentConfig.Effort, strings.Join(flags.effortAvailable, ", "), fb)
+			} else if flags.effortParsed {
+				msg = fmt.Sprintf("agy model does not support effort %q; retrying without --effort", input.AgentConfig.Effort)
+			}
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: msg, At: time.Now()}
+			input.AgentConfig.Effort = fb
+			continue
+		}
+		if flags.resumeMissing && !resumeRetried && input.ResumeSessionID != "" {
+			resumeRetried = true
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy has no conversation %q to resume; starting a fresh conversation", input.ResumeSessionID), At: time.Now()}
+			input.ResumeSessionID = ""
+			continue
+		}
+		return res, err
+	}
+}
+
+func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, agyAttemptFlags, error) {
+	var resumeMissing, effortRejected, effortParsed bool
+	var effortAvailable []string
 	// mcpCfg is prepared for future wiring: agy cannot load the sidecar per
 	// run, so the outcome comes from the OUTCOME text marker.
 	var mcpCfg *MCPRunConfig
@@ -196,7 +290,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			ReviewPass:  input.ReviewPass != nil,
 		})
 		if err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("prepare mcp: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("prepare mcp: %w", err)
 		}
 		defer mcpCfg.Cleanup()
 	}
@@ -206,22 +300,22 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	if mcpCfg != nil || len(input.AgentConfig.CommandAllowlist) > 0 || len(input.AgentConfig.CommandDenylist) > 0 {
 		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpCfg != nil)
 		if err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("build agy settings: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("build agy settings: %w", err)
 		}
 		dir, err := os.MkdirTemp("", "ate-agy-")
 		if err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("create agy settings dir: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("create agy settings dir: %w", err)
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		if err := agentuser.ShareDir(dir, false); err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings dir: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("share agy settings dir: %w", err)
 		}
 		p := filepath.Join(dir, "settings.json")
 		if err := os.WriteFile(p, content, 0600); err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("write agy settings.json: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("write agy settings.json: %w", err)
 		}
 		if err := agentuser.ShareFile(p); err != nil {
-			return agent.Result{Status: "failed"}, false, fmt.Errorf("share agy settings.json: %w", err)
+			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("share agy settings.json: %w", err)
 		}
 		settingsPath = filepath.Join(dir, "settings.json")
 	}
@@ -249,11 +343,11 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	// Appended last so it wins over operator env.
 	env = append(env, antigravityDisableAutoUpdateEnv)
 	if err := checkArgvLimits("antigravity", args, input); err != nil {
-		return agent.Result{Status: "failed"}, false, err
+		return agent.Result{Status: "failed"}, agyAttemptFlags{}, err
 	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)
 	if err != nil {
-		return agent.Result{Status: "failed"}, false, err
+		return agent.Result{Status: "failed"}, agyAttemptFlags{}, err
 	}
 	cmd := newCLICommand(procCtx, runBinary, runArgs...)
 	cmd.Dir = input.RepoPath
@@ -261,14 +355,14 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return agent.Result{Status: "failed"}, false, fmt.Errorf("stdout pipe: %w", err)
+		return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("stdout pipe: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return agent.Result{Status: "failed"}, false, fmt.Errorf("stderr pipe: %w", err)
+		return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("stderr pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return agent.Result{Status: "failed"}, false, fmt.Errorf("start agy: %w", err)
+		return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("start agy: %w", err)
 	}
 	logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("started agy pid=%d", cmd.Process.Pid), At: time.Now()}
 
@@ -308,6 +402,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			defer mu.Unlock()
 			if antigravityResumeMissing(line) {
 				resumeMissing = true
+			}
+			if rej, av, ok := antigravityEffortRejected(line); rej && !effortRejected {
+				effortRejected, effortAvailable, effortParsed = true, av, ok
 			}
 			if ev.ToolStep && (ev.StepKey == "" || !seenSteps[ev.StepKey]) {
 				if ev.StepKey != "" {
@@ -371,6 +468,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			if antigravityResumeMissing(line) {
 				resumeMissing = true
 			}
+			if rej, av, ok := antigravityEffortRejected(line); rej && !effortRejected {
+				effortRejected, effortAvailable, effortParsed = true, av, ok
+			}
 			if strings.Contains(line, "AGY_ERROR") {
 				agyErrored = true
 			}
@@ -405,7 +505,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	failedRun := err != nil || agyErrored || resultStatus == "ERROR"
 	reason := finishedReason
 	finalOutcome := outcome
-	missing := resumeMissing
+	missing := agyAttemptFlags{resumeMissing: resumeMissing, effortRejected: effortRejected, effortAvailable: effortAvailable, effortParsed: effortParsed}
 	mu.Unlock()
 
 	priceRun := func(res *agent.Result) {

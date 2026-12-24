@@ -4,12 +4,12 @@
   Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
-> **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21). `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
+> **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21), and re-checked on agy 1.6.3 against a mock Gemini endpoint. Tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR. `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
 >
 > Notes: `agy --version` prints a bare version (`agy version` is invalid). A run with no sign-in waits ~60s for
 > sign-in before failing.
 
-The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error.
+The prompt stays in argv (`-p` takes text; no documented plain-stdin mode), so a prompt over ~120 KiB fails early with a clear "prompt too large" error. Known limit: agy silently truncates a prompt over about 192,000 bytes (`<truncated N bytes>`), even via stdin, which is why that early failure is kept (120 KiB is below it).
 
 ## Install
 
@@ -19,9 +19,9 @@ Not installed by default. Build the backend image with the build arg:
 INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
 ```
 
-`backend/Dockerfile` does not use the official `install.sh` (it ignores version env vars and always installs the latest build). Instead it downloads a pinned tarball per arch (`AGY_CLI_URL_AMD64` / `AGY_CLI_URL_ARM64`), verifies it with the pinned sha512 (`AGY_CLI_SHA512_*`), installs the `antigravity` binary as `/usr/local/bin/agy`, and fails the build if `agy --version` differs from `AGY_CLI_VERSION` (1.5.22). To bump, copy `version`, `url` and `sha512` from the `linux_amd64.json` and `linux_arm64.json` manifests under `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/`. Builds need `storage.googleapis.com`; the run.app manifest host is only needed when bumping. The `-all-cli` release image includes it; `docker build --target all-cli ./backend` builds the same thing locally. The install logic lives in `backend/install-optional-clis.sh`.
+`backend/Dockerfile` does not use the official `install.sh` (it ignores version env vars and always installs the latest build). Instead it downloads a pinned tarball per arch (`AGY_CLI_URL_AMD64` / `AGY_CLI_URL_ARM64`), verifies it with the pinned sha512 (`AGY_CLI_SHA512_*`), installs the `antigravity` binary as `/usr/local/bin/agy`, and fails the build if `agy --version` differs from `AGY_CLI_VERSION` (1.6.3). To bump, copy `version`, `url` and `sha512` from the `linux_amd64.json` and `linux_arm64.json` manifests under `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/`. Builds need `storage.googleapis.com`; the run.app manifest host is only needed when bumping. The `-all-cli` release image includes it; `docker build --target all-cli ./backend` builds the same thing locally. The install logic lives in `backend/install-optional-clis.sh`.
 
-**Permission rules:** the shared allow/deny command lists are translated to agy rules: a trailing `*` becomes a prefix (`rm -rf*` → `command(rm -rf)`), an inner `*` becomes an anchored regex (`git push * --force` → `command(regex:^git push .* --force$)`), and a `regex:<re>` pattern passes through. Deny rules apply even under `--dangerously-skip-permissions`.
+**Permission rules:** the shared allow/deny command lists are translated to agy rules: a trailing `*` becomes a prefix (`rm -rf*` → `command(rm -rf)`), an inner `*` becomes an anchored regex (`git push * --force` → `command(regex:^git push .* --force$)`), and a `regex:<re>` pattern passes through. Deny rules apply even under `--dangerously-skip-permissions` (verified on agy 1.6.3 for both prefix and `regex:` rules, including inside a compound `cd x && cmd`).
 
 **Auto-updater:** the task runner, chat terminal, login terminal and models call set `AGY_CLI_DISABLE_AUTO_UPDATE=true`
 (the value must be exactly `true`; `1` still starts the updater).
@@ -59,7 +59,7 @@ agy -p "<prompt + system prompt>" --output-format stream-json --dangerously-skip
   auto-denied). agy still blocks its own system command denylist and honours explicit deny rules. Auto mode needs an
   OS sandbox (user namespaces) that Docker usually lacks, so it is not used.
 - `--model`: an unknown model exits non-zero (no silent fallback). `--effort low|medium|high|xhigh|max` comes from the
-  agent config's effort.
+  agent config's effort. If the model lacks the requested level, agy exits 1 before any model call with `invalid model selection (--model "" --effort "max"): <model> has no "max" effort (available: low, medium, high, xhigh)`; the runner retries once with the highest available level at or below the requested one (the lowest available if none is lower), or without `--effort` if the list cannot be parsed.
 - **Model list (UI):** the model field is a dropdown filled from `agy --output-format json models` (global flags must precede the subcommand), run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. **Unverified:** the JSON shape; the parser accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
 
 ## Permissions (`command_allowlist` / `command_denylist`)
@@ -71,7 +71,7 @@ Written to a per-run settings file (agy accepts only the keys `permissions`, `mo
 ```
 
 The shared lists are `*` globs, so only `command(<glob>)` rules are emitted (agy's `command(regex:...)` form is never
-generated). **Unverified:** agy's matching semantics changed between builds, so what a glob matches may differ from
+generated). Deny rules are verified on agy 1.6.3 to block under `--dangerously-skip-permissions`, for prefix and `regex:` rules alike. Glob matching is still approximate (a prefix match is broader than an exact one).
 `claude`'s. Under `--dangerously-skip-permissions` an allowlist is not an exclusive restriction; rely on the denylist.
 
 ## MCP task tools
@@ -95,8 +95,8 @@ The parser also accepts the flat form and a nested `step_update` (`{"event":"ste
 
 ## Resume
 
-`--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (the field name is
-unverified; the parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
+`--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (verified on agy 1.6.3; the
+parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
 `conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`). The interactive terminal
 ignores resume (no confirmed "continue most recent" form).
 
@@ -104,8 +104,8 @@ ignores resume (no confirmed "continue most recent" form).
 
 agy has no max-turns flag. The runner counts completed tool `step_update` events (any `step_type` that is not
 known model prose such as `planner_response`/`thinking`; step ids are de-duplicated) and, past `max_turns`, stops the
-process and returns `ErrMaxTurns` (the task escalates to `waiting_human`). `turns_used` is set. The `step_type`
-vocabulary is unverified.
+process and returns `ErrMaxTurns` (the task escalates to `waiting_human`). `turns_used` is set. Verified on agy 1.6.3:
+tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE tool steps count.
 
 ## Cost and pricing
 
@@ -122,8 +122,8 @@ ship by default**: add a row for your model under *Settings → Pricing*, otherw
 
 ## Other
 
-- **Images:** `-p` has no attach flag; `.task_attachments/` paths are listed in the prompt.
-- **Skills:** copied into `.agents/skills/<name>/` (unverified directory).
+- **Images:** `-p` has no attach flag; `.task_attachments/` paths are listed in the prompt. Verified on agy 1.6.3: the agent's `read_file` tool sends a worktree image to the model as real image data.
+- **Skills:** copied into `.agents/skills/<name>/` (verified on agy 1.6.3: workspace skills are discovered and listed in the system prompt).
 - **Review fan-out:** passes run sequentially (agy's on-disk conversation store under concurrency is unverified).
 - **Usage pool:** all configs without their own API key/ADC share one `antigravity:login` pool.
 
