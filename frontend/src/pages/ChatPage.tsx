@@ -274,6 +274,31 @@ function DeleteChatDialog({ session, work, onConfirm, onCancel }: {
 }
 
 
+// WebSocket close codes the backend uses to say why it closed a chat terminal
+// (see openapi.yaml). Anything else is a lost connection and is retried.
+const CLOSE_START_FAILED = 4001
+const CLOSE_ENDED = 4002
+const CLOSE_DISPLACED = 4003
+
+type ConnState =
+  | { kind: 'connecting' }
+  | { kind: 'open' }
+  | { kind: 'reconnecting' }
+  | { kind: 'ended'; reason?: string }
+  | { kind: 'failed'; reason?: string }
+  | { kind: 'displaced' }
+
+function composerDisabledReason(c: ConnState): string | undefined {
+  switch (c.kind) {
+    case 'open': return undefined
+    case 'connecting': return 'Connecting…'
+    case 'reconnecting': return 'Reconnecting…'
+    case 'ended': return 'Chat ended'
+    case 'failed': return 'Could not start'
+    case 'displaced': return 'Opened on another device'
+  }
+}
+
 // TerminalView mounts an xterm.js terminal bound to one chat session's PTY over
 // a dedicated WebSocket. The backend keeps the process alive across disconnects
 // and replays scrollback on reconnect, so remounting (session switch, refresh)
@@ -282,7 +307,10 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
   const containerRef = useRef<HTMLDivElement>(null)
   // Set inside the effect; the key bar reaches the live terminal/socket through
   // these rather than forcing a remount when the connection is replaced.
-  const sendRef = useRef<(data: string) => void>(() => {})
+  const sendRef = useRef<(data: string) => boolean>(() => false)
+  const reconnectRef = useRef<() => void>(() => {})
+  const termRef = useRef<Terminal | null>(null)
+  const [conn, setConn] = useState<ConnState>({ kind: 'connecting' })
   const focusRef = useRef<() => void>(() => {})
   // Sticky Ctrl: the ref is what onData reads (it must see the current value
   // without re-registering the handler); the state only drives the button style.
@@ -300,6 +328,7 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
+    setConn({ kind: 'connecting' })
 
     // Smaller font on phones so a usable number of columns fits the width.
     const term = new Terminal({
@@ -311,6 +340,7 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(container)
+    termRef.current = term
 
     // Copy-on-select. Ignore failures (clipboard needs a secure context/focus).
     term.onSelectionChange(() => {
@@ -372,6 +402,7 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
       // Send the size once connected — by now the deferred fit has run, so the
       // PTY starts at the real terminal dimensions rather than the 80x24 default.
       ws.onopen = () => {
+        setConn({ kind: 'open' })
         sendResize()
         // Keepalive: idle terminals send no frames, so a proxy/LB idle timeout
         // silently reaps the connection. A periodic resize is a frame the backend
@@ -385,21 +416,38 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
       ws.onclose = (ev) => {
         if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null }
         if (closedByUs) return
-        // 4001: the server could not start the CLI (e.g. the provider config's
-        // credentials are unusable) and already wrote why. Retrying would loop.
-        if (ev.code === 4001) {
-          term.write('\r\nFix the provider config, then reload to retry.\r\n')
+        // These closes are deliberate: retrying would loop (start failed, chat
+        // ended) or make two pages fight over the chat (displaced).
+        if (ev.code === CLOSE_START_FAILED) {
+          setConn({ kind: 'failed', reason: ev.reason || undefined })
           return
         }
+        if (ev.code === CLOSE_ENDED) {
+          setConn({ kind: 'ended', reason: ev.reason || undefined })
+          return
+        }
+        if (ev.code === CLOSE_DISPLACED) {
+          setConn({ kind: 'displaced' })
+          return
+        }
+        setConn({ kind: 'reconnecting' })
         reconnectTimer = setTimeout(connect, 2000)
       }
     }
     connect()
+    reconnectRef.current = () => {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+      setConn({ kind: 'connecting' })
+      void connect()
+    }
 
     // Keystrokes -> PTY. Registered once; reads the current ws each time so it
     // keeps working across reconnects (don't re-register inside connect()).
-    function send(data: string) {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(encoder.encode(data))
+    // Returns whether the data went out, so the message box can keep its text.
+    function send(data: string): boolean {
+      if (ws?.readyState !== WebSocket.OPEN) return false
+      ws.send(encoder.encode(data))
+      return true
     }
     sendRef.current = send
     focusRef.current = () => term.focus()
@@ -516,7 +564,9 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
 
     return () => {
       closedByUs = true
-      sendRef.current = () => {}
+      sendRef.current = () => false
+      reconnectRef.current = () => {}
+      termRef.current = null
       focusRef.current = () => {}
       if (reconnectTimer) clearTimeout(reconnectTimer)
       if (keepAliveTimer) clearInterval(keepAliveTimer)
@@ -563,9 +613,46 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
 
   // touch-manipulation avoids the 300ms tap delay / double-tap-zoom on the
   // terminal; the flex box gives it a real height for FitAddon to measure.
+  function takeBack() {
+    // The server replays the scrollback on attach; clear first so it isn't drawn twice.
+    termRef.current?.reset()
+    reconnectRef.current()
+  }
+
   return (
     <>
       <div className="relative flex-1 min-h-0 flex flex-col">
+        {conn.kind !== 'open' && (
+          <div
+            role="status"
+            data-testid="chat-connection-status"
+            className="shrink-0 flex items-center gap-3 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-sm text-slate-200"
+          >
+            {conn.kind === 'connecting' && <span>Connecting…</span>}
+            {conn.kind === 'reconnecting' && <span>Connection lost. Reconnecting…</span>}
+            {conn.kind === 'ended' && (
+              <>
+                <span>Chat ended{conn.reason ? ` (${conn.reason})` : ''}</span>
+                <button type="button" onClick={() => reconnectRef.current()} className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs">
+                  Restart
+                </button>
+              </>
+            )}
+            {conn.kind === 'failed' && (
+              <span>
+                Could not start: {conn.reason || 'see the terminal output'}. Fix the provider config, then reload to retry.
+              </span>
+            )}
+            {conn.kind === 'displaced' && (
+              <>
+                <span>Opened on another device</span>
+                <button type="button" onClick={takeBack} className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs">
+                  Take back
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div ref={containerRef} className="flex-1 min-h-0 bg-surface-raised p-4 touch-none md:touch-manipulation" />
         {showJump && (
           <button
@@ -579,6 +666,8 @@ function TerminalView({ sessionId, fontSize }: { sessionId: string; fontSize: nu
       </div>
       <MessageComposer
         onSend={(d) => sendRef.current(d)}
+        disabled={conn.kind !== 'open'}
+        disabledReason={composerDisabledReason(conn)}
         directMode={directMode}
         onToggleDirect={toggleDirect}
       />

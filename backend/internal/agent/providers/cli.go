@@ -614,6 +614,13 @@ func checkArgvLimits(cli string, args []string, input agent.RunInput) error {
 // stdinPrompt returns the prompt as a stdin reader (NULs stripped).
 func stdinPrompt(s string) io.Reader { return strings.NewReader(sanitizeNUL(s)) }
 
+// withGitIdentityEnv adds the server's git identity (input.GitName/GitEmail) as
+// GIT_AUTHOR_*/GIT_COMMITTER_* for the fields git has no value for in the run's
+// folder; GIT_* keys from the provider config stay blocked.
+func withGitIdentityEnv(ctx context.Context, env []string, input agent.RunInput) []string {
+	return append(env, agent.GitIdentityEnv(ctx, input.RepoPath, env, input.GitName, input.GitEmail)...)
+}
+
 // withDesignEnv appends DESIGN_OUT for design runs. Call it after mergeEnv so
 // an operator-supplied DESIGN_OUT cannot override it (the last duplicate wins
 // in a process environment).

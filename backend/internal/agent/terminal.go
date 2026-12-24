@@ -53,6 +53,18 @@ type ChatStartError struct{ Reason string }
 
 func (e *ChatStartError) Error() string { return e.Reason }
 
+// WebSocket close codes the chat terminal uses to tell the page why it was
+// closed. The page reconnects by itself only after a close that is none of these.
+const (
+	// ChatStartFailedCode: the CLI could not start; the close reason says why.
+	ChatStartFailedCode websocket.StatusCode = 4001
+	// ChatEndedCode: the CLI process exited; the close reason is the exit status
+	// ("exit status 1", "signal: killed") or "stopped" when Stop/reaper killed it.
+	ChatEndedCode websocket.StatusCode = 4002
+	// ChatDisplacedCode: another connection took over this chat.
+	ChatDisplacedCode websocket.StatusCode = 4003
+)
+
 // TerminalManager runs interactive CLI sessions in a PTY, one live process per
 // chat session. Unlike the task Pool (headless `-p` runs), the process stays
 // alive across WebSocket disconnects so a browser refresh reattaches to the same
@@ -86,6 +98,11 @@ type TerminalManager struct {
 	// existing deployments see no behavior change until configured.
 	MaxSessions int
 
+	// GitName/GitEmail are the server's resolved git identity. A new chat gets
+	// GIT_AUTHOR_*/GIT_COMMITTER_* from them only for the fields git has no value
+	// for in the chat's folder (see GitIdentityEnv).
+	GitName, GitEmail string
+
 	// IdleTimeout, if > 0, is how long a session may go without an attached
 	// WebSocket connection before ReapLoop stops it, releasing its subprocess
 	// and scrollback buffer. 0 (the default) disables idle reaping — a
@@ -111,10 +128,20 @@ type ptySession struct {
 
 	mu             sync.Mutex
 	scrollback     []byte    // ring of recent output, capped at scrollbackCap
-	attached       io.Writer // current WS writer, nil when detached
+	attached       *wsWriter // current WS writer, nil when detached
 	lastDetachedAt time.Time // when attached last went nil; zero while attached
 	done           chan struct{}
 	cleanup        func() // removes per-session MCP temp files; run after the process exits
+	startedAt      time.Time
+	exitReason     string // set before done is closed
+	stopped        bool   // Stop/reaper killed it
+}
+
+// isAttached reports whether w is still the session's current viewer.
+func (s *ptySession) isAttached(w *wsWriter) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attached == w
 }
 
 // ErrTerminalUnsupported means the session's provider has no interactive CLI
@@ -142,7 +169,8 @@ var ErrTooManySessions = errors.New("too many concurrent terminal sessions")
 // restarting it, matching how a headless run's pins are fixed at dispatch.
 //
 // Only one connection may be attached at a time; a second attach to the same
-// session takes over output (the previous writer is dropped).
+// session takes over: the previous connection is closed with ChatDisplacedCode
+// and its input no longer reaches the CLI.
 func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provider, model string, cfgEnv map[string]string, resume bool, repoID string, pins []runtime.Pin, conn *websocket.Conn) error {
 	// Prep runs BEFORE ensure() and its manager-wide lock — mise install / uv
 	// venv can take real time (cold installs), and ensure() holds m.mu for
@@ -170,6 +198,8 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 		if err := prepareChatRuntime(ctx, repoID, pins); err != nil {
 			return fmt.Errorf("chat runtime prep failed: %w", err)
 		}
+		// Outside m.mu: this runs git.
+		baseEnv = append(baseEnv, GitIdentityEnv(ctx, repoPath, baseEnv, m.GitName, m.GitEmail)...)
 	} else {
 		pins = nil
 	}
@@ -187,12 +217,19 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	if len(s.scrollback) > 0 {
 		_, _ = wsw.Write(s.scrollback)
 	}
+	prev := s.attached
 	s.attached = wsw
 	s.lastDetachedAt = time.Time{} // attached: not idle
 	s.mu.Unlock()
+	if prev != nil && prev != wsw {
+		// Goroutine: Close waits for the close handshake. Never hold s.mu here.
+		go func() { _ = prev.conn.Close(ChatDisplacedCode, "opened on another device") }()
+	}
 
 	defer func() {
 		s.mu.Lock()
+		// Only the current viewer starts the idle clock. A displaced connection
+		// leaving must not: idle time counts from the last real viewer leaving.
 		if s.attached == wsw {
 			s.attached = nil
 			s.lastDetachedAt = time.Now() // starts this session's idle clock for ReapLoop
@@ -218,7 +255,10 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	go func() {
 		select {
 		case <-s.done:
-			_ = conn.Close(websocket.StatusNormalClosure, "terminal session ended")
+			s.mu.Lock()
+			reason := s.exitReason
+			s.mu.Unlock()
+			_ = conn.Close(ChatEndedCode, TruncateCloseReason(reason))
 		case <-watchDone:
 		case <-ctx.Done():
 		}
@@ -234,6 +274,10 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 		case <-s.done:
 			return nil // process already exited
 		default:
+		}
+		// A displaced page may still send before its close lands: drop it.
+		if !s.isAttached(wsw) {
+			return nil
 		}
 		// Text frames beginning with the resize sentinel carry a window size;
 		// everything else is raw stdin for the CLI.
@@ -263,8 +307,26 @@ func (m *TerminalManager) chatEnv(provider string, cfgEnv map[string]string) ([]
 func (m *TerminalManager) isRunning(sessionID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, ok := m.sessions[sessionID]
-	return ok
+	s, ok := m.sessions[sessionID]
+	return ok && !s.exited()
+}
+
+func (s *ptySession) exited() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// TruncateCloseReason keeps a close reason within the 123-byte WebSocket limit.
+func TruncateCloseReason(s string) string {
+	const max = 120
+	if len(s) <= max {
+		return s
+	}
+	return strings.ToValidUTF8(s[:max], "") + "..."
 }
 
 // ensure returns the running session, starting it if not present. When it must
@@ -276,7 +338,7 @@ func (m *TerminalManager) isRunning(sessionID string) bool {
 func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, baseEnv []string) (*ptySession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s, ok := m.sessions[sessionID]; ok {
+	if s, ok := m.sessions[sessionID]; ok && !s.exited() {
 		// Already running: keeps the env it started with (baseEnv ignored).
 		return s, nil
 	}
@@ -403,7 +465,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 		return fail(fmt.Errorf("start pty: %w", err))
 	}
 
-	s := &ptySession{cmd: cmd, tty: tty, done: make(chan struct{}), cleanup: cleanup}
+	s := &ptySession{cmd: cmd, tty: tty, done: make(chan struct{}), cleanup: cleanup, startedAt: time.Now()}
 	m.sessions[sessionID] = s
 
 	// Output pump: PTY -> scrollback + attached WS. Runs for the process's life.
@@ -425,8 +487,30 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 				break
 			}
 		}
+		werr := cmd.Wait()
+		s.mu.Lock()
+		switch {
+		case s.stopped:
+			s.exitReason = "stopped"
+		case werr == nil:
+			s.exitReason = "exit status 0"
+		default:
+			var ee *exec.ExitError
+			if errors.As(werr, &ee) {
+				s.exitReason = ee.String()
+			} else {
+				s.exitReason = werr.Error()
+			}
+		}
+		reason, stopped := s.exitReason, s.stopped
+		s.mu.Unlock()
+		uptime := time.Since(s.startedAt)
+		if !stopped && werr != nil && uptime < 5*time.Second {
+			slog.Warn("chat CLI exited right after start", "session_id", sessionID, "reason", reason, "uptime", uptime)
+		} else {
+			slog.Info("chat CLI exited", "session_id", sessionID, "reason", reason, "uptime", uptime)
+		}
 		close(s.done)
-		_ = cmd.Wait()
 		if s.cleanup != nil {
 			s.cleanup()
 		}
@@ -455,6 +539,9 @@ func (m *TerminalManager) Stop(sessionID string) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	s.stopped = true
+	s.mu.Unlock()
 	killSessionGroup(s.cmd)
 	_ = s.tty.Close()
 }

@@ -132,10 +132,13 @@ type Result struct {
 
 // RunInput carries everything an agent needs to start work.
 type RunInput struct {
-	RunID       string
-	Task        Task
-	AgentConfig AgentConfig
-	RepoPath    string
+	RunID string
+	// GitName/GitEmail are the server's resolved git identity; runners inject it
+	// as GIT_AUTHOR_*/GIT_COMMITTER_* where git has none (see GitIdentityEnv).
+	GitName, GitEmail string
+	Task              Task
+	AgentConfig       AgentConfig
+	RepoPath          string
 	// DesignOutDir is the absolute DESIGN_OUT dir of a design run; empty for
 	// build runs. Non-empty marks the run as a design run.
 	DesignOutDir string

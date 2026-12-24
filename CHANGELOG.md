@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Chat says what state it is in.** The Chat page shows Connecting, Reconnecting, Chat ended (with the exit status) or Could not start (with the reason). It reconnects only after a lost connection, so a chat that ended or failed to start no longer restarts in a loop; an ended chat has a Restart button. New WebSocket close codes `4002` (ended) and `4003` (taken over); every start failure now closes with `4001` and is logged.
+- **A second device takes over a chat cleanly.** The first page is closed with "Opened on another device" and a Take back button, stops reaching the CLI, and no longer freezes the chat as idle: idle time counts from the last real viewer.
 - **Review never approves unseen code.** A failed diff shows an error with Retry instead of "No changes", and Approve asks "The changes could not be loaded. Approve anyway?" first. The diff and the review brief now return the branch head (`head_sha`); while a review is open the page checks the head (`GET /tasks/{id}/diff/head`) and says "The branch changed" with a Reload button, without swapping the diff under you or losing a comment draft. Approve accepts an optional `expected_head` and answers `409` (`head_moved`) when the branch moved; the task page and the review popup send it. A branch deleted after a merge now returns `410 branch_gone` instead of a 500, and the page says so and links to the PR. Callers that send no `expected_head` (MCP, policy approvals, bulk) work as before.
 - **The worker queue now respects priority, and pending runs can be cancelled.** The sweep claims only as many tasks as can start now (most urgent first) and creates no run row when every worker is busy, so a full pool no longer records failed runs for healthy tasks. Replies and steering always get in and start first. Cancel (and Stop in the UI) now works on a pending run: it never starts, the lock is released and the task is paused. Pausing a task whose run is still pending stops that run, and pause/cancel are checked again right before the provider starts. A hard column limit now also counts pending and running runs that will land in the column (tasks waiting on a person in it still count; a task's own run never blocks it), so four tasks sent together with a limit of 1 admit one. `queue_position` also ranks runs already queued in the pool.
 
@@ -35,6 +37,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Chat keeps unsent messages.** The message box no longer clears its text when the connection is down; Send is disabled with a reason until it reconnects.
+- **`git commit` works in chats and task runs in Docker.** The server's resolved git identity is passed as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, only for fields git has no value for in that folder, so a repo or user identity is kept.
 - **Notification and PR links open the task.** Links are now built in one place as `<site>/tasks/tasks/<id>`, so `NOTIFY_BASE_URL` can be the site address (as in the release example) or the older value ending in `/tasks`. The same applies to the board link in multi-repo PRs and the design link in prompts. The dev server redirects `/tasks/tasks/<id>` to the task page.
 - **A change set with a child in the parent's own repo no longer blocks itself.** The parent's branch is created when that child merges back, the parent then runs from it, merge failures other than conflicts show in Needs you, and parents already stuck recover on server start.
 

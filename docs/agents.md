@@ -1201,7 +1201,11 @@ own credentials withhold the server's key). A chat process that is already
 running keeps the environment it started with; one that is started again (idle
 reap, Stop, server restart) uses the current config. If the config's
 credentials cannot be read, the chat fails with a message (WebSocket close code
-4001) instead of falling back to the server's account. "Model from env" (empty
+4001) instead of falling back to the server's account. Other close codes are 4002
+(the CLI exited) and 4003 (another device took over); see "Chat Terminal Sessions"
+in [getting-started.md](getting-started.md). `GIT_*` keys in the config `env`
+stay blocked, but the backend itself sets `GIT_AUTHOR_*`/`GIT_COMMITTER_*` from
+the server's git identity (chats and task runs), only for fields git has no value for. "Model from env" (empty
 model) works as in tasks: no `--model` is passed and the CLI reads the model
 variable from that env.
 
