@@ -32,7 +32,7 @@ func argAfter(args []string, flag string) (string, bool) {
 
 func TestBuildAntigravityArgs(t *testing.T) {
 	in := agyInput(t)
-	args := buildAntigravityArgs(in, "")
+	args := buildAntigravityArgs(in, "", false)
 	if args[0] != "-p" || !strings.Contains(args[1], "title") {
 		t.Fatalf("args = %v", args)
 	}
@@ -56,7 +56,7 @@ func TestBuildAntigravityArgs(t *testing.T) {
 	in.AgentConfig.Model = "gemini-x"
 	in.AgentConfig.Effort = "xhigh"
 	in.ResumeSessionID = "conv-9"
-	args = buildAntigravityArgs(in, "/tmp/s.json")
+	args = buildAntigravityArgs(in, "/tmp/s.json", false)
 	for flag, want := range map[string]string{"--model": "gemini-x", "--effort": "xhigh", "--conversation": "conv-9", "--settings": "/tmp/s.json"} {
 		if v, ok := argAfter(args, flag); !ok || v != want {
 			t.Errorf("%s = %q (ok=%v), want %q", flag, v, ok, want)

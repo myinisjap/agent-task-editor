@@ -13,19 +13,19 @@ Each provider file describes the credentials, MCP support, limitations, and setu
 | `opencode` | [opencode.md](opencode.md) | ✅ All 5 | `opencode` | MCP via inline `OPENCODE_CONFIG_CONTENT` (no `--mcp-config` flag); text OUTCOME marker kept as a fallback |
 | `qwen_code` | [qwen_code.md](qwen_code.md) | ✅ All 5 | `qwen` | Same MCP support as `claude` |
 | `codex_cli` | [codex_cli.md](codex_cli.md) | ✅ All 5 | `codex` | Per-run isolated `CODEX_HOME`; native sandbox/approval system |
-| `antigravity` | [antigravity.md](antigravity.md) | ❌ (sidecar not wired) | `agy` | Google sign-in or `GEMINI_API_KEY`; no MCP sidecar (OUTCOME text marker); **unverified against a live CLI** |
+| `antigravity` | [antigravity.md](antigravity.md) | ✅ via workspace `.agents/mcp_config.json` | `agy` | Google sign-in or `GEMINI_API_KEY`; MCP sidecar via per-run workspace `.agents/mcp_config.json` (called through `call_mcp_tool`), OUTCOME text marker kept as fallback |
 
 ## MCP Tool Availability by Provider
 
 | Tool | `claude` | `opencode` | `qwen_code` | `codex_cli` | `antigravity` (unverified) |
 |---|---|---|---|---|---|
-| `get_task_transitions` | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `signal_complete` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ⚠️ text `OUTCOME:` marker |
-| `request_human` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ❌ |
-| `update_task_notes` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ❌ |
-| `store_info` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ❌ |
+| `get_task_transitions` | ✅ | ✅ | ✅ | ✅ | ✅ MCP |
+| `signal_complete` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `request_human` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `update_task_notes` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `store_info` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 
-"MCP" = via MCP sidecar (requires `MCP_SERVER_PATH`). The sidecar is not wired for `antigravity`: agy 1.5.22 rejects `mcpServers` in `--settings`, so the outcome comes from the text `OUTCOME: success|failure` marker (see [antigravity.md](antigravity.md)).
+"MCP" = via MCP sidecar (requires `MCP_SERVER_PATH`). For `antigravity` the sidecar is delivered via a per-run workspace `.agents/mcp_config.json` and called through agy's `call_mcp_tool`; if the repo tracks its own copy, the outcome falls back to the text `OUTCOME: success|failure` marker (see [antigravity.md](antigravity.md)).
 
 ## Subprocess environment
 
