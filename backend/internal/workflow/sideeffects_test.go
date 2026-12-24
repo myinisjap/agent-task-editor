@@ -738,3 +738,32 @@ func TestSideEffects_PRRetrySurvivesRestart(t *testing.T) {
 		t.Fatalf("order=%v", order)
 	}
 }
+
+func TestSideEffects_EnqueueTerminalIsIdempotent(t *testing.T) {
+	engine, db, task, _, _ := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	engine.OnTerminal = nil
+	if err := engine.EnqueueTerminal(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rows := sideEffectRows(t, db, task.ID); len(rows) != 0 {
+		t.Fatalf("nil hook must not enqueue, got %+v", rows)
+	}
+	engine.OnTerminal = func(_ context.Context, got gen.Task) error {
+		if got.ID != task.ID {
+			t.Errorf("hook task = %s", got.ID)
+		}
+		return nil
+	}
+	for i := 0; i < 3; i++ {
+		if err := engine.EnqueueTerminal(ctx, task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows := sideEffectRows(t, db, task.ID); len(rows) != 1 || rows[0].Kind != workflow.SideEffectTerminal {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if n := engine.DrainSideEffects(ctx); n != 1 {
+		t.Fatalf("drained %d", n)
+	}
+}

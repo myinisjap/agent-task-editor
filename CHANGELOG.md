@@ -25,6 +25,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **A change set with a child in the parent's own repo no longer blocks itself.** The parent's branch is created when that child merges back, the parent then runs from it, merge failures other than conflicts show in Needs you, and parents already stuck recover on server start.
 - **Unsaved edits no longer vanish without a question.** The pipeline graph editor, the YAML tab and the agent form ask before a link, tab, Back, another workflow/agent/template or a reload would drop changes, show an "Unsaved changes" marker (YAML tab, agent form) and stay silent when nothing changed; a successful save clears it. New Task asks before Esc, a click outside, × or Cancel discards typed text or attachments. Review popup replies and notes, and half-written diff comments, are kept per task (and per line) while the app is open and cleared once sent or saved. The agent History and Experiment panels reset when you switch agents, so a draft experiment or a pending restore can no longer reach another agent. The app now uses a data router (needed for the leave guard).
 
 - **A cost limit now stops Claude runs set to `sonnet`, `opus` or `haiku`, and prices them right.** The limit used the configured short name, which has no price, so it never fired (a run with a $1 budget spent $30) and a cancelled run was marked "cost unknown". The watchdog and the partial cost of a run that ends early now use the model the CLI reports (Qwen too). If neither name has a price, one line in the run log says the limit can't be enforced.

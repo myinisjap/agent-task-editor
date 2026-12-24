@@ -838,6 +838,9 @@ func main() {
 		defer close(sideEffectsDone)
 		engine.RunSideEffects(ctx)
 	}()
+	// Parents stuck by earlier versions (a home child never merged back): requeue
+	// their merge-back through the outbox.
+	subtaskCoord.RecoverStuckMerges(ctx)
 	go memguard.New(pool).Run(ctx)
 	// The dispatcher has its own context so shutdown can stop it starting new
 	// runs while in-flight ones drain (the root ctx stays live until then).

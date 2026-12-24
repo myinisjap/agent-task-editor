@@ -135,7 +135,7 @@ func TestCoordinator_EmptyChildBranchMarkedMerged(t *testing.T) {
 		t.Fatalf("branch should be cleared")
 	}
 	parent, _ = q.GetTask(ctx, parent.ID)
-	coord.mergeChild(ctx, repo, parent, child)
+	_ = coord.mergeChild(ctx, repo, parent, child)
 	got, _ := q.GetTask(ctx, child.ID)
 	if got.MergeStatus != "merged" {
 		t.Fatalf("merge_status = %q, want merged", got.MergeStatus)

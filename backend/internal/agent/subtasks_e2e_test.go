@@ -62,8 +62,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 			return err
 		}
 		if IsSubtask(task) {
-			_ = coord.OnChildTerminal(ctx, task, repo)
-			return nil
+			return coord.OnChildTerminal(ctx, task, repo)
 		}
 		if task.WorktreePath != "" {
 			_ = RemoveWorktree(ctx, repo.Path, task.WorktreePath)
@@ -413,4 +412,84 @@ func TestE2E_ForeignSubtaskFlow(t *testing.T) {
 	// foreign child's PR is open (no verify configured = passed), so the parent
 	// advances without waiting for the PR to merge.
 	pollT(t, h.q, parentID, func(tk gen.Task) bool { return tk.Label != "assemble" }, "parent advances once the foreign PR is open")
+}
+
+// TestE2E_ChangeSetHomeChildWithoutParentBranch: a change-set parent that never
+// ran (no branch/worktree) with one child in its own repo and one in another.
+// The home child's merge provisions the parent's branch, the work lands on it,
+// the foreign child is not merged into A, and the parent is released.
+func TestE2E_ChangeSetHomeChildWithoutParentBranch(t *testing.T) {
+	h := newSubtaskHarness(t)
+	ctx := context.Background()
+	wfID := seedSubtaskWorkflow(t, h.q)
+
+	repoB := initRepo(t)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitIn(t, repoB, "clone", "--bare", repoB, bare)
+	gitIn(t, repoB, "remote", "add", "origin", bare)
+	gitIn(t, repoB, "fetch", "origin")
+	gitIn(t, repoB, "remote", "set-head", "origin", "main")
+
+	repoAID, repoBID := uuid.NewString(), uuid.NewString()
+	if _, err := h.q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoAID, Name: "a", Path: h.repo, WorkflowID: &wfID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoBID, Name: "b", Path: repoB, WorkflowID: &wfID, RemoteUrl: &bare}); err != nil {
+		t.Fatal(err)
+	}
+	pc, err := h.q.CreateProviderConfig(ctx, gen.CreateProviderConfigParams{ID: uuid.NewString(), Name: "fake-provider", Provider: "fake", Model: "none", Env: `{}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{
+		ID: uuid.NewString(), Name: "fake", ProviderConfigID: pc.ID, Labels: `["work"]`, MaxRetries: 1, RetryBackoffSecs: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.coord.OpenPR = func(ctx context.Context, task gen.Task, repo gen.Repo) (string, error) {
+		if _, err := h.q.SetTaskPR(ctx, gen.SetTaskPRParams{GitState: "pr_open", PrUrl: "https://example.invalid/pr/1", ID: task.ID}); err != nil {
+			return "", err
+		}
+		return "pr_open", nil
+	}
+
+	parentID := uuid.NewString()
+	if _, err := h.q.CreateTask(ctx, gen.CreateTaskParams{ID: parentID, Title: "parent", WorkflowID: wfID, RepoID: repoAID, Label: "gate", Attachments: "[]"}); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(repoID string) string {
+		cid := uuid.NewString()
+		if _, err := h.q.CreateSubtask(ctx, gen.CreateSubtaskParams{
+			ID: cid, Title: "child", Type: "feature", Label: "work", RepoID: repoID, WorkflowID: wfID, ParentTaskID: &parentID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.q.CreateTaskDependency(ctx, gen.CreateTaskDependencyParams{TaskID: parentID, DependsOnTaskID: cid}); err != nil {
+			t.Fatal(err)
+		}
+		return cid
+	}
+	homeID, foreignID := mk(repoAID), mk(repoBID)
+	if _, err := h.q.UpdateTaskLabel(ctx, gen.UpdateTaskLabelParams{Label: "assemble", ID: parentID}); err != nil {
+		t.Fatal(err)
+	}
+
+	pollT(t, h.q, homeID, func(tk gen.Task) bool { return tk.MergeStatus == "merged" }, "home child merged")
+	pollT(t, h.q, foreignID, func(tk gen.Task) bool { return tk.MergeStatus == "pr_open" }, "foreign child pr_open")
+	p := pollT(t, h.q, parentID, func(tk gen.Task) bool { return tk.Label != "assemble" }, "parent released")
+
+	if p.Branch == "" || p.WorktreePath == "" {
+		t.Fatalf("parent not provisioned: branch=%q wt=%q", p.Branch, p.WorktreePath)
+	}
+	files := lsTree(t, h.repo, p.Branch)
+	if !sliceHas(files, "file-"+short8(homeID)+".txt") {
+		t.Fatalf("home child's work missing from parent branch: %v", files)
+	}
+	if sliceHas(files, "file-"+short8(foreignID)+".txt") {
+		t.Fatalf("foreign child's work leaked into the parent branch")
+	}
+	home, _ := h.q.GetTask(ctx, homeID)
+	if br, _ := exec.Command("git", "-C", h.repo, "branch", "--list", home.Branch).CombinedOutput(); strings.TrimSpace(string(br)) != "" {
+		t.Fatalf("home child branch should be deleted: %s", br)
+	}
 }

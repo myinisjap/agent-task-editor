@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -214,9 +215,9 @@ func (c *SubtaskCoordinator) OnChildTerminal(ctx context.Context, child gen.Task
 	}
 
 	// A home child shares the parent's repo, so childRepo.Path is the parent repo path.
-	c.mergeChild(ctx, childRepo.Path, parent, child)
+	merr := c.mergeChild(ctx, childRepo.Path, parent, child)
 	c.evaluateParent(ctx, parent.ID)
-	return nil
+	return merr
 }
 
 // landForeignChild lands a foreign child via its own PR (ADR 0041). It never
@@ -311,7 +312,9 @@ func (c *SubtaskCoordinator) AfterParentRun(ctx context.Context, parentID, paren
 		}
 		switch {
 		case child.MergeStatus == "pending":
-			c.mergeChild(ctx, parentRepoPath, parent, child)
+			if merr := c.mergeChild(ctx, parentRepoPath, parent, child); merr != nil {
+				c.requeueMerge(ctx, child.ID, merr)
+			}
 			changed = true
 		case child.MergeStatus == "merge_conflict" && runSucceeded:
 			// The work run resolved and committed the conflicting merge on the
@@ -348,41 +351,64 @@ func (c *SubtaskCoordinator) AfterParentRun(ctx context.Context, parentID, paren
 }
 
 // mergeChild performs one child→parent merge-back and records the outcome. The
-// whole git sequence (optional parent re-provision, merge, worktree/branch
-// teardown) runs under the repo's git lock so it never overlaps a concurrent
-// commit/merge on the same repo.
-func (c *SubtaskCoordinator) mergeChild(ctx context.Context, parentRepoPath string, parent, child gen.Task) {
+// whole git sequence (parent provisioning, merge, worktree/branch teardown) runs
+// under the repo's git lock so it never overlaps a concurrent commit/merge on the
+// same repo. A parent with no branch yet (a change set from New Task never ran)
+// gets its branch and worktree here, cut from the default base. A merge conflict
+// is recorded as merge_conflict and returns nil; any other failure leaves the
+// child pending and returns an error so the caller makes it visible (the
+// side-effect outbox retries it and finally parks it for Needs you).
+func (c *SubtaskCoordinator) mergeChild(ctx context.Context, parentRepoPath string, parent, child gen.Task) error {
 	log := slog.With("component", "subtasks", "task_id", child.ID, "parent_id", parent.ID)
 	if IsForeignChild(parent, child) {
 		log.Warn("subtasks: refusing to merge a foreign child into the parent branch")
-		return
+		return nil
 	}
 	if child.Branch == "" {
 		// The child reached terminal without ever running: nothing to merge.
 		c.setMerge(ctx, child.ID, "merged")
 		c.publishUpdated(child.ID, parent.ID)
-		return
-	}
-	if parent.Branch == "" {
-		log.Warn("subtasks: parent has no branch; cannot merge child")
-		return
+		return nil
 	}
 
 	lock := RepoGitLock(parentRepoPath)
 	lock.Lock()
 	defer lock.Unlock()
 
-	// Ensure the parent has a worktree to merge into (it was provisioned at plan
-	// dispatch; re-provision defensively if it was pruned).
+	fail := func(msg string, err error) error {
+		log.Warn("subtasks: "+msg, "err", err)
+		c.setMerge(ctx, child.ID, "pending")
+		c.publishUpdated(child.ID, parent.ID)
+		return fmt.Errorf("%s: %w", msg, err)
+	}
+
+	// Re-read under the git lock: a previous child in the same loop may have
+	// just created the parent's branch.
+	if fresh, ferr := c.q.GetTask(ctx, parent.ID); ferr == nil {
+		parent = fresh
+	}
+
 	parentDir := parent.WorktreePath
-	if parentDir == "" || !gitcmd.DirExists(parentDir) {
-		wtPath, _, baseRef, perr := provisionWorktree(ctx, parentRepoPath, parent.ID, parent.Title)
-		if perr != nil {
-			log.Warn("subtasks: provision parent worktree", "err", perr)
-			return
+	if parent.Branch == "" || parentDir == "" || !gitcmd.DirExists(parentDir) {
+		var wtPath, branch, baseRef string
+		var perr error
+		if parent.Branch == "" {
+			wtPath, branch, baseRef, perr = provisionWorktree(ctx, parentRepoPath, parent.ID, parent.Title)
+		} else {
+			// Worktree pruned: re-attach the recorded branch (never rename it).
+			branch = parent.Branch
+			wtPath = filepath.Join(parentRepoPath, worktreeDir, parent.ID)
+			baseRef = parent.BaseRef
+			_, _ = git(ctx, parentRepoPath, "worktree", "prune")
+			if out, aerr := git(ctx, parentRepoPath, "worktree", "add", wtPath, branch); aerr != nil {
+				perr = fmt.Errorf("git worktree add: %w: %s", aerr, strings.TrimSpace(string(out)))
+			}
 		}
-		if serr := c.q.SetTaskWorktree(ctx, gen.SetTaskWorktreeParams{Branch: parent.Branch, WorktreePath: wtPath, BaseRef: baseRef, ID: parent.ID}); serr != nil {
-			log.Warn("subtasks: persist parent worktree", "err", serr)
+		if perr != nil {
+			return fail("provision parent worktree", perr)
+		}
+		if serr := c.q.SetTaskWorktree(ctx, gen.SetTaskWorktreeParams{Branch: branch, WorktreePath: wtPath, BaseRef: baseRef, ID: parent.ID}); serr != nil {
+			return fail("persist parent worktree", serr)
 		}
 		parentDir = wtPath
 	}
@@ -391,10 +417,8 @@ func (c *SubtaskCoordinator) mergeChild(ctx context.Context, parentRepoPath stri
 	conflicted, files, err := MergeBranch(ctx, parentDir, child.Branch, msg, c.GitName, c.GitEmail)
 	switch {
 	case err != nil:
-		log.Warn("subtasks: merge-back failed", "err", err)
-		// Treat an unexpected merge error like a conflict so a human/agent looks.
-		c.setMerge(ctx, child.ID, "merge_conflict")
-		c.publishConflict(child.ID, parent.ID, files)
+		_, _ = git(ctx, parentDir, "merge", "--abort")
+		return fail("merge subtask into parent", err)
 	case conflicted:
 		log.Info("subtasks: merge-back conflict", "files", files)
 		c.setMerge(ctx, child.ID, "merge_conflict")
@@ -412,6 +436,41 @@ func (c *SubtaskCoordinator) mergeChild(ctx context.Context, parentRepoPath stri
 		}
 		c.publishUpdated(child.ID, parent.ID)
 	}
+	return nil
+}
+
+// requeueMerge hands a failed deferred merge back to the side-effect outbox so
+// the failure is retried and, if it persists, parked for Needs you.
+func (c *SubtaskCoordinator) requeueMerge(ctx context.Context, childID string, cause error) {
+	slog.Warn("subtasks: merge-back failed; requeueing", "task_id", childID, "err", cause)
+	if err := c.engine.EnqueueTerminal(ctx, childID); err != nil {
+		slog.Warn("subtasks: requeue merge-back", "task_id", childID, "err", err)
+	}
+}
+
+// RecoverStuckMerges re-enqueues the terminal side effect for home children that
+// reached a terminal label but never merged back (e.g. under versions where a
+// parent with no branch dropped the merge). The outbox then runs the normal
+// OnChildTerminal path with retry and Needs-you visibility. Called once on
+// server start. Returns how many children were requeued.
+func (c *SubtaskCoordinator) RecoverStuckMerges(ctx context.Context) int {
+	ids, err := c.q.ListStuckHomeSubtaskMerges(ctx)
+	if err != nil {
+		slog.Warn("subtasks: list stuck merges", "err", err)
+		return 0
+	}
+	n := 0
+	for _, id := range ids {
+		if err := c.engine.EnqueueTerminal(ctx, id); err != nil {
+			slog.Warn("subtasks: requeue stuck merge", "task_id", id, "err", err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		slog.Info("subtasks: requeued stuck merge-backs", "count", n)
+	}
+	return n
 }
 
 // evaluateParent decides what happens once the children settle. "Ready" means
