@@ -65,6 +65,12 @@ describe('lastCompleteUrl', () => {
   it('later URL replaces earlier', () => {
     expect(lastCompleteUrl(feed('https://a.com/1\n', 'https://b.com/2\n'))).toBe('https://b.com/2')
   })
+  it('returns the full agy login --no-browser URL wrapped at 80 cols', () => {
+    const url = 'https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&client_id=1234567890-abc.apps.googleusercontent.com&code_challenge=abcdefghijklmnopqrstuvwxyz0123456789&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=openid+email&state=xyz'
+    const wrapped = url.match(/.{1,80}/g)!.join('\r\n')
+    const out = `Open this URL in a browser to sign in with Google:\r\n${wrapped}\r\n\r\nPaste the authorization code (or full callback URL) and press Enter: `
+    expect(lastCompleteUrl(feed(out))).toBe(url)
+  })
   it('handles ANSI', () => {
     expect(lastCompleteUrl(feed('\x1b[4mhttps://a.com/x\x1b[0m\r\n'))).toBe('https://a.com/x')
   })

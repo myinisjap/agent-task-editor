@@ -133,7 +133,19 @@ type Deps struct {
 	// CLIVersion returns `<bin> --version` output, best-effort. Nil means no
 	// version is available.
 	CLIVersion func(bin string) (string, bool)
+
+	// AgyLoginStatus reports `agy login --status`: signedIn and whether the
+	// probe gave a definite answer. Nil or known=false falls back to the
+	// credential-file check.
+	AgyLoginStatus func() (signedIn bool, known bool)
 }
+
+// agyLoginStatusHook is injected by the server (health cannot import the
+// providers package without an import cycle).
+var agyLoginStatusHook func() (bool, bool)
+
+// SetAntigravityLoginStatus installs the `agy login --status` probe.
+func SetAntigravityLoginStatus(fn func() (signedIn, known bool)) { agyLoginStatusHook = fn }
 
 // DefaultDeps wires the real environment implementations.
 func DefaultDeps() Deps {
@@ -150,6 +162,12 @@ func DefaultDeps() Deps {
 		GHAuthStatus:        (ghclient.GitHub{}).AuthStatus,
 		LatestGitHubRelease: latestGitHubReleaseViaGH,
 		CLIVersion:          cachedCLIVersion,
+		AgyLoginStatus: func() (bool, bool) {
+			if agyLoginStatusHook == nil {
+				return false, false
+			}
+			return agyLoginStatusHook()
+		},
 	}
 }
 
