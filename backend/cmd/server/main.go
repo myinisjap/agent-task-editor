@@ -538,6 +538,9 @@ func main() {
 	// before this point, so the assignment does not race.
 	engine.OnTransitioned = func(string, string, string) { dispatcher.Wake() }
 	dispatcher.RateLimits = rateLimits
+	dispatcher.RepriceUnknownRuns = func(ctx context.Context, taskID string) (int, error) {
+		return providers.RepriceUnknownRuns(ctx, termQ, priceResolver, taskID)
+	}
 	dispatcher.ProviderPauses = providerPauses
 	dispatcher.SetUploadDir(uploadDir)
 	dispatcher.SetDesignRejectedDir(designRejectedDir)

@@ -1,6 +1,9 @@
 package providers
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // costWatchdog projects a run's total cost (prior-runs spend plus this run's
 // cumulative token usage, priced via resolver) as incremental usage arrives,
@@ -22,16 +25,19 @@ type costWatchdog struct {
 	spent     float64
 	warnRatio float64
 	resolver  PriceResolver
-	model     string
+	model     string // the model the run is priced by (see observeReportedModel)
 
-	warned bool
+	configured    string
+	checked       bool
+	noPriceLogged bool
+	warned        bool
 }
 
 // newCostWatchdog constructs a watchdog for one run. budget<=0 disables the
 // watchdog entirely (observe always reports no warn/exceeded). warnRatio<=0
 // or >1 disables the early warning but leaves the hard kill switch active.
 func newCostWatchdog(budget, spent, warnRatio float64, resolver PriceResolver, model string) *costWatchdog {
-	return &costWatchdog{budget: budget, spent: spent, warnRatio: warnRatio, resolver: resolver, model: model}
+	return &costWatchdog{budget: budget, spent: spent, warnRatio: warnRatio, resolver: resolver, model: model, configured: model}
 }
 
 // active reports whether this watchdog can do anything useful — i.e. a
@@ -42,18 +48,52 @@ func (w *costWatchdog) active() bool {
 	return w != nil && w.budget > 0
 }
 
-// setModelIfEmpty fills in model the first time it's learned, if the
-// watchdog wasn't constructed with one. Used when AgentConfig.Model is empty
-// (the operator left it unset, so the CLI picked its own default) — the
-// stream-json "system"/"init" event reports which model the CLI actually
-// resolved to (see claude.go/qwen.go), and without this fallback the
-// watchdog would stay permanently inert (Price never finds a match) for the
-// entire run. A no-op once model is already set, so an explicitly configured
-// model is never silently overridden.
-func (w *costWatchdog) setModelIfEmpty(model string) {
-	if w != nil && w.model == "" && model != "" {
-		w.model = model
+// observeReportedModel records the model the CLI reported (the stream-json
+// "system"/"init" event) and picks the model the run is priced by. The
+// reported model wins when it has a price, even when a model is configured:
+// the configured name may be a short alias ("sonnet", "opus", "haiku") that
+// has no price row. Otherwise the configured model is kept if priced. When
+// neither is priced, w.model becomes the reported id (so the run's recorded
+// cost_model is the real id) and unenforceable=true is returned exactly once
+// and only when a budget is set, so the caller can log that the limit can't
+// be enforced. It updates the model even when the watchdog is inactive (no
+// budget), so a cancelled run's partial cost is still priced correctly.
+// Pass reported="" (see checkPriced) when no init event has arrived.
+func (w *costWatchdog) observeReportedModel(ctx context.Context, reported string) (unenforceable bool) {
+	if w == nil {
+		return false
 	}
+	w.checked = true
+	w.model = pickPricedModel(ctx, w.resolver, reported, w.configured)
+	resolver := w.resolver
+	if resolver == nil {
+		resolver = defaultPriceResolver{}
+	}
+	if _, _, ok := resolver.Price(ctx, w.model); ok {
+		return false
+	}
+	if w.noPriceLogged || !w.active() {
+		return false
+	}
+	w.noPriceLogged = true
+	return true
+}
+
+// checkPriced is observeReportedModel for a run whose CLI has not reported a
+// model yet: called before the first usage observation so an unpriced
+// configured model is still reported once. A no-op after the first call.
+func (w *costWatchdog) checkPriced(ctx context.Context) (unenforceable bool) {
+	if w == nil || w.checked {
+		return false
+	}
+	return w.observeReportedModel(ctx, "")
+}
+
+// unpricedMessage is the one-line run-log entry written when the limit can't
+// be enforced because neither the reported nor the configured model has a
+// price.
+func (w *costWatchdog) unpricedMessage() string {
+	return fmt.Sprintf("cost watchdog: no price for model %q (configured %q) - the cost limit ($%.2f) can't be enforced for this run; add a price at Configuration -> Pricing", w.model, w.configured, w.budget)
 }
 
 // observe takes the run's *cumulative* token usage so far (not a per-message

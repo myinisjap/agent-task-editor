@@ -111,6 +111,18 @@ func TestMain(m *testing.M) {
 		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000000,"output_tokens":1000000}},"session_id":"partial-session"}`)
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
+	case "alias_init_hang":
+		// Configured model is a short alias; the CLI reports the real id on init.
+		fmt.Println(`{"type":"system","subtype":"init","model":"claude-sonnet-4-6","session_id":"alias-session"}`)
+		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000000,"output_tokens":1000000}},"session_id":"alias-session"}`)
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	case "unpriced_init":
+		fmt.Println(`{"type":"system","subtype":"init","model":"claude-mystery-9","session_id":"unpriced-session"}`)
+		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000,"output_tokens":1000}},"session_id":"unpriced-session"}`)
+		fmt.Println(`{"type":"assistant","message":{"id":"m2","role":"assistant","usage":{"input_tokens":1000,"output_tokens":1000}},"session_id":"unpriced-session"}`)
+		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success","usage":{"input_tokens":2000,"output_tokens":2000},"total_cost_usd":0.01}`)
+		os.Exit(0)
 	case "cost_watchdog_kill":
 		// Simulate: a long-running agent whose incremental per-turn usage
 		// (assistant-message usage, real CLIs never report total_cost_usd on
@@ -387,6 +399,11 @@ func TestMain(m *testing.M) {
 		time.Sleep(2 * time.Second)
 		// Only reached if the watchdog failed to cancel the run in time.
 		fmt.Println(`{"type":"result","subtype":"success","result":"OUTCOME: success","usage":{"input_tokens":1000000,"output_tokens":1000000},"total_cost_usd":100}`)
+		os.Exit(0)
+	case "alias_init_hang":
+		fmt.Println(`{"type":"system","subtype":"init","model":"claude-sonnet-4-6","session_id":"qwen-alias-session"}`)
+		fmt.Println(`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":1000000,"output_tokens":1000000}},"session_id":"qwen-alias-session"}`)
+		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "oversized_line":
 		// Mirrors claude's "oversized_line" case above (same stream-json

@@ -11809,6 +11809,10 @@ export interface components {
             cost_unknown?: number;
             /** @description Model id the run was priced against when cost_usd was estimated from the pricing table; empty for runs whose provider reported its own cost and for runs recorded before this field existed. Used to list unpriced models at /settings/pricing. */
             cost_model?: string;
+            /** @description Prompt-cache read tokens, already included in input_tokens (claude only). Null when no split was recorded; used to reprice a run flagged cost_unknown. */
+            cache_read_tokens?: number | null;
+            /** @description Prompt-cache write tokens, already included in input_tokens (claude only). Null when no split was recorded. */
+            cache_write_tokens?: number | null;
             /** @description Provider-side conversation session recorded for this run (the claude/qwen CLI stream-json session_id). A later run on the same task under the same agent config resumes it (claude provider only, unless the config's resume_sessions is off). Empty for providers/runs without a session. */
             session_id?: string;
             /** @description Number of internal agent turns the run actually consumed, for comparison against the agent config's configured `max_turns` cap. 0 means "not reported" for providers that expose a real count from the CLI itself (`claude`/`qwen_code`, from the CLI stream-json result event's `num_turns`). `codex_cli` and `opencode` instead have the runner count completed tool steps / `step_finish` events as a proxy for turns, so a genuine 0 there means the run ended before completing a single step rather than "not reported". */

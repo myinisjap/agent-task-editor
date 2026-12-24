@@ -32,16 +32,15 @@ func TestEstimateCostUSD_PrefixFallback(t *testing.T) {
 	}
 }
 
-// TestEstimateCostUSD_LongestPrefixWins verifies that when multiple table
-// entries are prefixes of the model ID, the longest (most specific) one is
-// used rather than an arbitrary match.
-func TestEstimateCostUSD_LongestPrefixWins(t *testing.T) {
-	// "claude-sonnet-4" and "claude-sonnet-4-5" are both prefixes of
-	// "claude-sonnet-4-5-foo"; the longer/more specific one should win.
-	got := estimateCostUSD("claude-sonnet-4-5-foo", 1_000_000, 0)
-	want := 3.0 // claude-sonnet-4-5 InputPer1M
-	if got != want {
-		t.Errorf("want %v, got %v", want, got)
+// TestEstimateCostUSD_NoArbitraryPrefix verifies that only a date or [1m]
+// suffix is stripped: an arbitrary suffix no longer inherits a shorter row
+// (the old longest-prefix match priced claude-opus-4-6 at the opus-4 rate).
+func TestEstimateCostUSD_NoArbitraryPrefix(t *testing.T) {
+	if got := estimateCostUSD("claude-sonnet-4-5-foo", 1_000_000, 0); got != 0 {
+		t.Errorf("arbitrary suffix: want 0 (unpriced), got %v", got)
+	}
+	if got := estimateCostUSD("claude-opus-4-9", 1_000_000, 0); got != 0 {
+		t.Errorf("new version must not inherit: want 0, got %v", got)
 	}
 }
 
@@ -384,7 +383,7 @@ func TestDBPriceResolver_CachedInputPrice(t *testing.T) {
 	if v, ok := r.CachedInputPrice(ctx, "gpt-x"); !ok || v != 0.3 {
 		t.Errorf("exact: got (%v, %v)", v, ok)
 	}
-	if v, ok := r.CachedInputPrice(ctx, "gpt-x-2026"); !ok || v != 0.3 {
+	if v, ok := r.CachedInputPrice(ctx, "gpt-x-20260101"); !ok || v != 0.3 {
 		t.Errorf("prefix: got (%v, %v)", v, ok)
 	}
 	if _, ok := r.CachedInputPrice(ctx, "gpt-y"); ok {
@@ -467,5 +466,85 @@ func TestApplyUsageWithCost_PricedModel(t *testing.T) {
 	applyUsageWithCost(ctx, &res2, &runUsage{InputTokens: 10, OutputTokens: 5, CostUSD: 0.5}, nil, "gpt-5.5")
 	if res2.CostUnknown || res2.PricedModel != "" {
 		t.Errorf("authoritative cost: CostUnknown=%v PricedModel=%q", res2.CostUnknown, res2.PricedModel)
+	}
+}
+
+// TestClaudePriceTable: each built-in Claude id resolves to its own row, and
+// dated and [1m] variants resolve to the base row.
+func TestClaudePriceTable(t *testing.T) {
+	type p struct{ in, out, read, write float64 }
+	want := map[string]p{
+		"claude-sonnet-4-6": {3, 15, 0.30, 3.75},
+		"claude-opus-4-6":   {5, 25, 0.50, 6.25},
+		"claude-opus-4-7":   {5, 25, 0.50, 6.25},
+		"claude-opus-4-8":   {5, 25, 0.50, 6.25},
+		"claude-sonnet-5":   {2, 10, 0.20, 2.50},
+		"claude-sonnet-5-5": {2, 10, 0.10, 2.50},
+		"claude-sonnet-5-6": {2, 10, 0.10, 2.50},
+		"claude-opus-5":     {5, 25, 0.50, 6.25},
+		"claude-opus-5-5":   {4, 20, 0.20, 5},
+		"claude-opus-5-6":   {4, 20, 0.20, 5},
+		"claude-fable-5":    {10, 50, 1, 12.50},
+		"claude-fable-5-1":  {10, 50, 0.25, 12.50},
+		"claude-fable-5-2":  {8, 40, 0.20, 10},
+		"claude-haiku-5-5":  {0.50, 2.50, 0.05, 0.625},
+		"claude-opus-4":     {15, 75, 1.50, 18.75},
+	}
+	check := func(id, base string) {
+		t.Helper()
+		got, ok := lookupModelPrice(modelPricing, id)
+		w := want[base]
+		if !ok || got.InputPer1M != w.in || got.OutputPer1M != w.out || got.CachedInputPer1M == nil || *got.CachedInputPer1M != w.read || got.CacheWriteInputPer1M == nil || *got.CacheWriteInputPer1M != w.write {
+			t.Errorf("%s: got %+v (ok=%v), want %+v", id, got, ok, w)
+		}
+	}
+	for id := range want {
+		check(id, id)
+		check(id+"-20260101", id)
+		check(id+"@20260101", id)
+		check(id+"[1m]", id)
+		check(id+"-20260101[1M]", id)
+	}
+	for _, id := range []string{"claude-opus-4-9", "claude-sonnet-5-7", "sonnet", "opus", "haiku", "claude-opus-4-6-foo"} {
+		if _, ok := lookupModelPrice(modelPricing, id); ok {
+			t.Errorf("%s must be unpriced", id)
+		}
+	}
+	if got, _ := lookupModelPrice(modelPricing, "gpt-4o-2024-08-06"); got.InputPer1M != 2.5 {
+		t.Errorf("OpenAI dated id: got %+v", got)
+	}
+}
+
+// TestDBPriceResolver_BuiltinExactBeatsDBSuffix: a DB row for the older
+// claude-opus-4 must not price claude-opus-4-6, which has its own built-in
+// row; a DB exact row still wins over the built-in one.
+func TestDBPriceResolver_BuiltinExactBeatsDBSuffix(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	ctx := context.Background()
+	if err := q.DeleteAllModelPricing(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []gen.UpsertModelPricingParams{
+		{Model: "claude-opus-4", InputPer1m: 99, OutputPer1m: 99},
+		{Model: "claude-sonnet-4-6", InputPer1m: 7, OutputPer1m: 8},
+		{Model: "claude-zeta-1", InputPer1m: 1, OutputPer1m: 2},
+	} {
+		if _, err := q.UpsertModelPricing(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := DBPriceResolver{Q: q}
+	if in, out, ok := r.Price(ctx, "claude-opus-4-6"); !ok || in != 5 || out != 25 {
+		t.Errorf("opus-4-6: got %v/%v/%v, want 5/25", in, out, ok)
+	}
+	if in, out, ok := r.Price(ctx, "claude-sonnet-4-6"); !ok || in != 7 || out != 8 {
+		t.Errorf("DB exact must win: got %v/%v/%v", in, out, ok)
+	}
+	if in, _, ok := r.Price(ctx, "claude-zeta-1-20260101"); !ok || in != 1 {
+		t.Errorf("DB row with date suffix: got %v/%v", in, ok)
+	}
+	if _, _, ok := r.Price(ctx, "claude-opus-4-9"); ok {
+		t.Error("claude-opus-4-9 must not inherit")
 	}
 }
