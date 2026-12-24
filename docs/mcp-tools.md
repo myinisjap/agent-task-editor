@@ -11,7 +11,7 @@ The MCP (Model Context Protocol) sidecar is a small process (`mcp-server`) that 
 | `claude` | ✅ Yes (when `MCP_SERVER_PATH` is set) |
 | `qwen_code` | ✅ Yes (when `MCP_SERVER_PATH` is set) |
 | `codex_cli` | ✅ Yes (when `MCP_SERVER_PATH` is set) — via per-invocation `-c mcp_servers.*` config overrides |
-| `antigravity` | ❌ Sidecar not wired (agy rejects `mcpServers` in `--settings`); outcome via `OUTCOME:` text marker |
+| `antigravity` | ✅ Yes — via a per-run workspace `.agents/mcp_config.json` (server `task-editor`, called through agy's `call_mcp_tool`); `OUTCOME:` text marker kept as fallback |
 | `opencode` | ✅ Yes (when `MCP_SERVER_PATH` is set) — opencode has no `--mcp-config` flag, so the server entry is passed inline in `OPENCODE_CONFIG_CONTENT`; the tools appear as `task-editor_<tool>` and a text `OUTCOME:` marker is kept as a fallback |
 
 ## How It Works
