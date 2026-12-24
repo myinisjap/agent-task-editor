@@ -124,6 +124,7 @@ func TestPoolSetupWorktree_FailureEscalatesWithoutProvider(t *testing.T) {
 	if task.ActiveAgentRunID == nil || *task.ActiveAgentRunID != runID {
 		t.Errorf("escalated run must keep the dispatch lock, got %v", task.ActiveAgentRunID)
 	}
+	waitForRuntimeEvent(t, pub, "task.needs_human")
 	if !pub.hasEvent("task.needs_human") {
 		t.Error("expected task.needs_human")
 	}

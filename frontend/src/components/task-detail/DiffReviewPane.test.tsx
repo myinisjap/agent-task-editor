@@ -53,7 +53,8 @@ describe('DiffReviewPane', () => {
     render(pane({ onDiffState }))
     expect(await screen.findByTestId('diff-load-error')).toHaveTextContent("Couldn't load the changes: boom")
     expect(screen.queryByText('No changes')).not.toBeInTheDocument()
-    expect(onDiffState).toHaveBeenLastCalledWith({ status: 'error', headSha: undefined })
+    // onDiffState is reported from an effect after the error renders.
+    await waitFor(() => expect(onDiffState).toHaveBeenLastCalledWith({ status: 'error', headSha: undefined }))
     await userEvent.click(screen.getByTestId('diff-retry'))
     await screen.findByText('a.txt') // the retry finished, not just started
     expect(api.tasks.diff).toHaveBeenCalledTimes(2)
