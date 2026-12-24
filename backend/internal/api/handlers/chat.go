@@ -216,7 +216,8 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	// session (OpenCode: newest session whose directory is this worktree, since
 	// sessions are per git project and every worktree of a repo shares one, so
 	// --continue could load another chat or task; Claude: a derived per-chat id;
-	// codex/qwen: cwd-scoped continue). See resolveChatResume. Captured before
+	// codex/qwen: cwd-scoped continue; Antigravity: --continue only once the chat
+	// has received input). See resolveChatResume. Captured before
 	// provisioning.
 	resume := sess.WorktreePath != ""
 

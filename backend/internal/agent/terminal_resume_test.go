@@ -244,3 +244,47 @@ func TestClaudeUnreadableTranscriptKeptAndResumed(t *testing.T) {
 		t.Errorf("transcript removed: %v", err)
 	}
 }
+
+func agyWorktree(t *testing.T, dirStyle bool) string {
+	t.Helper()
+	wt := t.TempDir()
+	admin := filepath.Join(t.TempDir(), "admin")
+	if err := os.MkdirAll(admin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if dirStyle {
+		admin = filepath.Join(wt, ".git")
+		if err := os.MkdirAll(admin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return wt
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+admin+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return wt
+}
+
+func TestResolveChatResumeAntigravity(t *testing.T) {
+	for _, dirStyle := range []bool{false, true} {
+		wt := agyWorktree(t, dirStyle)
+		if got := resolveChatResume("antigravity", "a", wt, true, nil); got != (resumeSpec{}) {
+			t.Fatalf("unused reopen: %+v", got)
+		}
+		markAgyChatUsed(wt, "a")
+		if got := resolveChatResume("antigravity", "a", wt, false, nil); got != (resumeSpec{}) {
+			t.Fatalf("first launch: %+v", got)
+		}
+		if got := resolveChatResume("antigravity", "a", wt, true, nil); !got.Resume {
+			t.Fatalf("used reopen: %+v", got)
+		}
+		if got := resolveChatResume("antigravity", "b", wt, true, nil); got.Resume {
+			t.Fatalf("other chat must not resume: %+v", got)
+		}
+	}
+	bad := t.TempDir()
+	markAgyChatUsed(bad, "a")
+	if got := resolveChatResume("antigravity", "a", bad, true, nil); got.Resume {
+		t.Fatalf("unresolvable .git: %+v", got)
+	}
+}
