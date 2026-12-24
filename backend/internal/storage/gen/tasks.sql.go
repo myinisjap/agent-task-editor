@@ -254,6 +254,55 @@ func (q *Queries) CountAllTasksByLabel(ctx context.Context) ([]CountAllTasksByLa
 	return items, nil
 }
 
+const countInboundActiveRunsByLabel = `-- name: CountInboundActiveRunsByLabel :many
+SELECT t.label AS label, COUNT(*) AS n FROM tasks t
+JOIN agent_runs ar ON ar.id = t.active_agent_run_id
+WHERE t.workflow_id = ? AND t.archived = 0
+  AND ar.status IN ('pending', 'running')
+  AND t.label != ?
+  AND t.id != ?
+GROUP BY t.label
+`
+
+type CountInboundActiveRunsByLabelParams struct {
+	WorkflowID string `json:"workflow_id"`
+	Label      string `json:"label"`
+	ID         string `json:"id"`
+}
+
+type CountInboundActiveRunsByLabelRow struct {
+	Label string `json:"label"`
+	N     int64  `json:"n"`
+}
+
+// Tasks outside the target column with a pending/running run, grouped by the
+// label they currently sit at; the caller keeps the groups whose success
+// transition lands in the WIP-limited column. Excludes the task being
+// dispatched so it never blocks itself, and the target label itself (already
+// counted by CountTasksByLabel).
+func (q *Queries) CountInboundActiveRunsByLabel(ctx context.Context, arg CountInboundActiveRunsByLabelParams) ([]CountInboundActiveRunsByLabelRow, error) {
+	rows, err := q.db.QueryContext(ctx, countInboundActiveRunsByLabel, arg.WorkflowID, arg.Label, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountInboundActiveRunsByLabelRow
+	for rows.Next() {
+		var i CountInboundActiveRunsByLabelRow
+		if err := rows.Scan(&i.Label, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countSubtasks = `-- name: CountSubtasks :one
 SELECT COUNT(*) FROM tasks WHERE parent_task_id = ?
 `

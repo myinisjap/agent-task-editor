@@ -370,6 +370,10 @@ func applyRollup(resp taskResponse, rollups map[string]subtaskRollup) taskRespon
 // capacity — or no pool is wired at all (h.canceller nil, e.g. in tests) —
 // an eligible task will be picked up on the next sweep rather than sitting
 // in a real queue, so it's not surfaced as "queued" and this returns nil.
+//
+// Saturated counts queued and reserved slots too, so tasks whose runs are
+// already queued in the pool (pending, locked) are ranked ahead of the
+// pickup list.
 func (h *TasksHandler) queuePositionMap(ctx context.Context) map[string]int {
 	if h.canceller == nil || !h.canceller.Saturated() {
 		return nil
@@ -379,8 +383,19 @@ func (h *TasksHandler) queuePositionMap(ctx context.Context) map[string]int {
 		return nil
 	}
 	m := make(map[string]int, len(tasks))
+	// Runs already queued in the pool start first, in the pool's order; the
+	// pickup-eligible tasks follow behind them.
+	offset := 0
+	for _, runID := range h.canceller.QueuedRunIDs() {
+		run, rerr := h.q.GetAgentRun(ctx, runID)
+		if rerr != nil {
+			continue
+		}
+		m[run.TaskID] = offset
+		offset++
+	}
 	for i, t := range tasks {
-		m[t.ID] = i
+		m[t.ID] = offset + i
 	}
 	return m
 }

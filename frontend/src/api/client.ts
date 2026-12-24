@@ -493,7 +493,9 @@ export const api = {
     sourceComments: (id: string) => request<TaskSourceComment[]>(`/tasks/${id}/source-comments`),
     // humanDecisions lists the human replies to the task's waiting_human runs.
     humanDecisions: (id: string) => request<TaskHumanDecision[]>(`/tasks/${id}/human-decisions`),
-    // cancelRun signals an in-flight run to stop. The pool marks the run
+    // cancelRun stops a pending or running run. A pending (queued) run is
+    // cancelled synchronously (status "cancelled"); a running one is signalled
+    // (status "cancelling"). The pool marks the run
     // "cancelled" and pauses the task asynchronously, then broadcasts
     // task.agent_done, so callers rely on the WS event rather than the response.
     cancelRun: (id: string, runId: string) =>

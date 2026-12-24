@@ -185,7 +185,7 @@ The dispatcher runs a background goroutine that sweeps the database every 5 seco
 3. Loads all agent configs and matches each task to the first config whose `labels` array contains the task's label, then picks the first provider in that config's [provider list](#provider-list) that is not at its limit or paused. When none is, it tries the next matching config by `priority`.
 4. Creates an `agent_runs` record with status `pending`.
 5. Sets the task's `active_agent_run_id` (and updates `current_agent_run_id`) — this prevents the next sweep from double-dispatching. The two "phantom" `waiting_human` escalation paths (cost budget exhausted/unenforceable, and provider disabled or unknown) are the exception: their synthetic run has no logs and no feedback, so they set only `active_agent_run_id` (still gating re-dispatch) and leave `current_agent_run_id` pointing at the task's last real run — the run WS replay shows and the run the next dispatch reads rework feedback from. See [Cost Budgets](#cost-budgets) below and issue #344.
-6. Submits a `Job` to the worker pool. If the pool queue is full, marks the run `failed` and clears `active_agent_run_id`.
+6. Submits a `Job` to the worker pool. The sweep claims only as many tasks as can start now: it **reserves a worker slot before creating the run row** and stops the sweep when none is free, so a full pool never produces a run row or a `failed` run (tasks are listed in priority order, so the most urgent are claimed first). Queued jobs start in priority order; human-driven runs (replies and steering follow-ups) bypass the capacity check and start before sweep jobs, so a reply is never refused because all workers are busy. A `pending` run can be cancelled (`POST .../cancel`) or its task paused; the pool re-checks pause/cancel immediately before invoking the provider, so a cancel and a start can never both win. After a restart, boot recovery interrupts pending runs and the sweep re-dispatches them in priority order within capacity.
 
 ### Block Reasons
 
@@ -883,7 +883,7 @@ and task-detail edit forms). The board also surfaces a derived, read-time
 `queue_position` on each task response — its current 0-based rank in the
 priority-ordered pickup queue — shown as an "N in queue" hint on cards. It is
 **only populated when the worker pool is saturated** (every `MAX_WORKERS`
-slot is busy with an in-flight run); a task that is pickup-eligible but would
+slot is busy with, or already claimed by, a run; runs queued in the pool rank ahead of the pickup list); a task that is pickup-eligible but would
 be dispatched immediately because a worker is free gets `null`, same as a
 task that isn't pickup-eligible at all (paused, archived, blocked, etc.).
 This keeps the badge meaning "actually waiting for a free worker" rather than

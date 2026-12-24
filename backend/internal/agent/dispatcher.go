@@ -276,6 +276,13 @@ func (d *Dispatcher) sweep(ctx context.Context) {
 
 	exps := d.loadRunningExperiments(ctx)
 	for _, t := range tasks {
+		// Claim only as many tasks as can start now: tasks are listed in
+		// priority order, so with no free slot the sweep stops here without
+		// creating any run row (the rest are re-evaluated next sweep).
+		if !d.pool.HasCapacity() {
+			slog.Debug("dispatcher: pool full, sweep stops", "component", "dispatcher")
+			break
+		}
 		d.dispatch(ctx, t, configs, pools, credits, inUse, exps)
 	}
 }
@@ -435,7 +442,13 @@ candidates:
 		return
 	}
 
-	if _, err := d.startRun(ctx, t, *matched, runOptions{providerConfigID: providerConfigID, ladderRung: ladderRung, experiment: chosenArm}); err != nil {
+	// Take a worker slot before any run row exists; startRun consumes or
+	// releases it on every path.
+	if !d.pool.Reserve() {
+		log.Debug("dispatcher: pool full, not claiming task")
+		return
+	}
+	if _, err := d.startRun(ctx, t, *matched, runOptions{providerConfigID: providerConfigID, ladderRung: ladderRung, experiment: chosenArm, reserved: true}); err != nil {
 		if errors.Is(err, ErrDispatchConflict) {
 			log.Debug("dispatcher: skipping, task changed since it was listed (lost dispatch claim)")
 			return
@@ -876,13 +889,14 @@ func (d *Dispatcher) checkWIPLimit(ctx context.Context, t gen.Task) (bool, error
 		return false, nil // treat non-positive limits as unlimited
 	}
 
-	count, err := d.q.CountTasksByLabel(ctx, gen.CountTasksByLabelParams{
-		WorkflowID: t.WorkflowID,
-		Label:      target,
-	})
-	if err != nil {
-		return false, fmt.Errorf("count tasks by label: %w", err)
+	if target == t.Label {
+		return false, nil // not entering a new column: nothing to limit
 	}
+	inColumn, inFlight, err := wipOccupancy(ctx, d.q, transitions, t.WorkflowID, target, t.ID)
+	if err != nil {
+		return false, fmt.Errorf("count wip occupancy: %w", err)
+	}
+	count := inColumn + inFlight
 
 	if count < limit {
 		return false, nil
@@ -890,7 +904,7 @@ func (d *Dispatcher) checkWIPLimit(ctx context.Context, t gen.Task) (bool, error
 
 	slog.With("component", "dispatcher", "task_id", t.ID).Info(
 		"dispatcher: WIP limit reached, applying backpressure",
-		"target_label", target, "count", count, "limit", limit,
+		"target_label", target, "count", count, "in_column", inColumn, "in_flight", inFlight, "limit", limit,
 	)
 	return true, nil
 }
@@ -990,6 +1004,9 @@ type runOptions struct {
 	ladderRung *int
 	// experiment is the A/B experiment arm the run belongs to (zero = none).
 	experiment experimentArm
+	// reserved means the caller holds a pool slot from Pool.Reserve; startRun
+	// consumes it by submitting, or releases it if it fails first.
+	reserved bool
 }
 
 // startRun creates the run row,
@@ -997,6 +1014,12 @@ type runOptions struct {
 // by the sweep dispatch path and DispatchReply. It reads as a sequence of
 // phases, each delegated to a helper below.
 func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.AgentConfig, opts runOptions) (string, error) {
+	submitted := false
+	defer func() {
+		if opts.reserved && !submitted {
+			d.pool.Unreserve()
+		}
+	}()
 	log := slog.With("component", "dispatcher", "task_id", t.ID)
 
 	repo, err := d.q.GetRepo(ctx, t.RepoID)
@@ -1214,8 +1237,10 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 	}
 
 	foreignChild := d.isForeignChild(ctx, t)
-	enqueued := d.pool.Submit(Job{
+	job := Job{
 		RunID:         runID,
+		Priority:      t.Priority,
+		Human:         opts.humanReply != nil || opts.steerNote != nil,
 		Provider:      provider,
 		SetupWorktree: setup,
 		SetupDesign:   setupDesign,
@@ -1253,7 +1278,14 @@ func (d *Dispatcher) startRun(ctx context.Context, t gen.Task, matched gen.Agent
 			DesignReferences:     designRefs,
 			DesignPrevRejection:  prevRejection,
 		},
-	})
+	}
+	var enqueued bool
+	if opts.reserved {
+		enqueued = d.pool.SubmitReserved(job)
+	} else {
+		enqueued = d.pool.Submit(job)
+	}
+	submitted = true
 	if !enqueued {
 		// Refused because the server is shutting down: not a failure.
 		dropStatus := "failed"

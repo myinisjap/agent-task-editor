@@ -66,7 +66,7 @@ func TestPoolSetupWorktree_RunsInWorkerBeforePrepAndProvider(t *testing.T) {
 		t.Fatalf("Submit must not run worktree setup, got %v", order)
 	}
 
-	pool.run(context.Background(), job)
+	pool.runInline(context.Background(), job)
 
 	if len(order) != 2 || order[0] != "setup" || order[1] != "prep" {
 		t.Errorf("order = %v, want [setup prep]", order)
@@ -104,7 +104,7 @@ func TestPoolSetupWorktree_FailureEscalatesWithoutProvider(t *testing.T) {
 			AgentConfig: AgentConfig{ID: agCfgID, Name: "mock-agent", Provider: "mock"},
 		},
 	}
-	pool.run(ctx, job)
+	pool.runInline(ctx, job)
 
 	if provider.calls != 0 {
 		t.Fatalf("provider must not run after worktree setup failure, got %d calls", provider.calls)

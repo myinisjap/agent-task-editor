@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Changed
+
+- **The worker queue now respects priority, and pending runs can be cancelled.** The sweep claims only as many tasks as can start now (most urgent first) and creates no run row when every worker is busy, so a full pool no longer records failed runs for healthy tasks. Replies and steering always get in and start first. Cancel (and Stop in the UI) now works on a pending run: it never starts, the lock is released and the task is paused. Pausing a task whose run is still pending stops that run, and pause/cancel are checked again right before the provider starts. A hard column limit now also counts pending and running runs that will land in the column (tasks waiting on a person in it still count; a task's own run never blocks it), so four tasks sent together with a limit of 1 admit one. `queue_position` also ranks runs already queued in the pool.
+
 ### Added
 - **Stale saves are refused.** Agents, workflows (stages or YAML) and repos carry a `revision`; saving with an older one (`If-Match`) gets `409 stale_revision` and changes nothing, and the page keeps your edits and offers **Load the newer version** or **Save anyway**. A save without `If-Match` (MCP, scripts) works as before. New `PATCH /agents/{id}` changes only `enabled` and/or single labels: the Active switch, bulk enable/disable and the Pipeline stage checkboxes now use it, so they no longer save a half-typed draft or overwrite other fields, and an open agent form shows a bulk change. The task card's inline edit and the repo form send only the fields you changed.
 - **Retry clone.** A repo whose clone failed shows "Clone failed" with git's message and a Retry clone button, optionally with a corrected address (`POST /repos/{id}/clone/retry`, same address checks as creation; two retries at once start one clone).

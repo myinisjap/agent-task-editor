@@ -452,3 +452,17 @@ WHERE merge_cleanup_pending = 1 AND git_state = 'pr_merged';
 -- name: compareAndSetTaskNotes :execrows
 UPDATE tasks SET agent_notes = sqlc.arg(new_notes), updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id) AND agent_notes = sqlc.arg(old_notes);
+
+-- name: CountInboundActiveRunsByLabel :many
+-- Tasks outside the target column with a pending/running run, grouped by the
+-- label they currently sit at; the caller keeps the groups whose success
+-- transition lands in the WIP-limited column. Excludes the task being
+-- dispatched so it never blocks itself, and the target label itself (already
+-- counted by CountTasksByLabel).
+SELECT t.label AS label, COUNT(*) AS n FROM tasks t
+JOIN agent_runs ar ON ar.id = t.active_agent_run_id
+WHERE t.workflow_id = ? AND t.archived = 0
+  AND ar.status IN ('pending', 'running')
+  AND t.label != ?
+  AND t.id != ?
+GROUP BY t.label;
