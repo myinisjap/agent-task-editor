@@ -767,7 +767,7 @@ func (h *TasksHandler) headChecker(expected string) func(context.Context, gen.Ta
 		if gone {
 			return &headError{code: "branch_gone", expected: expected}
 		}
-		if sha != expected && !(len(expected) >= 7 && strings.HasPrefix(sha, expected)) {
+		if sha != expected && (len(expected) < 7 || !strings.HasPrefix(sha, expected)) {
 			return &headError{code: "head_moved", expected: expected, current: sha}
 		}
 		return nil
