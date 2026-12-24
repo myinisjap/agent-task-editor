@@ -45,6 +45,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Antigravity: a `GEMINI_API_KEY` alone now authenticates.** agy ignores the key without `modelProvider: "gemini"`, so ate passes it via `--settings` for runs, chat and the model list. A key in the config env wins over a Google sign-in; a key inherited from the backend env is used only when no agy sign-in token exists; ADC never sets it.
 - **Chat keeps unsent messages.** The message box no longer clears its text when the connection is down; Send is disabled with a reason until it reconnects.
 - **`git commit` works in chats and task runs in Docker.** The server's resolved git identity is passed as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, only for fields git has no value for in that folder, so a repo or user identity is kept.
 - **Notification and PR links open the task.** Links are now built in one place as `<site>/tasks/tasks/<id>`, so `NOTIFY_BASE_URL` can be the site address (as in the release example) or the older value ending in `/tasks`. The same applies to the board link in multi-repo PRs and the design link in prompts. The dev server redirects `/tasks/tasks/<id>` to the task page.

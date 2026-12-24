@@ -89,6 +89,10 @@ type TerminalManager struct {
 	// falls back to os.Environ() ignoring the config env.
 	ChatEnv ChatEnvFunc
 
+	// AntigravitySignedIn overrides the agy sign-in check (tests); nil uses the
+	// real token-file check.
+	AntigravitySignedIn func() bool
+
 	// MaxSessions caps the number of concurrent PTY subprocesses this manager
 	// will keep alive at once. Each session holds a live subprocess plus a
 	// scrollbackCap buffer indefinitely (until its process exits or it's
@@ -180,11 +184,17 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	// already-live process keeps whatever toolchain it started with); skip
 	// pins entirely otherwise so a reattach never re-runs mise/uv.
 	var baseEnv []string
+	var extraArgs []string
 	if !m.isRunning(sessionID) {
 		var eerr error
 		baseEnv, eerr = m.chatEnv(provider, cfgEnv)
 		if eerr != nil {
 			return &ChatStartError{Reason: eerr.Error()}
+		}
+		// agy only uses GEMINI_API_KEY with modelProvider=gemini. Decided per
+		// launch; a reattach reuses the running process's args.
+		if provider == "antigravity" {
+			extraArgs = AntigravityChatArgs(cfgEnv, baseEnv, m.AntigravitySignedIn)
 		}
 		if provider == "claude" {
 			if key := strings.TrimSpace(cfgEnv["ANTHROPIC_API_KEY"]); key != "" {
@@ -204,7 +214,7 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 		pins = nil
 	}
 
-	s, err := m.ensure(sessionID, repoPath, provider, model, resume, repoID, pins, baseEnv)
+	s, err := m.ensure(sessionID, repoPath, provider, model, resume, repoID, pins, baseEnv, extraArgs...)
 	if err != nil {
 		return err
 	}
@@ -335,7 +345,7 @@ func TruncateCloseReason(s string) string {
 // prepareChatRuntime before this is called) wraps the launch command with
 // `mise x` exactly like providers.applyRuntime does for headless task runs —
 // see applyChatRuntime.
-func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, baseEnv []string) (*ptySession, error) {
+func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, resume bool, repoID string, pins []runtime.Pin, baseEnv []string, extraArgs ...string) (*ptySession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.sessions[sessionID]; ok && !s.exited() {
@@ -426,6 +436,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	if err != nil {
 		return fail(err)
 	}
+	args = append(args, extraArgs...)
 	args = append(args, mcpArgs...)
 
 	// Wrap with `mise x` for any non-python pins, exactly like

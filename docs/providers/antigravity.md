@@ -42,6 +42,16 @@ INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
   `providers/cli.go`): `GEMINI_API_KEY` (AI Studio key, billed separately, no plan quota), `AGY_ADC_AUTH`,
   `GOOGLE_APPLICATION_CREDENTIALS` (Google Cloud ADC).
 
+  agy ignores `GEMINI_API_KEY` unless its settings carry `modelProvider: "gemini"`, so ate adds that to the per-run
+  `--settings` (and to the chat terminal and model list launch; the key itself never goes in argv). Precedence:
+  1. a key in the provider/agent config `env` always wins, even over a Google sign-in;
+  2. a key only inherited from the backend environment is used only when `~/.gemini/antigravity-cli/antigravity-oauth-token`
+     is absent, so a signed-in user is never silently moved to metered API billing;
+  3. ADC (`AGY_ADC_AUTH` / `GOOGLE_APPLICATION_CREDENTIALS`) never sets it, and ADC in config beats an inherited key.
+
+  Caveat: a keyring-only sign-in leaves no token file, so an inherited key would be used there; put the key in
+  config only if you want it to win.
+
 The runner never overrides `HOME`, so the real `~/.gemini` login stays visible. The Health page always lists the Antigravity CLI row (even before an agent uses it, shown as "Not in use" when missing) and warns when `agy` is
 present but no credentials are detected (a keyring-only login cannot be detected).
 
