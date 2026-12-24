@@ -3,6 +3,9 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -527,6 +530,80 @@ func TestAntigravityRunner_BudgetKillKeepsSessionID(t *testing.T) {
 	}
 }
 
+type agyCachedResolver struct{ fakePriceResolver }
+
+func (agyCachedResolver) CachedInputPrice(context.Context, string) (float64, bool) { return 1, true }
+
+// agyStepLine is a real-shape (agy 1.6.3) DONE agent_response step: 60k fresh
+// input + 40k cache-read tokens, so normalised InputTokens=100k, cached=40k.
+func agyStepLine(idx int) string {
+	return fmt.Sprintf(`echo '{"event":"step_update","step_update":{"step_index":%d,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":60000,"output_tokens":0,"cache_read_tokens":40000}}}'`+"\n", idx)
+}
+
+func runAgyLogs(t *testing.T, r *AntigravityRunner, in agent.RunInput) (agent.Result, []string, error) {
+	t.Helper()
+	logCh := make(chan agent.LogEntry, 1024)
+	res, err := r.Run(context.Background(), in, logCh)
+	close(logCh)
+	var logs []string
+	for e := range logCh {
+		logs = append(logs, e.Content)
+	}
+	return res, logs, err
+}
+
+func agyWatchdogInput(t *testing.T, budget, spent float64) agent.RunInput {
+	in := agyInput(t)
+	in.AgentConfig.Model = "gemini-x"
+	in.CostBudgetUSD = budget
+	in.CostSpentUSD = spent
+	in.CostWarnRatio = 0.5
+	return in
+}
+
+// per step: 60k*$10/M + 40k*$1/M = $0.64.
+const agyStepCost = 0.64
+
+func TestAntigravityRunner_CostWatchdogKillsRun(t *testing.T) {
+	body := agyStepLine(1) + agyStepLine(1) + agyStepLine(2) + agyStepLine(3) + agyStepLine(4) + "sleep 30\n"
+	bin, _ := writeFakeAgy(t, body)
+	r := &AntigravityRunner{BinaryPath: bin, PriceResolver: agyCachedResolver{fakePriceResolver{inPer1M: 10, outPer1M: 10, known: true}}}
+	start := time.Now()
+	res, _, err := runAgyLogs(t, r, agyWatchdogInput(t, 1.5, 0))
+	if time.Since(start) > 15*time.Second {
+		t.Fatal("run was not stopped promptly")
+	}
+	var ce *agent.ErrCostBudgetExceeded
+	if !errors.As(err, &ce) {
+		t.Fatalf("err = %v", err)
+	}
+	// Duplicate DONE for step 1 counted once: kill happens at step index 3.
+	if math.Abs(ce.SpentUSD-3*agyStepCost) > 1e-9 || ce.BudgetUSD != 1.5 {
+		t.Errorf("err = %+v", ce)
+	}
+	if res.Status != "failed" || res.InputTokens != 300000 || res.OutputTokens != 0 || !res.CostWarned {
+		t.Errorf("res = %+v", res)
+	}
+	if math.Abs(res.CostUSD-3*agyStepCost) > 1e-9 {
+		t.Errorf("cost = %v", res.CostUSD)
+	}
+}
+
+func TestAntigravityRunner_CostWatchdogSubtractsPriorSpend(t *testing.T) {
+	body := agyStepLine(1) + agyStepLine(2) + agyStepLine(3) + "sleep 30\n"
+	bin, _ := writeFakeAgy(t, body)
+	r := &AntigravityRunner{BinaryPath: bin, PriceResolver: agyCachedResolver{fakePriceResolver{inPer1M: 10, outPer1M: 10, known: true}}}
+	// 1.0 already spent: headroom 0.5 -> kill after the first step (0.64).
+	res, _, err := runAgyLogs(t, r, agyWatchdogInput(t, 1.5, 1.0))
+	var ce *agent.ErrCostBudgetExceeded
+	if !errors.As(err, &ce) {
+		t.Fatalf("err = %v", err)
+	}
+	if res.InputTokens != 100000 || math.Abs(res.CostUSD-agyStepCost) > 1e-9 {
+		t.Errorf("res = %+v", res)
+	}
+}
+
 func TestAntigravityRunner_BudgetUnpricedModelNoKill(t *testing.T) {
 	bin, _ := writeFakeAgy(t, "echo '"+agyRealInit+"'\necho '"+agyBigUsageStep+"'\n")
 	in := agyInput(t)
@@ -545,5 +622,65 @@ func TestAntigravityRunner_BudgetUnpricedModelNoKill(t *testing.T) {
 	}
 	if !found || res.SessionID == "" {
 		t.Errorf("found=%v res=%+v", found, res)
+	}
+}
+
+func TestAntigravityRunner_CostWatchdogWarnOnly(t *testing.T) {
+	body := agyStepLine(1) + agyStepLine(2) + `echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"c"}}'` + "\n"
+	bin, _ := writeFakeAgy(t, body)
+	r := &AntigravityRunner{BinaryPath: bin, PriceResolver: agyCachedResolver{fakePriceResolver{inPer1M: 10, outPer1M: 10, known: true}}}
+	res, logs, err := runAgyLogs(t, r, agyWatchdogInput(t, 2.0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.CostWarned || res.Status != "completed" {
+		t.Errorf("res = %+v", res)
+	}
+	found := false
+	for _, l := range logs {
+		found = found || strings.Contains(l, "warning threshold")
+	}
+	if !found {
+		t.Errorf("no warning log: %q", logs)
+	}
+}
+
+func TestAntigravityRunner_CostWatchdogUnpriced(t *testing.T) {
+	for _, model := range []string{"gemini-x", ""} {
+		body := agyStepLine(1) + agyStepLine(2) + agyStepLine(3) + agyStepLine(4) + "\n"
+		bin, _ := writeFakeAgy(t, body)
+		r := &AntigravityRunner{BinaryPath: bin, PriceResolver: fakePriceResolver{known: false}}
+		in := agyWatchdogInput(t, 0.1, 0)
+		in.AgentConfig.Model = model
+		_, logs, err := runAgyLogs(t, r, in)
+		if err != nil {
+			t.Fatalf("model %q: %v", model, err)
+		}
+		n := 0
+		for _, l := range logs {
+			if strings.Contains(l, "can't be enforced") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("model %q: unpriced lines = %d: %q", model, n, logs)
+		}
+	}
+}
+
+func TestAntigravityRunner_CostWatchdogResumedRunIgnoresResultUsage(t *testing.T) {
+	small := `echo '{"event":"step_update","step_update":{"step_index":%d,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":1000,"output_tokens":10,"cache_read_tokens":0}}}'` + "\n"
+	body := fmt.Sprintf(small, 4) + fmt.Sprintf(small, 5) + fmt.Sprintf(small, 6) +
+		`echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"c","usage":{"input_tokens":50000000,"output_tokens":9000000,"cache_read_tokens":0}}}'` + "\n"
+	bin, _ := writeFakeAgy(t, body)
+	r := &AntigravityRunner{BinaryPath: bin, PriceResolver: agyCachedResolver{fakePriceResolver{inPer1M: 10, outPer1M: 10, known: true}}}
+	in := agyWatchdogInput(t, 1.0, 0)
+	in.ResumeSessionID = "c"
+	res, _, err := runAgyLogs(t, r, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.InputTokens != 3000 || res.OutputTokens != 30 {
+		t.Errorf("res = %+v", res)
 	}
 }

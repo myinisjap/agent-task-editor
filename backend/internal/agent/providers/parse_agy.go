@@ -39,6 +39,10 @@ type agyEvent struct {
 	// cumulative across a resumed conversation, so the runner prefers the sum of
 	// step usages seen in this process and falls back to result.usage.
 	StepUsage *runUsage
+	// UsageKey identifies the agent_response step carrying StepUsage so a
+	// repeated DONE update for the same step is not counted twice. Separate
+	// from StepKey, which counts tool turns.
+	UsageKey string
 	// Outcome is "success"/"failure" parsed from OUTCOME text in agent prose.
 	Outcome string
 	// Class is a failure classification of an error-bearing event.
@@ -208,6 +212,7 @@ func classifyAgyJSON(line string) agyEvent {
 		text := agyString(m, agyTextKeys...)
 		if done && stepType == "agent_response" {
 			raw.StepUsage = agyUsage(m)
+			raw.UsageKey = agyStepKey(m)
 		}
 		if stepType == "" || agyNonToolSteps[stepType] {
 			if text != "" {
@@ -222,12 +227,7 @@ func classifyAgyJSON(line string) agyEvent {
 		if done {
 			raw.Entry.Type = agent.LogToolResult
 			raw.ToolStep = true
-			raw.StepKey = agyString(m, "step_id", "stepId", "step_index", "id")
-			if raw.StepKey == "" {
-				if r, ok := m["step_index"]; ok {
-					raw.StepKey = string(r)
-				}
-			}
+			raw.StepKey = agyStepKey(m)
 		}
 		if strings.Contains(status, "ERROR") || strings.Contains(status, "FAIL") {
 			raw.Class = agent.ClassifyLine(text)
@@ -267,4 +267,15 @@ func (a *agyStepUsage) add(u *runUsage) {
 	a.sum.InputTokens += u.InputTokens
 	a.sum.OutputTokens += u.OutputTokens
 	a.sum.CachedInputTokens += u.CachedInputTokens
+}
+
+// agyStepKey returns the step id/index of a step_update payload, or "".
+func agyStepKey(m map[string]json.RawMessage) string {
+	k := agyString(m, "step_id", "stepId", "step_index", "id")
+	if k == "" {
+		if r, ok := m["step_index"]; ok {
+			k = string(r)
+		}
+	}
+	return k
 }

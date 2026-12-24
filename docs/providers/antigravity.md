@@ -128,13 +128,19 @@ tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE t
 
 ## Cost and pricing
 
-When no model is configured, the model agy reports in `init.model` prices the run.
-
-A **mid-run cost watchdog** projects cost from the per-step `agent_response` usage (agy emits no running total), priced by the configured model or, if none, the `init.model` agy reports. Past the budget it cancels the run (the conversation id is kept) and escalates to waiting_human. With no price for the model it cannot enforce the limit and logs that once.
-
 agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens are priced against the pricing
-table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
+table by the model agy reports in `init.model` (agy 1.6.3; 1.5.21 reported none) when it has a price, else by the configured model, as for `qwen_code`; billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
 ship by default**: add a row for your model under *Settings → Pricing*, otherwise runs are flagged "cost unknown".
+
+### Cost budget (mid-run)
+
+Each DONE `agent_response` step carries `usage`, so `max_cost_usd` is enforced **during** the run: the cumulative
+usage of this process's steps (each step counted once; cached tokens are a subset of input and priced at the cached
+rate, not double counted) is priced by the same model: `init.model` when priced, else the configured one. Crossing the
+warning ratio emits a `cost watchdog` warning; crossing the effective budget stops agy, records the tokens used so far,
+and escalates the task to `waiting_human`. A resumed conversation counts only the steps of the new process —
+`result.usage` is cumulative across resumes and is not used. A budget stop keeps the conversation id, so the next run
+resumes it. When neither the reported nor the configured model has a price, one log line says the limit can't be enforced and only the pre-dispatch guard applies.
 
 ## Quota and errors
 

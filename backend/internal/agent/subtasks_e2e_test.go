@@ -103,12 +103,15 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	d.Subtasks = coord
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go pool.Start(ctx)
-	go d.Run(ctx)
-	go engine.RunSideEffects(ctx)
-	t.Cleanup(cancel)
-
+	// Create the repo temp dir first so its RemoveAll cleanup runs after the
+	// stop-and-wait cleanup below (cleanups are LIFO).
 	h.q, h.coord, h.engine, h.repo = q, coord, engine, initRepo(t)
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() { defer wg.Done(); pool.Start(ctx) }()
+	go func() { defer wg.Done(); d.Run(ctx) }()
+	go func() { defer wg.Done(); engine.RunSideEffects(ctx) }()
+	t.Cleanup(func() { cancel(); wg.Wait() })
 	return h
 }
 
