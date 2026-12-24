@@ -120,3 +120,48 @@ func TestCostWatchdog_WarnRatioDisabled(t *testing.T) {
 		t.Errorf("expected (warn=false, exceeded=true) with warnRatio disabled, got warn=%v exceeded=%v", warn, exceeded)
 	}
 }
+
+// A configured alias with no price is replaced by the reported model when that
+// has a price, and the watchdog then enforces the budget.
+func TestCostWatchdog_ReportedModelWinsOverAlias(t *testing.T) {
+	w := newCostWatchdog(1, 0, 0, nil, "sonnet")
+	if w.observeReportedModel(context.Background(), "claude-sonnet-4-6") {
+		t.Fatal("priced reported model must not be unenforceable")
+	}
+	if w.model != "claude-sonnet-4-6" {
+		t.Fatalf("model = %q", w.model)
+	}
+	if _, _, exceeded := w.observe(context.Background(), 1_000_000, 0, 0, 0); !exceeded {
+		t.Error("expected the budget to be exceeded ($3 > $1)")
+	}
+}
+
+// With a priced configured model and an unpriced reported one, keep the
+// configured model; with neither priced, report once and record the real id.
+func TestCostWatchdog_ModelSelection(t *testing.T) {
+	ctx := context.Background()
+	w := newCostWatchdog(1, 0, 0, nil, "claude-sonnet-4-6")
+	if w.observeReportedModel(ctx, "claude-x") || w.model != "claude-sonnet-4-6" {
+		t.Errorf("configured priced model must be kept, got %q", w.model)
+	}
+	w = newCostWatchdog(1, 0, 0, nil, "sonnet")
+	if !w.observeReportedModel(ctx, "claude-x") {
+		t.Fatal("neither priced: want unenforceable=true")
+	}
+	if w.model != "claude-x" {
+		t.Errorf("model = %q, want the reported id", w.model)
+	}
+	if w.observeReportedModel(ctx, "claude-x") || w.checkPriced(ctx) {
+		t.Error("must report only once")
+	}
+	// No budget: model still updates, nothing reported.
+	w = newCostWatchdog(0, 0, 0, nil, "sonnet")
+	if w.observeReportedModel(ctx, "claude-sonnet-4-6") || w.model != "claude-sonnet-4-6" {
+		t.Errorf("inactive watchdog should still pick the model, got %q", w.model)
+	}
+	// No init event: checkPriced covers an unpriced configured model.
+	w = newCostWatchdog(1, 0, 0, nil, "sonnet")
+	if !w.checkPriced(ctx) {
+		t.Error("checkPriced should report an unpriced configured model")
+	}
+}

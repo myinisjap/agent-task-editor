@@ -95,11 +95,11 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     costTracking: {
       support: 'partial',
-      note: "Estimated, not authoritative: qwen's stream-json result carries usage but no total_cost_usd, so tokens are priced via the same DB-backed pricing table codex_cli uses (cached tokens, when reported, at the cached rate). If the model isn't set, the model qwen actually used (read from the assistant message) is priced instead. Runs on an unpriced model are flagged \"cost unknown\" instead of $0 — add a row for your Qwen model under Settings → Pricing.",
+      note: "Estimated, not authoritative: qwen's stream-json result carries usage but no total_cost_usd, so tokens are priced via the same DB-backed pricing table codex_cli uses (cached tokens, when reported, at the cached rate). The model qwen actually used (read from the assistant message) is priced when it has a price, else the configured model. Runs on an unpriced model are flagged \"cost unknown\" instead of $0 — add a row for your Qwen model under Settings → Pricing.",
     },
     costWatchdog: {
       support: 'partial',
-      note: 'Same mid-run kill switch mechanism as claude (projects cost from incremental token usage). Only effective when the configured model is in the pricing table — otherwise the watchdog is a silent no-op and only the pre-dispatch budget guard applies.',
+      note: 'Same mid-run kill switch mechanism as claude (projects cost from incremental token usage). Prices the run by the model qwen reports when that is in the pricing table, else the configured model. If neither is priced the watchdog cannot enforce the limit (one line in the run log says so) and only the pre-dispatch budget guard applies.',
     },
     imageAttachments: {
       support: 'partial',

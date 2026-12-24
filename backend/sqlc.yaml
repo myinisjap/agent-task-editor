@@ -116,6 +116,8 @@ sql:
       - "internal/storage/migrations/117_backup_status.up.sql"
       - "internal/storage/migrations/118_run_spend.up.sql"
       - "internal/storage/migrations/119_record_revisions.up.sql"
+      - "internal/storage/migrations/120_claude_pricing_refresh.up.sql"
+      - "internal/storage/migrations/121_run_cache_tokens.up.sql"
     gen:
       go:
         package: "gen"

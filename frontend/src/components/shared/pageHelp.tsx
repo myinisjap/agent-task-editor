@@ -553,8 +553,12 @@ export function PricingHelp() {
           <code className="bg-surface-sunken rounded px-1 font-mono">claude</code> and{' '}
           <code className="bg-surface-sunken rounded px-1 font-mono">qwen_code</code> both use this table
           for their <strong>mid-run cost watchdog</strong> — the kill switch that cancels a run once
-          projected spend crosses its budget. If their model isn't priced here, that watchdog is a
-          silent no-op (only the pre-dispatch guard still applies) even though the final reported
+          projected spend crosses its budget. It prices a run by the model the CLI reports (the
+          short names <code className="bg-surface-sunken rounded px-1 font-mono">sonnet</code>,{' '}
+          <code className="bg-surface-sunken rounded px-1 font-mono">opus</code> and{' '}
+          <code className="bg-surface-sunken rounded px-1 font-mono">haiku</code> have no row of their own).
+          If neither the reported nor the configured model is priced here, the watchdog can't enforce
+          the limit; the run log says so, and only the pre-dispatch guard still applies, even though the final reported
           cost for <code className="bg-surface-sunken rounded px-1 font-mono">claude</code> is unaffected.
         </p>
         <p>
@@ -567,11 +571,20 @@ export function PricingHelp() {
       <section className="flex flex-col gap-1.5">
         <h3 className="text-fg font-semibold">Fallback behavior</h3>
         <p>
+          Matching is exact, then exact after removing one trailing date (<code className="bg-surface-sunken rounded px-1 font-mono">-20251101</code>,{' '}
+          <code className="bg-surface-sunken rounded px-1 font-mono">-2024-08-06</code>) or{' '}
+          <code className="bg-surface-sunken rounded px-1 font-mono">[1m]</code> suffix. A new version never takes an older model's
+          price. A row here wins over a built-in row for the same id.
+        </p>
+        <p>
           A model with no row here falls back to an internal, approximate hardcoded table. A run
           whose model matches neither is flagged "cost unknown" in its run history rather than
           silently showing $0. Models that ran with no price (from runs recorded since this was added)
           are listed in a warning panel above the table with an "Add row" shortcut. Changes take effect on the
-          next run — no restart needed.
+          next run — no restart needed. Saving the table also prices runs that were flagged "cost unknown" for a
+          model that now has a price, from their stored tokens (older runs without a token split are
+          priced at the full input rate, which can overestimate), so tasks blocked by them can be
+          retried.
         </p>
       </section>
     </>

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent/providers"
@@ -155,6 +156,14 @@ func (h *ModelPricingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A saved price may unblock runs that were flagged cost-unknown for lack
+	// of one: price them now. A failure here must not fail the save.
+	if n, rerr := providers.RepriceUnknownRuns(ctx, h.q, providers.DBPriceResolver{Q: h.q}, ""); rerr != nil {
+		slog.Warn("pricing: reprice cost-unknown runs", "err", rerr)
+	} else if n > 0 {
+		slog.Info("pricing: repriced cost-unknown runs", "runs", n)
+	}
+
 	rows, err := h.q.ListModelPricing(ctx)
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -177,7 +186,7 @@ type unpricedModelRow struct {
 // ListUnpriced returns models seen in runs flagged cost_unknown (new runs
 // only; agent_runs.cost_model is empty for older ones), newest first. Models
 // that resolve to a price today (a DB row or built-in entry added since) are
-// omitted, though the past runs stay flagged cost unknown.
+// omitted, and their flagged runs are repriced when the table is saved (and at dispatch).
 //
 // GET /api/v1/settings/pricing/unpriced
 func (h *ModelPricingHandler) ListUnpriced(w http.ResponseWriter, r *http.Request) {

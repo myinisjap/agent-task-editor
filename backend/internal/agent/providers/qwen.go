@@ -40,8 +40,9 @@ type QwenRunner struct {
 	// Result.CostUSD — this resolver is only consulted to *project* cost from
 	// incremental token usage while the run is still in flight. nil falls
 	// back to the hardcoded pricing table (defaultPriceResolver). The
-	// watchdog is a no-op if the configured model isn't in the pricing table
-	// (known=false) — see docs/providers/qwen_code.md.
+	// watchdog prices by the model the CLI reports when that has a price, else
+	// the configured one; it is a no-op (with one run-log line) if neither is
+	// in the pricing table — see docs/providers/qwen_code.md.
 	PriceResolver PriceResolver
 }
 
@@ -458,9 +459,10 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 				mu.Lock()
 				modelUsed = ev.Model
 				mu.Unlock()
-				// Watchdog-pricing fallback for an unset AgentConfig.Model —
-				// see claude.go's identical handling.
-				watchdog.setModelIfEmpty(ev.Model)
+				// Price by the model the CLI reports - see claude.go.
+				if watchdog.observeReportedModel(context.Background(), ev.Model) {
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+				}
 			}
 			if ev.RateLimitRetry {
 				stopForRateLimit("qwen reported a rate-limited (429) retry")
@@ -525,6 +527,9 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 					inTok, outTok, readTok, writeTok := cumInputTokens, cumOutputTokens, cumCacheReadTokens, cumCacheWriteTokens
 					mu.Unlock()
 					if watchdog.active() {
+						if watchdog.checkPriced(context.Background()) {
+							logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+						}
 						if projected, warn, exceeded := watchdog.observe(context.Background(), inTok, readTok, writeTok, outTok); warn || exceeded {
 							if warn {
 								mu.Lock()
@@ -636,14 +641,10 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 
 	// price applies usage/cost onto res, pricing via PriceResolver whenever
 	// the result carried no authoritative total_cost_usd (qwen's own result
-	// event never does — see docs/providers/qwen_code.md). model prefers the
-	// configured model, falling back to what the CLI actually used
-	// (finalModel, from the assistant stream-json messages) when the
-	// provider config left Model unset.
-	model := input.AgentConfig.Model
-	if model == "" {
-		model = finalModel
-	}
+	// event never does — see docs/providers/qwen_code.md). model prefers what the CLI
+	// actually used (finalModel, from the assistant stream-json messages) when
+	// that has a price, else the configured model (see pickPricedModel).
+	model := pickPricedModel(ctx, r.PriceResolver, finalModel, input.AgentConfig.Model)
 	price := func(res *agent.Result, u *runUsage) {
 		// WithoutCancel: on a user cancel, steer or shutdown ctx is already
 		// done, which would starve the pricing DB lookup and misreport the

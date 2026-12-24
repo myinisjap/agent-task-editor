@@ -20,6 +20,13 @@ func applyRunUsage(p *gen.SetAgentRunCompletedParams, r Result) {
 		p.CostUnknown = 1
 	}
 	p.CostModel = r.PricedModel
+	// No split is known (NULL) unless the provider reported cache tokens; a
+	// run with none is priced identically either way.
+	p.CacheReadTokens, p.CacheWriteTokens = nil, nil
+	if r.CacheReadTokens > 0 || r.CacheWriteTokens > 0 {
+		rd, wr := r.CacheReadTokens, r.CacheWriteTokens
+		p.CacheReadTokens, p.CacheWriteTokens = &rd, &wr
+	}
 	p.TurnsUsed = r.TurnsUsed
 	p.SessionCostUsd = nil
 	if r.SessionCostUSD > 0 {

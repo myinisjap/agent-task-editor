@@ -401,14 +401,12 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	// budget. Inert (Price lookups skipped entirely) when input.CostBudgetUSD
 	// is 0 (no cap configured). See cost_watchdog.go.
 	//
-	// watchdogModel starts as the configured model and falls back to the
-	// model reported on the stream-json "system"/"init" event (see the
-	// scan loop below) when AgentConfig.Model is empty — otherwise an
-	// unset model would leave the watchdog permanently inert (Price never
-	// finds a match) for the whole run even though the CLI resolved and is
-	// billing against its own default model.
-	watchdogModel := input.AgentConfig.Model
-	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, watchdogModel)
+	// The watchdog starts with the configured model, but the model the CLI
+	// reports on the stream-json "system"/"init" event wins whenever it has a
+	// price (see observeReportedModel): the configured name is often a short
+	// alias (sonnet/opus/haiku) with no price row, or empty. Without this the
+	// watchdog would stay inert for the whole run.
+	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, input.AgentConfig.Model)
 
 	// Stream stdout (stream-json lines)
 	go func() {
@@ -433,9 +431,11 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 				finalText = ev.ResultText
 			}
 			if ev.Model != "" {
-				// Watchdog-pricing fallback for an unset AgentConfig.Model —
-				// see watchdogModel's doc comment above.
-				watchdog.setModelIfEmpty(ev.Model)
+				// Price by the model the CLI reports (see the watchdog
+				// comment above).
+				if watchdog.observeReportedModel(context.Background(), ev.Model) {
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+				}
 			}
 			if ev.Usage != nil {
 				if ev.IsResult {
@@ -474,6 +474,9 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 						cumCacheWriteTokens += ev.Usage.CacheCreationInputTokens
 					}
 					if watchdog.active() {
+						if watchdog.checkPriced(context.Background()) {
+							logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+						}
 						if projected, warn, exceeded := watchdog.observe(context.Background(), cumInputTokens, cumCacheReadTokens, cumCacheWriteTokens, cumOutputTokens); warn || exceeded {
 							if warn {
 								info.costWarned = true
