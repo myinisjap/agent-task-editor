@@ -171,6 +171,7 @@ export default function DesignViewer({ taskId, revNumber, artifact, compareRev, 
       <FileDiffViewer
         files={[sourceAsFileDiff(path, text)]}
         comments={comments.filter((c) => c.designRevisionId === revisionId && c.startLine > 0)}
+        draftScope={`design:${taskId}:${revisionId}`}
         onAddComment={(c) => onAddComment(stamp(c))}
         onRemoveComment={onRemoveComment}
         onReopenComment={onReopenComment}

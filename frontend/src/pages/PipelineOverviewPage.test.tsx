@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { renderWithDataRouter } from '../test/renderWithDataRouter'
 import { ApiError } from '../api/client'
 import type { AgentConfig, Workflow } from '../api/client'
 
@@ -50,7 +50,7 @@ const agent = (id: string, name: string, labels: string[]): AgentConfig =>
   ({ id, name, labels: JSON.stringify(labels), enabled: true, provider_config_id: 'p', provider_config: { provider: 'claude' }, system_prompt: '' }) as unknown as AgentConfig
 
 function renderPage() {
-  return render(<MemoryRouter><PipelineOverviewPage /></MemoryRouter>)
+  return renderWithDataRouter(<PipelineOverviewPage />)
 }
 
 describe('PipelineOverviewPage', () => {
@@ -299,6 +299,48 @@ describe('PipelineOverviewPage', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }))
       expect(await screen.findByText('label "qa": boom')).toBeInTheDocument()
       expect(screen.getByTestId('dirty-indicator')).toBeInTheDocument()
+    })
+  })
+
+  describe('leave guard', () => {
+    const editNav = async () => {
+      const user = userEvent.setup()
+      const { router } = renderPage()
+      await screen.findByTestId('pipeline-node-work')
+      await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+      return { user, router }
+    }
+
+    it('asks before navigating away with unsaved edits; Stay keeps them', async () => {
+      const { user, router } = await editNav()
+      await user.type(screen.getByLabelText('New label name'), 'qa')
+      await user.click(screen.getByRole('button', { name: 'Add label' }))
+      await act(async () => { void router.navigate('/board') })
+      expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Stay' }))
+      expect(router.state.location.pathname).toBe('/')
+      expect(screen.getByTestId('pipeline-node-qa')).toBeInTheDocument()
+      await act(async () => { void router.navigate('/board') })
+      await user.click(await screen.findByRole('button', { name: 'Discard changes' }))
+      expect(router.state.location.pathname).toBe('/board')
+    })
+
+    it('does not ask when nothing changed', async () => {
+      const { router } = await editNav()
+      await act(async () => { await router.navigate('/board') })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(router.state.location.pathname).toBe('/board')
+    })
+
+    it('does not ask after a successful save', async () => {
+      const { user, router } = await editNav()
+      await user.type(screen.getByLabelText('New label name'), 'qa')
+      await user.click(screen.getByRole('button', { name: 'Add label' }))
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await screen.findByRole('button', { name: 'Edit workflow' })
+      await act(async () => { await router.navigate('/board') })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(router.state.location.pathname).toBe('/board')
     })
   })
 })

@@ -18,6 +18,7 @@ import {
   type WorkflowDraft,
 } from '../lib/workflowEdit'
 import { validateWorkflow } from '../lib/validateWorkflow'
+import { useLeaveGuard } from '../lib/useLeaveGuard'
 import { Button, Icon, PageFrame, controlClasses } from '../components/ui'
 import { ChevronRight, X } from 'lucide-react'
 import GateDialPanel from '../components/pipeline/GateDialPanel'
@@ -91,6 +92,7 @@ export default function PipelineOverviewPage() {
   )
 
   const dirty = editing && draft !== null && baseline !== null && isDirty(draft, baseline)
+  const guard = useLeaveGuard(dirty, { body: <p>Your edits to this workflow are not saved and will be lost.</p> })
   const draftWorkflow = useMemo(
     () => (editing && draft && workflow ? draftToWorkflow(draft, workflow) : undefined),
     [editing, draft, workflow],
@@ -197,6 +199,8 @@ export default function PipelineOverviewPage() {
   }
 
   return (
+    <>
+    {guard.dialog}
     <PageFrame
       title="Pipeline"
       width="full"
@@ -413,5 +417,6 @@ export default function PipelineOverviewPage() {
         </ConfirmDialog>
       )}
     </PageFrame>
+    </>
   )
 }

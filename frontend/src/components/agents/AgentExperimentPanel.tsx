@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api,
   type AgentConfig,
@@ -85,6 +85,12 @@ export default function AgentExperimentPanel({
   onPromoted: (config: AgentConfig) => void
   reloadKey?: number
 }) {
+  // An in-flight promote must not steer the page after the agent changed (panel remounted).
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const [experiments, setExperiments] = useState<AgentExperiment[]>([])
   const [detail, setDetail] = useState<AgentExperiment | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -172,7 +178,7 @@ export default function AgentExperimentPanel({
       const res = await api.agents.promoteExperiment(agentId, exp.id, promoteNote.trim() || undefined)
       setConfirming(null)
       setPromoteNote('')
-      onPromoted(res.config)
+      if (alive.current) onPromoted(res.config)
       await load()
     } catch (e: any) {
       setActionError(e.message)

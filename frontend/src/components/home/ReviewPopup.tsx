@@ -160,7 +160,7 @@ export default function ReviewPopup({ flat, selectedKey, onMove, onClose, workfl
               <DesignThumbStrip taskId={entry.item.task_id} />
             )}
           {vanished ? (
-            <ResolvedElsewhere deleted={deleted} entry={vanishedEntry} note={vanishedEntry ? actions.noteText(entryTaskId(vanishedEntry) ?? '') : ''} reply={vanishedEntry ? actions.replyText(entryTaskId(vanishedEntry) ?? '') : ''} error={vanishedEntry ? actions.errorFor(vanishedEntry) : ''} nextKey={nextKey} onNext={() => nextKey && onMove(nextKey)} onClose={onClose} />
+            <ResolvedElsewhere deleted={deleted} entry={vanishedEntry} note={vanishedEntry ? actions.noteText(entryTaskId(vanishedEntry) ?? '') : ''} reply={vanishedEntry ? actions.replyText(vanishedEntry) : ''} error={vanishedEntry ? actions.errorFor(vanishedEntry) : ''} nextKey={nextKey} onNext={() => nextKey && onMove(nextKey)} onClose={onClose} />
           ) : (
           <InboxPreview {...actions.previewProps(entry, workflowOf(entry), nextAfterRemoval(flat, selectedKey))} />
           )}

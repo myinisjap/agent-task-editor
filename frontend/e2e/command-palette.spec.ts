@@ -5,6 +5,8 @@ test.describe('command palette', () => {
   test('Ctrl/Cmd+K opens the palette and navigates', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'mobile-chrome', 'keyboard flow is desktop only')
     await page.goto('board')
+    // Readiness: the app has mounted (the key listener is attached by then).
+    await expect(page.getByRole('button', { name: 'About the board' })).toBeVisible()
     await page.keyboard.press('ControlOrMeta+K')
     const dialog = page.getByRole('dialog', { name: 'Search and commands' })
     await expect(dialog).toBeVisible()

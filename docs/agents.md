@@ -42,6 +42,8 @@ agents that run this repository's own pipeline, recorded in
 | `max_cost_usd` | Advisory per-task cost budget cap in USD (cumulative across all runs of a task, not per run), checked by the dispatcher before each dispatch. `0` disables the cap (unlimited). Default `0`. On `claude`/`qwen_code`, also enforced mid-run as a kill switch that cancels an in-flight run over budget. See [Cost Budgets](#cost-budgets) below. |
 | `effort` | Optional reasoning effort level: `""` (default/unset), `low`, `medium`, `high`, `xhigh`, or `max`. **`claude` (full), `codex_cli` (partial, clamped), and `opencode` (partial, pass-through via `--variant`)** — see [Effort](#effort) below. Ignored by `qwen_code`. |
 
+On the agent page, changes to the form (including the change note and the skill picks) show an "Unsaved changes" marker next to Update/Create. Picking another agent, a template or New, following a link or tab, going Back, or reloading asks first (**Stay** or **Discard changes**). A successful save clears it. The History and Experiment panels belong to the agent shown: switching agents resets them (an experiment draft or a pending "Restore vN" is dropped, never carried to another agent).
+
 ## Escalation ladder
 
 Start cheap, escalate on failure. `escalation_ladder` is a JSON array of rungs `{provider_config_id, effort?, fallback_provider_config_ids?}`. **Rung 0 is implicit** — the agent's own `provider_config_id`, `effort` and `fallback_provider_config_ids`; `escalation_ladder[i]` is rung `i+1`. A rung's empty `effort` inherits the agent's. An empty ladder (the default) behaves exactly as before. Max 10 rungs; repeating a provider across rungs is fine (same model, higher effort).
