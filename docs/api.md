@@ -1718,12 +1718,16 @@ list of checks:
   credential we couldn't detect heuristically), or `error` (red — a required
   item is missing and runs using it will fail).
 - Every provider CLI row (`claude_cli`, `codex_cli`, `opencode_cli`, `qwen_cli`, `antigravity`) is always listed. Severity is `error`/`warn` only when an enabled agent uses that provider; otherwise a missing or unsigned CLI is `info` (detail ends with "not used by any enabled agent"). Claude counts as used when no agents are configured. When the binary is on PATH, the detail gets ` (version …)` from `<bin> --version` (2s timeout, cached ~10 min, best-effort; it never changes status).
-- `paused_providers` — provider kinds paused by the provider circuit breaker
-  (`[{provider, reason, paused_at}]`, empty when none). See
+- `paused_providers` — accounts (usage pools) paused by the provider circuit breaker
+  (`[{provider, account, shared_login, account_label, provider_config_ids,
+  provider_config_names, reason, hint, paused_at, failures, next_check_at}]`, empty
+  when none). See
   [agents.md#provider-circuit-breaker](agents.md#provider-circuit-breaker).
   `POST /health/providers/{provider}/resume` lifts a pause manually and returns
-  `{"resumed": true|false}`.
-  A paused provider's check row is reported as `error` with `Paused: <reason>`.
+  `{"resumed": true|false}`; `?account=<account>` resumes just that account,
+  otherwise every paused account of the kind. A paused shared server login marks
+  the provider's check row `error`; a paused own-key account adds a `warn`
+  naming it (`Paused (<label>): <reason>`).
 - `usage_limits` — accounts dispatch is holding off on (`[{pool, provider,
   provider_config_ids, provider_config_names, kind: "rate_limit"|"credits",
   resets_at (null when unknown), spent_usd, limit_usd}]`, empty when none).

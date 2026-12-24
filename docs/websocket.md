@@ -323,15 +323,17 @@ An agent run was rate-limited by the provider and will be retried automatically.
 ```
 
 ### `provider.pause_changed`
-The provider circuit breaker tripped (`paused: true`, after a run was
-classified as an auth failure) or lifted (`paused: false`, automatically once the
-provider's health check passes, or via `POST /health/providers/{provider}/resume`).
+The provider circuit breaker tripped for one account (`paused: true`, after a run
+was classified as an auth failure) or lifted (`paused: false`, when the account's
+provider config or login changed, a live check passed, or via
+`POST /health/providers/{provider}/resume`). `account` is the usage pool: a
+provider config id, or `<kind>:login` for the shared server login.
 Clients refetch `GET /health/providers` for the details.
 
 ```json
 {
   "type": "provider.pause_changed",
-  "payload": { "provider": "claude", "paused": true }
+  "payload": { "provider": "claude", "account": "claude:login", "paused": true }
 }
 ```
 

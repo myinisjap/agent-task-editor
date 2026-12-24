@@ -19,7 +19,7 @@ export default function DispatchPill({ paused, budgetTripped, budgetReason, know
   if (paused.length === 0 && !budgetTripped) {
     return <Badge tone="success" data-testid="dispatch-pill">Dispatch running</Badge>
   }
-  const reasons = paused.map((p) => `${p.provider}: ${p.reason}`)
+  const reasons = paused.map((p) => `${p.provider} (${p.account_label}): ${p.reason}`)
   if (budgetTripped) reasons.push(`${budgetReason ?? 'spend'} spend cap reached`)
   const first = paused.length > 0 ? paused[0].reason : `${budgetReason ?? 'daily'} spend cap`
   const extra = reasons.length - 1

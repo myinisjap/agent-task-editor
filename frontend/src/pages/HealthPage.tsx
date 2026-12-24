@@ -251,8 +251,8 @@ export default function HealthPage() {
 
   const problems = visibleIssues(checks ?? [], snoozed).length
   const stop = stopReasons({ globalCost, paused, usageLimits, inUseProviders })
-  const resumeProvider = async (p: string) => {
-    await useHealthStore.getState().resume(p)
+  const resumeProvider = async (p: string, account?: string) => {
+    await useHealthStore.getState().resume(p, account)
     load()
   }
 
@@ -284,7 +284,7 @@ export default function HealthPage() {
         <WorkStoppedCard
           items={stop.items}
           allStopped={stop.allStopped}
-          onResume={(p) => void resumeProvider(p)}
+          onResume={(p, a) => void resumeProvider(p, a)}
           onSignIn={(p) => { setLoginReauth(true); setLoginProvider(p) }}
           onUseKey={(p) => setKeyProvider(p)}
         />

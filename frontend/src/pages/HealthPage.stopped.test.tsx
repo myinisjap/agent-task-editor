@@ -1,5 +1,6 @@
 // "Work is stopped" card on the Health page: each stop reason alone, several
 // at once, none, and Resume / Sign in.
+import { pausedFx } from '../test/paused'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -45,7 +46,7 @@ const providers = api.health.providers as ReturnType<typeof vi.fn>
 
 const okCheck = { id: 'claude_cli', name: 'Claude CLI', status: 'ok', detail: 'Ready, credentials found' }
 const cost = { daily_limit_usd: 10, monthly_limit_usd: 0, daily_spent_usd: 12.5, monthly_spent_usd: 40, tripped: true, tripped_reason: 'daily' }
-const pausedClaude = { provider: 'claude', reason: 'Not signed in', paused_at: new Date().toISOString() }
+const pausedClaude = pausedFx({ provider: 'claude', reason: 'Not signed in', paused_at: new Date().toISOString() })
 const limit = {
   pool: 'claude:login', provider: 'claude', provider_config_ids: ['1'], provider_config_names: ['Work Claude'],
   kind: 'rate_limit', resets_at: '2030-01-01T10:00:00Z', spent_usd: 0, limit_usd: 0,
@@ -87,10 +88,10 @@ describe('HealthPage work stopped', () => {
     renderPage()
     const card = await screen.findByTestId('work-stopped')
     expect(card).toHaveTextContent('Some work is held up because…')
-    expect(card).toHaveTextContent('Claude is paused: Not signed in')
+    expect(card).toHaveTextContent('Claude (server login) is paused: Not signed in')
     const calls = providers.mock.calls.length
-    await userEvent.click(screen.getByTestId('resume-claude'))
-    await waitFor(() => expect(api.health.resumeProvider).toHaveBeenCalledWith('claude'))
+    await userEvent.click(screen.getByTestId('resume-claude:login'))
+    await waitFor(() => expect(api.health.resumeProvider).toHaveBeenCalledWith('claude', 'claude:login'))
     await waitFor(() => expect(providers.mock.calls.length).toBeGreaterThan(calls))
   })
 
@@ -101,7 +102,7 @@ describe('HealthPage work stopped', () => {
     })
     renderPage()
     await userEvent.click(await screen.findByTestId('row-resume-claude'))
-    await waitFor(() => expect(api.health.resumeProvider).toHaveBeenCalledWith('claude'))
+    await waitFor(() => expect(api.health.resumeProvider).toHaveBeenCalledWith('claude', undefined))
   })
 
   it('every in-use provider paused says work is stopped; Sign in opens the login terminal', async () => {
@@ -134,7 +135,7 @@ describe('HealthPage work stopped', () => {
     renderPage()
     await screen.findByTestId('work-stopped')
     expect(screen.getByTestId('stop-spend-cap')).toBeInTheDocument()
-    expect(screen.getByTestId('stop-paused-claude')).toBeInTheDocument()
+    expect(screen.getByTestId('stop-paused-claude:login')).toBeInTheDocument()
     expect(screen.getByTestId('stop-usage-limit')).toBeInTheDocument()
     expect(screen.getByTestId('work-stopped')).toHaveTextContent('Work is stopped because…')
   })

@@ -1,3 +1,4 @@
+import { pausedFx } from '../test/paused'
 import { describe, it, expect } from 'vitest'
 import type { NeedsMeItem, Task, Workflow } from '../api/client'
 import { buildInbox, entryKey, isCountedEntry, failedEffectTasks, flattenInbox, inboxCount, itemActions, sectionFor, neighborKey, nextAfterRemoval, resolveSelection, sourceEditTasks } from './inbox'
@@ -69,7 +70,7 @@ describe('buildInbox sections / inboxCount', () => {
   it('puts source edits in decide and failed effects / paused providers in fix', () => {
     const edits = sourceEditTasks([task({ id: 'e', source_pending_update: { title: 't', description: 'd', type: 'task', created_at: '2026-01-01T00:00:00Z' } })])
     const failed = failedEffectTasks([task({ side_effects: [{ kind: 'terminal', status: 'failed', attempts: 5, next_at: '2026-01-01T00:00:00Z' }] })])
-    const g = buildInbox([], failed, [{ provider: 'claude', reason: 'x', paused_at: '2026-01-02T00:00:00Z' }], edits)
+    const g = buildInbox([], failed, [pausedFx({ provider: 'claude', reason: 'x', paused_at: '2026-01-02T00:00:00Z' })], edits)
     expect(g.decide.map((e) => e.kind)).toEqual(['source_edit'])
     expect(g.fix.map((e) => e.kind)).toEqual(['side_effect', 'provider'])
   })
@@ -86,7 +87,7 @@ describe('buildInbox sections / inboxCount', () => {
   it('count equals every input and the sum of the sections (no 4-vs-3 mismatch)', () => {
     const needsMe = [item({ task_id: 'a', reason: 'waiting_human' }), item({ task_id: 'b' }), item({ task_id: 'c', reason: 'pr_conflict' })]
     const failed = failedEffectTasks([task({ side_effects: [{ kind: 'terminal', status: 'failed', attempts: 5, next_at: '2026-01-01T00:00:00Z' }] })])
-    const paused = [{ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' }]
+    const paused = [pausedFx({ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' })]
     const g = buildInbox(needsMe, failed, paused)
     expect(inboxCount(g)).toBe(5)
     expect(g.decide.length + g.answer.length + g.fix.length).toBe(5)
@@ -143,13 +144,13 @@ describe('selection helpers', () => {
     buildInbox(
       [item({ task_id: 'g1', since: '2026-01-02T00:00:00Z' }), item({ task_id: 'g2', since: '2026-01-03T00:00:00Z' }), item({ task_id: 'f1', reason: 'pr_conflict' })],
       [{ task: task({ id: 'g1' }), effects: [], since: '2026-01-01T00:00:00Z' }],
-      [{ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' }],
+      [pausedFx({ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' })],
       [{ task: task({ id: 's1' }), since: '2026-01-01T00:00:00Z' }],
     )
 
   it('builds stable keys', () => {
     const keys = flattenInbox(sections()).map(entryKey)
-    expect(keys).toEqual(['s1:source', 'g1', 'g2', 'f1', 'g1:effects', 'provider:claude'])
+    expect(keys).toEqual(['s1:source', 'g1', 'g2', 'f1', 'g1:effects', 'provider:claude:login'])
   })
 
   it('resolves exact key, task id, then the first entry', () => {
@@ -166,13 +167,13 @@ describe('selection helpers', () => {
     const flat = flattenInbox(sections())
     expect(neighborKey(flat, 'g1', 1)).toBe('g2')
     expect(neighborKey(flat, 's1:source', -1)).toBe('s1:source')
-    expect(neighborKey(flat, 'provider:claude', 1)).toBe('provider:claude')
+    expect(neighborKey(flat, 'provider:claude:login', 1)).toBe('provider:claude:login')
   })
 
   it('picks the entry after a removal, else the one before', () => {
     const flat = flattenInbox(sections())
     expect(nextAfterRemoval(flat, 'g1')).toBe('g2')
-    expect(nextAfterRemoval(flat, 'provider:claude')).toBe('g1:effects')
+    expect(nextAfterRemoval(flat, 'provider:claude:login')).toBe('g1:effects')
     expect(nextAfterRemoval(flat.slice(0, 1), 's1:source')).toBeUndefined()
   })
 })

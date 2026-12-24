@@ -811,8 +811,11 @@ export const api = {
   },
   health: {
     providers: () => request<ProvidersResponse>('/health/providers'),
-    resumeProvider: (provider: string) =>
-      request<{ resumed: boolean }>(`/health/providers/${encodeURIComponent(provider)}/resume`, { method: 'POST' }),
+    resumeProvider: (provider: string, account?: string) =>
+      request<{ resumed: boolean }>(
+        `/health/providers/${encodeURIComponent(provider)}/resume${account ? `?account=${encodeURIComponent(account)}` : ''}`,
+        { method: 'POST' },
+      ),
   },
   chat: {
     list: () => request<ChatSession[]>('/chat/sessions'),

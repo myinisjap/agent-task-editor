@@ -175,7 +175,7 @@ func newE2EHarness(t *testing.T, fp *fakeProvider) *e2eHarness {
 
 	pool := NewPool(2, db.SQL(), engine, pub)
 	pool.GitName, pool.GitEmail = "Test", "test@example.com"
-	pauses := NewProviderPauseRegistry(pub)
+	pauses := NewProviderPauseRegistry(pub, gen.New(db.SQL()))
 	pool.ProviderPauses = pauses
 
 	factory := func(AgentConfig) Provider { return fp }
@@ -1158,10 +1158,10 @@ func TestE2E_AuthFailurePausesProviderDispatch(t *testing.T) {
 
 	h.pollTask(t, first, func(tk gen.Task) bool { return tk.ActiveAgentRunID != nil }, "first task dispatched")
 	deadline := time.Now().Add(15 * time.Second)
-	for !h.disp.ProviderPauses.IsPaused("claude") && time.Now().Before(deadline) {
+	for !h.disp.ProviderPauses.IsPaused("claude:login") && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !h.disp.ProviderPauses.IsPaused("claude") {
+	if !h.disp.ProviderPauses.IsPaused("claude:login") {
 		t.Fatal("expected claude provider to be paused after an auth-classified run")
 	}
 	if !h.pub.has("provider.pause_changed") {
@@ -1324,5 +1324,99 @@ func TestE2E_ValidCommandListsReachRunner(t *testing.T) {
 	if len(in.AgentConfig.CommandDenylist) != 2 || in.AgentConfig.CommandDenylist[1] != `say "hi", ok` ||
 		len(in.AgentConfig.CommandAllowlist) != 1 || in.AgentConfig.CommandAllowlist[0] != "git *" {
 		t.Errorf("lists = %+v / %+v", in.AgentConfig.CommandAllowlist, in.AgentConfig.CommandDenylist)
+	}
+}
+
+// TestE2E_AuthFailureOnlyOneTaskPerCause: with several tasks queued behind a
+// login that fails, exactly one run fails (waiting_human); the rest stay
+// queued and say the provider is paused.
+func TestE2E_AuthFailureOnlyOneTaskPerCause(t *testing.T) {
+	fp := &fakeProvider{steps: []fakeStep{{
+		logs:   []LogEntry{{Type: LogStderr, Content: "Not logged in · Please run /login"}},
+		result: Result{Status: "failed"},
+	}}}
+	h := newE2EHarness(t, fp)
+	wfID := seedE2EWorkflow(t, h.q)
+	first := h.seedTaskOnReadyWithProvider(t, wfID, "claude", 0)
+	deadline := time.Now().Add(15 * time.Second)
+	for !h.disp.ProviderPauses.IsPaused("claude:login") && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !h.disp.ProviderPauses.IsPaused("claude:login") {
+		t.Fatal("expected the shared login to be paused")
+	}
+	firstTask, _ := h.q.GetTask(context.Background(), first)
+	var queued []string
+	for i := 0; i < 3; i++ {
+		id := uuid.NewString()
+		if _, err := h.q.CreateTask(context.Background(), gen.CreateTaskParams{
+			ID: id, Title: "queued", WorkflowID: wfID, RepoID: firstTask.RepoID, Label: "ready",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		queued = append(queued, id)
+	}
+	h.waitForSweeps(t, 5)
+	if n := fp.runCount(); n != 1 {
+		t.Fatalf("provider ran %d times, want 1 (one failure per cause)", n)
+	}
+	var tasks []gen.Task
+	for _, id := range queued {
+		tk, err := h.q.GetTask(context.Background(), id)
+		if err != nil || tk.ActiveAgentRunID != nil || tk.Label != "ready" {
+			t.Fatalf("queued task was touched: %+v err=%v", tk, err)
+		}
+		tasks = append(tasks, tk)
+	}
+	reasons, err := NewBlockReasonResolver(h.q, h.pool, nil, h.disp).ResolveMany(context.Background(), tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tk := range tasks {
+		if r := reasons[tk.ID]; r == nil || r.Code != BlockProviderPaused {
+			t.Fatalf("block reason for %s = %+v, want %s", tk.ID, r, BlockProviderPaused)
+		}
+	}
+}
+
+// TestE2E_PausedAccountFallsBackToOtherAccount: an agent whose primary
+// provider config is paused runs on its fallback, which is another account.
+func TestE2E_PausedAccountFallsBackToOtherAccount(t *testing.T) {
+	fp := &fakeProvider{steps: []fakeStep{{result: Result{Status: "completed", Outcome: "success"}}}}
+	h := newE2EHarness(t, fp)
+	ctx := context.Background()
+	wfID := seedE2EWorkflow(t, h.q)
+	mk := func(name string) gen.ProviderConfig {
+		pc, err := h.q.CreateProviderConfig(ctx, gen.CreateProviderConfigParams{
+			ID: uuid.NewString(), Name: name, Provider: "claude", Model: "m", Env: `{"ANTHROPIC_API_KEY":"k-` + name + `"}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pc
+	}
+	primary, backup := mk("primary"), mk("backup")
+	h.disp.ProviderPauses.Pause(ctx, AgentConfig{Provider: "claude", UsagePool: primary.ID}, "Not logged in")
+	repoID := uuid.NewString()
+	if _, err := h.q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "repo", Path: h.repo, WorkflowID: &wfID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{
+		ID: uuid.NewString(), Name: "a", ProviderConfigID: primary.ID,
+		FallbackProviderConfigIds: `["` + backup.ID + `"]`,
+		Labels:                    `["ready"]`, MaxRetries: 1, RetryBackoffSecs: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	taskID := uuid.NewString()
+	if _, err := h.q.CreateTask(ctx, gen.CreateTaskParams{ID: taskID, Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	h.pollTask(t, taskID, func(tk gen.Task) bool { return tk.ActiveAgentRunID != nil || tk.Label != "ready" }, "dispatched on the fallback account")
+	for i := 0; i < 1500 && fp.runCount() == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := fp.input(t, 0).AgentConfig.UsagePool; got != backup.ID {
+		t.Fatalf("ran on pool %q, want fallback %q", got, backup.ID)
 	}
 }

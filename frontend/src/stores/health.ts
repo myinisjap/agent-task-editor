@@ -27,7 +27,8 @@ type HealthState = {
   snoozed: string[]
   setSnoozed: (id: string, snoozed: boolean) => void
   fetch: () => Promise<void>
-  resume: (provider: string) => Promise<void>
+  /** Resume one account (usage pool) when given, else every paused account of the kind. */
+  resume: (provider: string, account?: string) => Promise<void>
 }
 
 // Shared by the StatusBanner, the nav/Settings Health dot and the Get Started
@@ -64,9 +65,9 @@ export const useHealthStore = create<HealthState>((set, get) => ({
       set({ loaded: true })
     }
   },
-  resume: async (provider) => {
+  resume: async (provider, account) => {
     try {
-      await api.health.resumeProvider(provider)
+      await api.health.resumeProvider(provider, account)
     } finally {
       await get().fetch()
     }

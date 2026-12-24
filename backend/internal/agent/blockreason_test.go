@@ -624,7 +624,7 @@ func TestBlockReasonResolver_CheckRateLimited_Credits(t *testing.T) {
 	}
 
 	r := &BlockReasonResolver{}
-	_, reason := r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state)
+	_, reason := r.checkRateLimited(context.Background(), []*gen.AgentConfig{cfgA, cfgB}, "ready", state)
 	if reason == nil || reason.Code != BlockCreditLimit {
 		t.Fatalf("reason = %+v, want credit_limit", reason)
 	}
@@ -640,7 +640,7 @@ func TestBlockReasonResolver_CheckRateLimited_Credits(t *testing.T) {
 	rlUntil := soon.Add(-30 * time.Minute)
 	rl.Block("poolA", rlUntil)
 	r = &BlockReasonResolver{rateLimits: rl}
-	_, reason = r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state)
+	_, reason = r.checkRateLimited(context.Background(), []*gen.AgentConfig{cfgA, cfgB}, "ready", state)
 	if reason == nil || reason.Code != BlockRateLimited {
 		t.Fatalf("mixed reason = %+v, want rate_limited", reason)
 	}
@@ -650,7 +650,7 @@ func TestBlockReasonResolver_CheckRateLimited_Credits(t *testing.T) {
 
 	// A provider with credits left is chosen.
 	state.credits["poolB"].Exhausted = false
-	if cand, reason := r.checkRateLimited([]*gen.AgentConfig{cfgA, cfgB}, "ready", state); reason != nil || cand != cfgB {
+	if cand, reason := r.checkRateLimited(context.Background(), []*gen.AgentConfig{cfgA, cfgB}, "ready", state); reason != nil || cand != cfgB {
 		t.Errorf("want cfgB chosen, got %v / %+v", cand, reason)
 	}
 }

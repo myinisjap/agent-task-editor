@@ -44,7 +44,7 @@ export function healthSummary(
 }
 
 export function pausedSignature(paused: PausedProvider[]): string {
-  return paused.map((p) => `${p.provider}@${p.paused_at}`).sort().join('|')
+  return paused.map((p) => `${p.account}@${p.paused_at}`).sort().join('|')
 }
 
 export const STATUS_BANNER_DISMISS_KEY = 'ate:status-banner-dismissed'
