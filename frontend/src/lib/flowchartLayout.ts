@@ -35,13 +35,28 @@ export function isLoopBack(t: TransitionLike, rankOf: Map<string, number>): bool
 
 export interface Bounds { x: number; y: number; width: number; height: number }
 
+/**
+ * Position plus the size every node is rendered at. React Flow rebuilds its
+ * internal node (dropping the measured size and handle bounds) whenever the
+ * controlled node object changes, then relies on a ResizeObserver callback to
+ * measure it again; a node left without a size stays visibility:hidden. The
+ * size is fixed (see the node style), so hand it over up front: the node is
+ * never hidden and keeps its handle bounds across re-adoption.
+ */
+export type LaidOut = {
+  position: { x: number; y: number }
+  width: number
+  height: number
+  measured: { width: number; height: number }
+}
+
 export function layoutWorkflow<N extends { id: string }>(
   nodes: N[],
   transitions: TransitionLike[],
   rankOf: Map<string, number>,
   dir: FlowDirection,
   nodeHeight: number,
-): { nodes: (N & { position: { x: number; y: number } })[]; bounds: Bounds } {
+): { nodes: (N & LaidOut)[]; bounds: Bounds } {
   const g = new dagre.graphlib.Graph()
   g.setGraph(layoutOptions(dir))
   g.setDefaultEdgeLabel(() => ({}))
@@ -71,7 +86,13 @@ export function layoutWorkflow<N extends { id: string }>(
     const alone = (groups.get(lr ? p.x : p.y)?.length ?? 0) === 1
     const cx = lr ? p.x : alone ? mainLine : p.x
     const cy = lr ? (alone ? mainLine : p.y) : p.y
-    return { ...n, position: { x: cx - NODE_WIDTH / 2, y: cy - nodeHeight / 2 } }
+    return {
+      ...n,
+      position: { x: cx - NODE_WIDTH / 2, y: cy - nodeHeight / 2 },
+      width: NODE_WIDTH,
+      height: nodeHeight,
+      measured: { width: NODE_WIDTH, height: nodeHeight },
+    }
   })
   const xs = out.map((n) => n.position.x)
   const ys = out.map((n) => n.position.y)

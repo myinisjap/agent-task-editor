@@ -67,13 +67,22 @@ export type WorkflowDraft = {
 export type DraftError = { label?: string; message: string }
 
 /** The transition kinds the editor offers, as one pick-list. */
-export type TransitionKind = 'agent_success' | 'agent_failure' | 'agent_either' | 'human' | 'both'
+export type TransitionKind =
+  | 'agent_success'
+  | 'agent_failure'
+  | 'agent_either'
+  | 'human_approve'
+  | 'human_reject'
+  | 'human'
+  | 'both'
 
 export const TRANSITION_KINDS: { value: TransitionKind; label: string }[] = [
   { value: 'agent_success', label: 'Agent: on success' },
   { value: 'agent_failure', label: 'Agent: on failure' },
   { value: 'agent_either', label: 'Agent: either outcome' },
-  { value: 'human', label: 'Human (approval gate)' },
+  { value: 'human_approve', label: 'Human: approve' },
+  { value: 'human_reject', label: 'Human: reject' },
+  { value: 'human', label: 'Human: move (no approve/reject)' },
   { value: 'both', label: 'Agent or human' },
 ]
 
@@ -290,7 +299,11 @@ export function updateLabel(
 }
 
 export function kindOf(t: Pick<DraftTransition, 'trigger_type' | 'path'>): TransitionKind {
-  if (t.trigger_type === 'human') return 'human'
+  if (t.trigger_type === 'human') {
+    if (t.path === 'success') return 'human_approve'
+    if (t.path === 'failure') return 'human_reject'
+    return 'human'
+  }
   if (t.trigger_type === 'both') return 'both'
   if (t.path === 'success') return 'agent_success'
   if (t.path === 'failure') return 'agent_failure'
@@ -302,6 +315,8 @@ function kindFields(kind: TransitionKind): Pick<DraftTransition, 'trigger_type' 
     case 'agent_success': return { trigger_type: 'agent', path: 'success' }
     case 'agent_failure': return { trigger_type: 'agent', path: 'failure' }
     case 'agent_either': return { trigger_type: 'agent', path: null }
+    case 'human_approve': return { trigger_type: 'human', path: 'success' }
+    case 'human_reject': return { trigger_type: 'human', path: 'failure' }
     case 'human': return { trigger_type: 'human', path: null }
     case 'both': return { trigger_type: 'both', path: null }
   }
@@ -350,27 +365,81 @@ export function isGated(draft: WorkflowDraft, name: string): boolean {
 }
 
 /**
- * Human approval gate: make the transitions out of `name` human-triggered
- * (failure edges are left alone), or hand them back to the agent (on success).
+ * Human approval gate. Turning it on makes the forward exits of `name` human-
+ * triggered and marks exactly one of them as the approve route (human + path
+ * success), because that is the transition Approve follows. With several
+ * forward exits and no existing approve route the caller must say which one
+ * (`approveTo`); until then the draft is returned unchanged with
+ * `needsApproveChoice` listing the candidate targets. Failure edges are left
+ * alone. Turning it off hands the exits back to the agent (on success).
  */
-export function setGate(draft: WorkflowDraft, name: string, gated: boolean): { draft: WorkflowDraft; error?: string } {
+export function setGate(
+  draft: WorkflowDraft,
+  name: string,
+  gated: boolean,
+  approveTo?: string,
+): { draft: WorkflowDraft; error?: string; needsApproveChoice?: string[] } {
   if (!gated) {
     const error = gateLockReason(draft, name)
     if (error) return { draft, error }
+    return { draft: setGateUnchecked(draft, name) }
   }
-  return { draft: setGateUnchecked(draft, name, gated) }
+  const forward = draft.transitions.filter((t) => t.from_label === name && t.path !== 'failure')
+  let approveIdx = -1
+  const existing = draft.transitions.findIndex((t) => t.from_label === name && t.path === 'success')
+  if (approveTo !== undefined) {
+    approveIdx = draft.transitions.findIndex((t) => t.from_label === name && t.path !== 'failure' && t.to_label === approveTo)
+  } else if (existing >= 0) {
+    approveIdx = existing
+  } else if (forward.length === 1) {
+    approveIdx = draft.transitions.indexOf(forward[0])
+  } else if (forward.length > 1) {
+    return { draft, needsApproveChoice: forward.map((t) => t.to_label) }
+  }
+  return {
+    draft: {
+      ...draft,
+      transitions: draft.transitions.map((t, i) => {
+        if (t.from_label !== name || t.path === 'failure') return t
+        return { ...t, trigger_type: 'human', path: i === approveIdx ? 'success' : null }
+      }),
+    },
+  }
 }
 
-function setGateUnchecked(draft: WorkflowDraft, name: string, gated: boolean): WorkflowDraft {
+/** Gated labels that have no human `success` transition: tasks there cannot be approved. */
+export function missingApproveRoutes(draft: WorkflowDraft): { label: string; candidates: number[] }[] {
+  const out: { label: string; candidates: number[] }[] = []
+  for (const l of draft.labels) {
+    if (l.is_terminal || l.agent_ignore || !isGated(draft, l.name)) continue
+    if (draft.transitions.some((t) => t.from_label === l.name && t.trigger_type === 'human' && t.path === 'success')) continue
+    const candidates: number[] = []
+    draft.transitions.forEach((t, i) => {
+      if (t.from_label === l.name && t.trigger_type === 'human' && t.path === null) candidates.push(i)
+    })
+    out.push({ label: l.name, candidates })
+  }
+  return out
+}
+
+/** Makes the transition at `index` the approve route of `label` (human + success). */
+export function repairApproveRoute(draft: WorkflowDraft, label: string, index: number): WorkflowDraft {
+  return {
+    ...draft,
+    transitions: draft.transitions.map((t, i) =>
+      i === index && t.from_label === label ? { ...t, trigger_type: 'human', path: 'success' } : t,
+    ),
+  }
+}
+
+function setGateUnchecked(draft: WorkflowDraft, name: string): WorkflowDraft {
   return {
     ...draft,
     // The server rejects un-gating a label that still has autonomy, so clear it in the same save.
-    labels: gated ? draft.labels : draft.labels.map((l) => (l.name === name ? { ...l, autonomy: null } : l)),
+    labels: draft.labels.map((l) => (l.name === name ? { ...l, autonomy: null } : l)),
     transitions: draft.transitions.map((t) => {
       if (t.from_label !== name || t.path === 'failure') return t
-      return gated
-        ? { ...t, trigger_type: 'human', path: null }
-        : t.trigger_type === 'human' ? { ...t, trigger_type: 'agent', path: 'success' } : t
+      return t.trigger_type === 'human' ? { ...t, trigger_type: 'agent', path: 'success' } : t
     }),
   }
 }

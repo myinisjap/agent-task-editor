@@ -215,6 +215,13 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A missing labels field is not "keep the labels": the update below replaces
+	// them all, so an empty list would wipe the workflow.
+	if len(body.Labels) == 0 {
+		Err(w, http.StatusBadRequest, noLabelsMsg)
+		return
+	}
+
 	wfID := chi.URLParam(r, "id")
 	ifRev, hasIfRev, ok := parseIfMatchRevision(w, r)
 	if !ok {

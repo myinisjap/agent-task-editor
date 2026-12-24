@@ -211,7 +211,7 @@ describe('PipelineOverviewPage', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }))
       await waitFor(() => expect(updateYaml).toHaveBeenCalled())
       const doc = JSON.parse(updateYaml.mock.calls[0][1])
-      expect(doc.transitions[0]).toEqual({ from: 'work', to: 'review', trigger: 'human' })
+      expect(doc.transitions[0]).toEqual({ from: 'work', to: 'review', trigger: 'human', path: 'success' })
     })
 
     it('blocks deleting a label that has tasks, but lets it be renamed (tasks move with it)', async () => {
@@ -299,6 +299,82 @@ describe('PipelineOverviewPage', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }))
       expect(await screen.findByText('label "qa": boom')).toBeInTheDocument()
       expect(screen.getByTestId('dirty-indicator')).toBeInTheDocument()
+    })
+  })
+
+  describe('gate approve routes', () => {
+    const brokenGate = () => {
+      const w = wf()
+      return { ...w, labels: [lbl('work', 0), lbl('review', 1), lbl('approve', 2), lbl('done', 3, { is_terminal: 1 })], transitions: [tr('work', 'review', 'agent'), tr('review', 'approve', 'agent'), { ...tr('approve', 'done', 'human'), path: null }] } as unknown as Workflow
+    }
+
+    it('warns about a saved gate with no approve route and repairs it into the draft', async () => {
+      listWorkflows.mockResolvedValue([brokenGate()])
+      const user = userEvent.setup()
+      renderPage()
+      const warn = await screen.findByRole('list', { name: 'Gate warnings' })
+      expect(warn).toHaveTextContent(/approve.*no approve route/)
+      await user.click(within(warn).getByRole('button', { name: 'Repair' }))
+      expect(screen.getByTestId('dirty-indicator')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updateYaml).toHaveBeenCalledTimes(1))
+      const doc = JSON.parse(updateYaml.mock.calls[0][1])
+      expect(doc.transitions).toContainEqual({ from: 'approve', to: 'done', trigger: 'human', path: 'success' })
+    })
+
+    it('does not warn when the approve route exists', async () => {
+      renderPage()
+      await screen.findByTestId('pipeline-node-work')
+      expect(screen.queryByRole('list', { name: 'Gate warnings' })).not.toBeInTheDocument()
+    })
+
+    it('shows the label panel warning and repair button while editing', async () => {
+      listWorkflows.mockResolvedValue([brokenGate()])
+      const user = userEvent.setup()
+      renderPage()
+      await screen.findByTestId('pipeline-node-work')
+      await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+      fireEvent.click(screen.getByTestId('pipeline-node-approve'))
+      const panel = screen.getByRole('region', { name: /edit label approve/i })
+      expect(within(panel).getByRole('alert')).toHaveTextContent(/no approve route/)
+      await user.click(within(panel).getByRole('button', { name: /approve route/ }))
+      expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('asks which exit approves when a gated stage has several exits', async () => {
+      const w = wf()
+      const multi = { ...w, transitions: [tr('work', 'review', 'agent', null as unknown as string), { ...tr('work', 'approve', 'agent'), path: null }] } as unknown as Workflow
+      listWorkflows.mockResolvedValue([multi])
+      const user = userEvent.setup()
+      renderPage()
+      await screen.findByTestId('pipeline-node-work')
+      await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+      fireEvent.click(screen.getByTestId('pipeline-node-work'))
+      const panel = screen.getByRole('region', { name: /edit label work/i })
+      await user.click(within(panel).getByRole('checkbox', { name: /human approval gate/i }))
+      await user.selectOptions(within(panel).getByLabelText('Approve route'), 'approve')
+      await user.click(within(panel).getByRole('button', { name: /gate with this approve route/i }))
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updateYaml).toHaveBeenCalled())
+      const doc = JSON.parse(updateYaml.mock.calls[0][1])
+      expect(doc.transitions).toContainEqual({ from: 'work', to: 'approve', trigger: 'human', path: 'success' })
+      expect(doc.transitions).toContainEqual({ from: 'work', to: 'review', trigger: 'human' })
+    })
+  })
+
+  describe('shared stage names', () => {
+    it('says which other workflows a stage name also applies to', async () => {
+      listWorkflows.mockResolvedValue([wf('w1', 'Main'), { ...wf('w2', 'Hotfix'), labels: [lbl('work', 0)], transitions: [] } as unknown as Workflow, { ...wf('w3', 'Docs'), labels: [lbl('other', 0)], transitions: [] } as unknown as Workflow])
+      renderPage()
+      fireEvent.click(await screen.findByTestId('pipeline-node-work'))
+      const panel = screen.getByRole('complementary', { name: /assign agents to work/i })
+      expect(panel).toHaveTextContent('Also applies to Work in: Hotfix')
+    })
+
+    it('says nothing when the stage name is unique', async () => {
+      renderPage()
+      fireEvent.click(await screen.findByTestId('pipeline-node-work'))
+      expect(screen.getByRole('complementary', { name: /assign agents to work/i })).not.toHaveTextContent('Also applies to')
     })
   })
 })

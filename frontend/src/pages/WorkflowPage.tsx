@@ -6,7 +6,7 @@ import StageConflictNotice from '../components/shared/StageConflictNotice'
 import StaleSaveNotice from '../components/shared/StaleSaveNotice'
 import { useWorkflowStore } from '../stores/workflow'
 import WorkflowFlowchart from '../components/shared/WorkflowFlowchart'
-import { parseWorkflowYaml } from '../lib/parseWorkflowYaml'
+import { parseWorkflowYaml, withYamlLine } from '../lib/parseWorkflowYaml'
 import { defaultWorkflow } from '../lib/defaultWorkflow'
 import { validateWorkflow, type WorkflowValidationError } from '../lib/validateWorkflow'
 import HelpModal from '../components/shared/HelpModal'
@@ -221,17 +221,17 @@ export default function WorkflowPage() {
     setStageConflict(null)
     setStaleRevision(null)
 
-    // Validate the YAML client-side before sending it to the backend: every
-    // label must be reachable from the start label, and only human
-    // transitions (a manual reopen) may leave a terminal label.
-    let parsed
+    // The server is the judge of the YAML. The client-only reachability check
+    // (every label reachable from the start label, only human transitions out
+    // of a terminal label) runs when the text parses here; when it does not,
+    // send it anyway and show the server's message with its line.
+    let parsed = null
     try {
       parsed = parseWorkflowYaml(yaml)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not parse YAML')
-      return
+    } catch {
+      parsed = null
     }
-    const errs = validateWorkflow(parsed)
+    const errs = parsed ? validateWorkflow(parsed) : []
     if (errs.length > 0) {
       setValidationErrors(errs)
       setError(`Workflow has ${errs.length} validation error${errs.length > 1 ? 's' : ''} — fix before saving.`)
@@ -263,7 +263,7 @@ export default function WorkflowPage() {
           return
         }
         setStageConflict(stageConflictOf(err) ?? null)
-        setError(err instanceof Error ? err.message : 'Save failed')
+        setError(err instanceof Error ? withYamlLine(err.message) : 'Save failed')
       }
     } finally {
       // Must stay unconditional — otherwise the button can stick on

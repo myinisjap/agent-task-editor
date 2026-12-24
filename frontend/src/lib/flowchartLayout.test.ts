@@ -28,6 +28,15 @@ describe('flowchartLayout', () => {
     expect(new Set(nodes.map((n) => n.position.y)).size).toBe(1)
   })
 
+  it('hands every node its fixed size so React Flow never hides it after a controlled update', () => {
+    const { nodes } = layoutWorkflow(names.map((id) => ({ id })), transitions, rankOf, 'LR', DETAILED_NODE_HEIGHT)
+    for (const n of nodes) {
+      expect(n.width).toBe(NODE_WIDTH)
+      expect(n.height).toBe(DETAILED_NODE_HEIGHT)
+      expect(n.measured).toEqual({ width: NODE_WIDTH, height: DETAILED_NODE_HEIGHT })
+    }
+  })
+
   it('TB layout stacks in sort order', () => {
     const { nodes } = layoutWorkflow(names.map((id) => ({ id })), transitions, rankOf, 'TB', DETAILED_NODE_HEIGHT)
     const ys = nodes.map((n) => n.position.y)

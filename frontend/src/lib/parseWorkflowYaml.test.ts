@@ -1,88 +1,85 @@
 import { describe, it, expect } from 'vitest'
-import { parseWorkflowYaml } from './parseWorkflowYaml'
+import { parseWorkflowYaml, withYamlLine } from './parseWorkflowYaml'
+import { validateWorkflow } from './validateWorkflow'
 
-const FULL_WORKFLOW = `name: Default
-description: |
-  a description line that the parser ignores
+// Shapes the server exports (see backend handlers/workflow_yaml_test.go round-trip tests).
+export const EXPORTED_ASK_ON_FLAGS = `name: Gated
 labels:
   - name: not_ready
+    color: '#111111'
     sort_order: 0
-    is_terminal: false
     agent_ignore: true
-  - name: work
+  - name: review
+    color: '#222222'
     sort_order: 1
-  - name: done
+    verify_mode: custom
+    verify_command: |
+      make lint
+      make test
+    autonomy:
+      mode: on_flags
+      ask_on:
+        - migration
+        - dependencies
+  - name: auto-gate
+    color: '#333333'
     sort_order: 2
+    autonomy:
+      mode: auto
+  - name: done
+    color: '#444444'
+    sort_order: 3
     is_terminal: true
 transitions:
   - from: not_ready
-    to: work
-  - from: work
+    to: review
+    trigger: agent
+  - from: review
+    to: auto-gate
+    trigger: human
+    path: success
+  - from: auto-gate
     to: done
+    trigger: human
+    path: success
 `
 
 describe('parseWorkflowYaml', () => {
-  it('parses name, labels, and transitions from a full workflow', () => {
-    const wf = parseWorkflowYaml(FULL_WORKFLOW)
-    expect(wf.name).toBe('Default')
-    expect(wf.labels).toHaveLength(3)
-    expect(wf.transitions).toEqual([
-      { from: 'not_ready', to: 'work' },
-      { from: 'work', to: 'done' },
-    ])
+  it('parses name, labels and transitions', () => {
+    const wf = parseWorkflowYaml(EXPORTED_ASK_ON_FLAGS)
+    expect(wf.name).toBe('Gated')
+    expect(wf.labels.map((l) => l.name)).toEqual(['not_ready', 'review', 'auto-gate', 'done'])
+    expect(wf.labels[0]).toEqual({ name: 'not_ready', sortOrder: 0, isTerminal: false, agentIgnore: true })
+    expect(wf.labels[3].isTerminal).toBe(true)
+    expect(wf.transitions[1]).toEqual({ from: 'review', to: 'auto-gate', trigger: 'human' })
   })
 
-  it('coerces scalar types (booleans, integers, defaults)', () => {
-    const wf = parseWorkflowYaml(FULL_WORKFLOW)
-    const notReady = wf.labels[0]
-    expect(notReady).toEqual({ name: 'not_ready', sortOrder: 0, isTerminal: false, agentIgnore: true })
-
-    // "work" omits is_terminal/agent_ignore → default false; sort_order parses to a number.
-    expect(wf.labels[1]).toEqual({ name: 'work', sortOrder: 1, isTerminal: false, agentIgnore: false })
-    expect(wf.labels[2].isTerminal).toBe(true)
+  it('accepts Ask on flags lists, auto mode, multi-line verify commands and comments', () => {
+    const withComments = `# my workflow\n${EXPORTED_ASK_ON_FLAGS.replace('    sort_order: 1\n', '    sort_order: 1 # second\n')}`
+    for (const text of [EXPORTED_ASK_ON_FLAGS, withComments]) {
+      expect(validateWorkflow(parseWorkflowYaml(text))).toEqual([])
+    }
   })
 
-  it('handles quoted strings and normalises CRLF line endings', () => {
-    const yaml = 'name: "My Flow"\r\nlabels:\r\n  - name: \'start\'\r\n    sort_order: 0\r\n'
-    const wf = parseWorkflowYaml(yaml)
+  it('handles CRLF and flow style', () => {
+    const wf = parseWorkflowYaml('name: "My Flow"\r\nlabels:\r\n  - {name: start, sort_order: 0}\r\n')
     expect(wf.name).toBe('My Flow')
     expect(wf.labels[0].name).toBe('start')
   })
 
-  it('strips trailing comments outside of quotes', () => {
-    const yaml = 'name: Flow # this is the name\nlabels:\n  - name: a # first label\n    sort_order: 0\n'
-    const wf = parseWorkflowYaml(yaml)
-    expect(wf.name).toBe('Flow')
-    expect(wf.labels[0].name).toBe('a')
+  it('throws on invalid YAML and on non-mapping documents', () => {
+    expect(() => parseWorkflowYaml('name: [unclosed')).toThrow()
+    expect(() => parseWorkflowYaml('- a\n- b\n')).toThrow(/mapping/)
+    expect(() => parseWorkflowYaml('')).toThrow(/mapping/)
   })
+})
 
-  it('ignores unknown top-level keys (forward compatible)', () => {
-    const yaml = 'name: Flow\nversion: 2\nlabels:\n  - name: a\n    sort_order: 0\n'
-    const wf = parseWorkflowYaml(yaml)
-    expect(wf.name).toBe('Flow')
-    expect(wf.labels).toHaveLength(1)
+describe('withYamlLine', () => {
+  it('prefixes the line number the server reported', () => {
+    expect(withYamlLine('invalid yaml: yaml: line 5: mapping values are not allowed')).toBe('Line 5: invalid yaml: yaml: line 5: mapping values are not allowed')
+    expect(withYamlLine('unmarshal errors:\n  line 3: cannot unmarshal')).toMatch(/^Line 3: /)
   })
-
-  it('throws on empty input', () => {
-    expect(() => parseWorkflowYaml('')).toThrow(/empty/)
-    expect(() => parseWorkflowYaml('   \n')).toThrow(/empty/)
-  })
-
-  it('throws when the required name field is missing', () => {
-    expect(() => parseWorkflowYaml('labels:\n  - name: a\n    sort_order: 0\n')).toThrow(/missing required "name"/)
-  })
-
-  it('throws when a label entry has no name', () => {
-    const yaml = 'name: Flow\nlabels:\n  - sort_order: 0\n'
-    expect(() => parseWorkflowYaml(yaml)).toThrow(/label entry is missing a "name"/)
-  })
-
-  it('throws when a transition entry is missing from/to', () => {
-    const yaml = 'name: Flow\ntransitions:\n  - from: a\n'
-    expect(() => parseWorkflowYaml(yaml)).toThrow(/missing "from" or "to"/)
-  })
-
-  it('throws on a top-level line without a colon', () => {
-    expect(() => parseWorkflowYaml('name: Flow\nbogus line\n')).toThrow(/expected "key: value" at top level/)
+  it('leaves messages without a line alone', () => {
+    expect(withYamlLine('workflow must have at least one label')).toBe('workflow must have at least one label')
   })
 })

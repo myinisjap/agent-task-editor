@@ -12,6 +12,8 @@ import {
   hasHumanTransition,
   isGated,
   kindOf,
+  missingApproveRoutes,
+  repairApproveRoute,
   removeTransition,
   renameLabel,
   setGate,
@@ -55,6 +57,10 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
 }) {
   const [name, setName] = useState(label.name)
   const [error, setError] = useState<string | null>(null)
+  const [approveChoices, setApproveChoices] = useState<string[] | null>(null)
+  const [approvePick, setApprovePick] = useState('')
+  const missing = missingApproveRoutes(draft).find((m) => m.label === label.name)
+  const [repairIdx, setRepairIdx] = useState<number | null>(null)
   const patch = (p: Partial<Omit<DraftLabel, 'name'>>) => onChange(updateLabel(draft, label.name, p))
   const outgoing = draft.transitions.some((t) => t.from_label === label.name)
   // Twin of lib/autonomyDial#isAutonomyGate on a draft: every exit human, not terminal, not agent_ignore.
@@ -117,10 +123,52 @@ function LabelForm({ draft, label, onChange, onSelectLabel, taskCount, locked, p
             const r = setGate(draft, label.name, e.target.checked)
             if (r.error) { setError(r.error); return }
             setError(null)
+            if (r.needsApproveChoice) {
+              setApproveChoices(r.needsApproveChoice)
+              setApprovePick(r.needsApproveChoice[0])
+              return
+            }
+            setApproveChoices(null)
             onChange(r.draft)
           }} />
         Human approval gate on outgoing transitions
       </label>
+      {approveChoices && (
+        <div role="group" aria-label="Choose approve route" className="space-y-1 rounded border border-slate-600 p-2">
+          <p className="text-xs text-slate-300">This stage has several exits. Which one does Approve take?</p>
+          <div className="flex gap-1">
+            <select aria-label="Approve route" value={approvePick} onChange={(e) => setApprovePick(e.target.value)} className={`${field} flex-1 min-w-0`}>
+              {approveChoices.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <button type="button" className={btn} onClick={() => {
+              const r = setGate(draft, label.name, true, approvePick)
+              setApproveChoices(null)
+              onChange(r.draft)
+            }}>Gate with this approve route</button>
+            <button type="button" className={btn} onClick={() => setApproveChoices(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {missing && (
+        <div role="alert" className="space-y-1 text-xs text-amber-300">
+          <p>This gate has no approve route, so tasks can't be approved.</p>
+          {missing.candidates.length === 1 && (
+            <button type="button" className={btn} onClick={() => onChange(repairApproveRoute(draft, label.name, missing.candidates[0]))}>
+              Make → {draft.transitions[missing.candidates[0]].to_label} the approve route
+            </button>
+          )}
+          {missing.candidates.length > 1 && (
+            <div className="flex gap-1">
+              <select aria-label="Approve route to repair" value={repairIdx ?? missing.candidates[0]} onChange={(e) => setRepairIdx(Number(e.target.value))} className={`${field} flex-1 min-w-0`}>
+                {missing.candidates.map((i) => <option key={i} value={i}>{draft.transitions[i].to_label}</option>)}
+              </select>
+              <button type="button" className={btn} onClick={() => onChange(repairApproveRoute(draft, label.name, repairIdx ?? missing.candidates[0]))}>
+                Make this the approve route
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {!isGated(draft, label.name) && outgoing && label.autonomy && label.autonomy.mode !== 'ask' && (
         <p className="text-xs text-amber-300">Autonomy will be reset to Always ask</p>
       )}

@@ -12,6 +12,9 @@ import {
   renameLabel,
   serializeDraft,
   setGate,
+  missingApproveRoutes,
+  repairApproveRoute,
+  kindOf,
   setTransitionKind,
   updateLabel,
   validateDraft,
@@ -121,9 +124,62 @@ describe('workflowEdit', () => {
     expect(isGated(d, 'work')).toBe(false)
     d = setGate(d, 'work', true).draft
     expect(isGated(d, 'work')).toBe(true)
-    expect(d.transitions[1]).toMatchObject({ trigger_type: 'human', path: null })
+    expect(d.transitions[1]).toMatchObject({ trigger_type: 'human', path: 'success' })
     d = setGate(d, 'work', false).draft
     expect(d.transitions[1]).toMatchObject({ trigger_type: 'agent', path: 'success' })
+  })
+
+  describe('approve routes', () => {
+    const multi = () => {
+      const d = base()
+      return {
+        ...d,
+        labels: [...d.labels, { ...d.labels[1], name: 'alt' }],
+        transitions: [...d.transitions.map((t) => (t.from_label === 'work' ? { ...t, path: null } : t)), { from_label: 'work', to_label: 'alt', trigger_type: 'agent' as const, path: null, agent_config_id: null }],
+      }
+    }
+    it('gate off then on again writes a success path that serializes', () => {
+      let d = setGate(base(), 'work', true).draft
+      d = setGate(d, 'work', false).draft
+      d = setGate(d, 'work', true).draft
+      expect(missingApproveRoutes(d)).toEqual([])
+      const doc = JSON.parse(serializeDraft(d))
+      expect(doc.transitions.find((t: { from: string }) => t.from === 'work')).toMatchObject({ trigger: 'human', path: 'success' })
+    })
+    it('asks which exit approves when several are forward, and changes nothing meanwhile', () => {
+      const d = multi()
+      const r = setGate(d, 'work', true)
+      expect(r.needsApproveChoice).toEqual(['done', 'alt'])
+      expect(r.draft).toBe(d)
+      const g = setGate(d, 'work', true, 'alt').draft
+      const exits = g.transitions.filter((t) => t.from_label === 'work')
+      expect(exits.filter((t) => t.path === 'success')).toHaveLength(1)
+      expect(exits.find((t) => t.to_label === 'alt')?.path).toBe('success')
+      expect(exits.find((t) => t.to_label === 'done')).toMatchObject({ trigger_type: 'human', path: null })
+    })
+    it('keeps an existing approve route without asking', () => {
+      const d = multi()
+      d.transitions[1] = { ...d.transitions[1], path: 'success' }
+      const r = setGate(d, 'work', true)
+      expect(r.needsApproveChoice).toBeUndefined()
+      expect(r.draft.transitions.filter((t) => t.from_label === 'work' && t.path === 'success')).toHaveLength(1)
+    })
+    it('finds and repairs a saved gate with no approve route', () => {
+      let d = base()
+      d = { ...d, transitions: d.transitions.map((t) => (t.from_label === 'work' ? { ...t, trigger_type: 'human' as const, path: null } : t)) }
+      const m = missingApproveRoutes(d)
+      expect(m).toEqual([{ label: 'work', candidates: [1] }])
+      d = repairApproveRoute(d, 'work', m[0].candidates[0])
+      expect(missingApproveRoutes(d)).toEqual([])
+      expect(d.transitions[1].path).toBe('success')
+    })
+    it('maps human kinds', () => {
+      expect(kindOf({ trigger_type: 'human', path: 'success' })).toBe('human_approve')
+      expect(kindOf({ trigger_type: 'human', path: 'failure' })).toBe('human_reject')
+      expect(kindOf({ trigger_type: 'human', path: null })).toBe('human')
+      const d = setTransitionKind(base(), 1, 'human_reject')
+      expect(d.transitions[1]).toMatchObject({ trigger_type: 'human', path: 'failure' })
+    })
   })
 
   it('un-gating clears the label autonomy', () => {
