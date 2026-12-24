@@ -132,6 +132,16 @@ agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens
 table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
 ship by default**: add a row for your model under *Settings → Pricing*, otherwise runs are flagged "cost unknown".
 
+### Cost budget (mid-run)
+
+Each DONE `agent_response` step carries `usage`, so `max_cost_usd` is enforced **during** the run: the cumulative
+usage of this process's steps (each step counted once; cached tokens are a subset of input and priced at the cached
+rate, not double counted) is priced by the **configured model** (agy's init event reports no model). Crossing the
+warning ratio emits a `cost watchdog` warning; crossing the effective budget stops agy, records the tokens used so far,
+and escalates the task to `waiting_human`. A resumed conversation counts only the steps of the new process —
+`result.usage` is cumulative across resumes and is not used. With no configured model, or one without a price, one
+log line says the limit can't be enforced and only the pre-dispatch guard applies.
+
 ## Quota and errors
 
 - `You have exhausted your quota on this model.` / `RESOURCE_EXHAUSTED` are classified as `rate_limit` in
