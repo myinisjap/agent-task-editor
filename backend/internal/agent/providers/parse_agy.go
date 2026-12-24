@@ -21,9 +21,9 @@ type agyEvent struct {
 	Entry agent.LogEntry
 	// IsJSON is true when the line parsed as a JSON object (any type).
 	IsJSON bool
-	// SessionID is the conversation id carried by init/result (key unverified).
+	// SessionID is the conversation id carried by init (top-level conversation_id, verified on agy 1.6.3), result (nested) and, as a fallback, step_update.conversation_id.
 	SessionID string
-	// Model is the model the CLI reports using, when it says so.
+	// Model is the model the CLI reports using, when it says so (agy 1.6.3 reports init.model; 1.5.21 had none).
 	Model string
 	// ToolStep marks a step_update that counts toward the max_turns cap.
 	// Rule (the vocabulary is unverified): any step_update whose step_type is
@@ -170,15 +170,29 @@ func classifyAgyJSON(line string) agyEvent {
 	raw.IsJSON = true
 
 	typ := strings.ToLower(agyString(m, "type", "event"))
+	outer := m
 	if typ != "error" {
 		m = agyPayload(m, typ)
 	}
 	switch typ {
 	case "init":
 		raw.Entry.Type = agent.LogSystem
-		raw.SessionID = agyString(m, agySessionKeys...)
+		// agy 1.6.3 puts conversation_id at the top level, next to the nested
+		// init object; flat shapes carry it in the payload itself.
+		raw.SessionID = agyString(outer, "conversation_id", "conversationId", "session_id", "sessionId")
+		if raw.SessionID == "" {
+			raw.SessionID = agyString(m, agySessionKeys...)
+		}
 		raw.Model = agyString(m, "model", "model_name")
+		if raw.Model == "" {
+			raw.Model = agyString(outer, "model", "model_name")
+		}
 	case "step_update":
+		// Fallback id source; never a bare "id" (that is the step id).
+		raw.SessionID = agyString(outer, "conversation_id", "conversationId")
+		if raw.SessionID == "" {
+			raw.SessionID = agyString(m, "conversation_id", "conversationId")
+		}
 		stepType := strings.ToLower(agyString(m, "step_type", "stepType"))
 		status := strings.ToUpper(agyString(m, "state", "status", "step_status"))
 		done := true
@@ -224,6 +238,9 @@ func classifyAgyJSON(line string) agyEvent {
 		raw.Status = strings.ToUpper(agyString(m, "status"))
 		raw.FinishedReason = strings.ToLower(agyString(m, "finished_reason", "finishedReason"))
 		raw.SessionID = agyString(m, "conversation_id", "conversationId", "session_id", "sessionId")
+		if raw.SessionID == "" {
+			raw.SessionID = agyString(outer, "conversation_id", "conversationId", "session_id", "sessionId")
+		}
 		raw.Model = agyString(m, "model", "model_name")
 		raw.Usage = agyUsage(m)
 		raw.Outcome = extractOutcome(agyString(m, agyTextKeys...))

@@ -434,3 +434,63 @@ func TestAntigravityRunner_EffortNoLoop(t *testing.T) {
 		t.Errorf("calls = %q", calls)
 	}
 }
+
+const agyRealInit = `{"event":"init","conversation_id":"37ca5c5b-0000-4000-8000-000000000001","init":{"model":"gemini-4-neon","cwd":"/w","tools":["read_file"]}}`
+
+func TestParseAgy_RealInitShape(t *testing.T) {
+	ev := classifyAgyJSON(agyRealInit)
+	if ev.SessionID != "37ca5c5b-0000-4000-8000-000000000001" || ev.Model != "gemini-4-neon" {
+		t.Fatalf("ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"type":"init","conversation_id":"conv-1","model":"m"}`)
+	if ev.SessionID != "conv-1" || ev.Model != "m" {
+		t.Fatalf("flat ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","conversation_id":"c2","step_update":{"step_type":"tool","state":"ACTIVE"}}`)
+	if ev.SessionID != "c2" {
+		t.Fatalf("step ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","step_update":{"id":"s1","step_type":"tool","state":"DONE"}}`)
+	if ev.SessionID != "" {
+		t.Fatalf("step id leaked as session: %+v", ev)
+	}
+}
+
+func TestAntigravityRunner_MaxTurnsKeepsSessionID(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("echo '" + agyRealInit + "'\n")
+	for i := 0; i < 10; i++ {
+		sb.WriteString(`echo '{"type":"step_update","step_id":"` + string(rune('a'+i)) + `","step_type":"run_command","status":"DONE"}'` + "\n")
+	}
+	sb.WriteString("sleep 30\n")
+	bin, _ := writeFakeAgy(t, sb.String())
+	in := agyInput(t)
+	in.AgentConfig.MaxTurns = 3
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	var mt *agent.ErrMaxTurns
+	if !asErr(err, &mt) {
+		t.Fatalf("err = %v", err)
+	}
+	if res.SessionID != "37ca5c5b-0000-4000-8000-000000000001" {
+		t.Errorf("session id = %q", res.SessionID)
+	}
+}
+
+func TestAntigravityRunner_CancelKeepsSessionID(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo '"+agyRealInit+"'\nsleep 30\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	logCh := make(chan agent.LogEntry, 1024)
+	go func() {
+		for e := range logCh {
+			if strings.Contains(e.Content, "37ca5c5b") {
+				cancel()
+			}
+		}
+	}()
+	res, _ := (&AntigravityRunner{BinaryPath: bin}).Run(ctx, agyInput(t), logCh)
+	close(logCh)
+	if res.SessionID != "37ca5c5b-0000-4000-8000-000000000001" {
+		t.Errorf("session id = %q", res.SessionID)
+	}
+}

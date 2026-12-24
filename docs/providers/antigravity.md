@@ -114,8 +114,7 @@ The parser also accepts the flat form and a nested `step_update` (`{"event":"ste
 
 ## Resume
 
-`--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (verified on agy 1.6.3; the
-parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
+`--conversation <id>`. The id is read from the top-level `conversation_id` of the `init` event (agy 1.6.3 puts it next to the nested `init` object, which also carries `init.model`; 1.5.21 had no model), then from `step_update.conversation_id`, then from the nested `result` id (which wins when present). A run stopped before `result` (steer, cancel, budget stop, max turns, timeout, truncated output) therefore keeps its id and the next run resumes it. If agy exits with
 `conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`).
 
 The chat terminal uses `agy --continue`, but only after the chat has received input. The marker is a file in the worktree's git dir, so it does not show in `git status`. An unused chat starts fresh, because agy's `--continue` falls back to a parent or child directory's conversation when the folder has none (verified on agy 1.5.22 and 1.6.3). Chats opened before this change start fresh once. The marker is set on the first Enter, so if that Enter only answered a startup prompt, a later reopen can still hit the fallback.
@@ -128,6 +127,8 @@ process and returns `ErrMaxTurns` (the task escalates to `waiting_human`). `turn
 tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE tool steps count.
 
 ## Cost and pricing
+
+When no model is configured, the model agy reports in `init.model` prices the run.
 
 agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens are priced against the pricing
 table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices

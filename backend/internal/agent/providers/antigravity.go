@@ -565,7 +565,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		if m == "" {
 			m = usedModel
 		}
-		applyUsageWithCost(ctx, res, finalUsage, r.PriceResolver, m)
+		// WithoutCancel: on steer/cancel the run ctx is already done, which
+		// would starve the pricing lookup.
+		applyUsageWithCost(context.WithoutCancel(ctx), res, finalUsage, r.PriceResolver, m)
 		res.TurnsUsed = steps
 	}
 	fail := func() agent.Result {
