@@ -172,8 +172,8 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
       note: 'Estimated, not authoritative: agy reports tokens (incl. cache_read_tokens) but no USD, so tokens are priced via the pricing table with cached tokens at the cached rate. No Gemini prices ship by default — add a row for your model under Settings → Pricing, otherwise runs are flagged "cost unknown".',
     },
     costWatchdog: {
-      support: 'none',
-      note: 'Not implemented — usage is only known at end-of-run for this provider. Only the pre-dispatch budget guard applies.',
+      support: 'partial',
+      note: "Mid-run kill switch from agy's per-step usage (each DONE agent_response step carries usage, verified on agy 1.6.3): the cumulative usage of this process's steps is priced by the configured model (agy reports no model at init), and crossing the effective budget stops the run and escalates to waiting_human. Estimate only. With no configured model, or an unpriced one, one log line says the limit can't be enforced and only the pre-dispatch guard applies.",
     },
     imageAttachments: {
       support: 'partial',

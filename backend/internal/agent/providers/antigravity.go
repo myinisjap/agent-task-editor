@@ -433,10 +433,18 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		stepUsage       agyStepUsage
 		toolSteps       int64
 		seenSteps       = map[string]bool{}
+		seenUsageSteps  = map[string]bool{}
+		costWarned      bool
+		costExceeded    *agent.ErrCostBudgetExceeded
+		costExceededUse *runUsage
 		maxTurnsHit     bool
 		stdoutTruncated bool
 		stderrTruncated bool
 	)
+	// Mid-run cost watchdog fed from per-step usage (see cost_watchdog.go).
+	// Priced by the configured model: agy's init event reports none. Only
+	// touched from the stdout goroutine.
+	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, input.AgentConfig.Model)
 	wg.Add(2)
 
 	go func() {
@@ -450,8 +458,15 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			rawDump.WriteLine(line)
 			ev := classifyAgyJSON(line)
 			logCh <- ev.Entry
+			var wdLogs []string
+			var stepSum *runUsage
 			mu.Lock()
-			defer mu.Unlock()
+			defer func() {
+				mu.Unlock()
+				for _, m := range wdLogs {
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: m, At: time.Now()}
+				}
+			}()
 			if antigravityResumeMissing(line) {
 				resumeMissing = true
 			}
@@ -485,7 +500,37 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 				usage = ev.Usage
 			}
 			if ev.StepUsage != nil {
-				stepUsage.add(ev.StepUsage)
+				if ev.UsageKey == "" || !seenUsageSteps[ev.UsageKey] {
+					if ev.UsageKey != "" {
+						seenUsageSteps[ev.UsageKey] = true
+					}
+					stepUsage.add(ev.StepUsage)
+					sum := stepUsage.sum
+					stepSum = &sum
+				}
+			}
+			if stepSum != nil && watchdog.active() {
+				bg := context.Background()
+				if watchdog.checkPriced(bg) {
+					wdLogs = append(wdLogs, watchdog.unpricedMessage())
+				}
+				// agy's InputTokens already include the cached tokens (subset),
+				// while observe takes cacheRead in addition to input, so
+				// subtract to avoid double counting. Matches
+				// estimateCachedCostUSD(in, cached, out).
+				cached := max(stepSum.CachedInputTokens, 0)
+				plain := max(stepSum.InputTokens-cached, 0)
+				if projected, warn, exceeded := watchdog.observe(bg, plain, cached, 0, stepSum.OutputTokens); warn || exceeded {
+					costWarned = true
+					if !exceeded {
+						wdLogs = append(wdLogs, fmt.Sprintf("cost watchdog: projected run cost ($%.2f) has crossed the warning threshold (budget $%.2f)", projected, input.CostBudgetUSD))
+					} else if costExceeded == nil {
+						costExceeded = &agent.ErrCostBudgetExceeded{SpentUSD: projected, BudgetUSD: input.CostBudgetUSD}
+						costExceededUse = &runUsage{InputTokens: stepSum.InputTokens, OutputTokens: stepSum.OutputTokens, CachedInputTokens: stepSum.CachedInputTokens, CostUSD: projected - input.CostSpentUSD}
+						wdLogs = append(wdLogs, fmt.Sprintf("cost watchdog: projected run cost ($%.2f) has crossed the budget ($%.2f) — cancelling run", projected, input.CostBudgetUSD))
+						stopProc()
+					}
+				}
 			}
 			class := ev.Class
 			if !ev.IsJSON {
@@ -544,6 +589,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	err = cmd.Wait()
 
 	mu.Lock()
+	finalCostWarned := costWarned
+	finalCostExceeded := costExceeded
+	finalCostExceededUse := costExceededUse
 	truncated := stdoutTruncated || stderrTruncated
 	hitCap := maxTurnsHit
 	steps := toolSteps
@@ -565,8 +613,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		if m == "" {
 			m = usedModel
 		}
-		applyUsageWithCost(ctx, res, finalUsage, r.PriceResolver, m)
+		applyUsageWithCost(context.WithoutCancel(ctx), res, finalUsage, r.PriceResolver, m)
 		res.TurnsUsed = steps
+		res.CostWarned = finalCostWarned
 	}
 	fail := func() agent.Result {
 		res := agent.Result{Status: "failed", SessionID: finalSession}
@@ -574,6 +623,15 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		return res
 	}
 
+	if finalCostExceeded != nil {
+		// The watchdog killed the process; the non-zero exit is ours.
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agy run stopped: mid-run cost budget exceeded", At: time.Now()}
+		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: true}
+		applyUsageWithCost(context.WithoutCancel(ctx), &res, finalCostExceededUse, r.PriceResolver, input.AgentConfig.Model)
+		res.PricedModel = input.AgentConfig.Model
+		res.TurnsUsed = steps
+		return res, missing, finalCostExceeded
+	}
 	if hitCap {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy reached max_turns (%d tool steps); stopping the run", maxTurns), At: time.Now()}
 		return fail(), missing, &agent.ErrMaxTurns{MaxTurns: int(maxTurns)}
