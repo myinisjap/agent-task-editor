@@ -165,7 +165,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     commandDenylist: {
       support: 'partial',
-      note: 'UNVERIFIED against a live agy. Translated to agy deny rules (trailing * becomes a prefix command(<prefix>), an inner * becomes an anchored command(regex:...) rule, a regex: pattern passes through); agy honours deny rules under --dangerously-skip-permissions.',
+      note: 'Verified on agy 1.6.3: prefix command(...) and command(regex:...) deny rules block under --dangerously-skip-permissions, including inside a compound cd x && cmd. Translated to agy deny rules (trailing * becomes a prefix command(<prefix>), an inner * becomes an anchored command(regex:...) rule, a regex: pattern passes through). The glob translation is approximate (a prefix match is broader than an exact match).',
     },
     costTracking: {
       support: 'partial',
@@ -177,20 +177,20 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     imageAttachments: {
       support: 'partial',
-      note: 'agy -p has no attach flag; the .task_attachments/ paths are listed in the prompt for the agent to open.',
+      note: 'agy -p has no attach flag; the .task_attachments/ paths are listed in the prompt for the agent to open. Verified on agy 1.6.3: the read_file tool sends the image to the model as real image data.',
     },
     maxTurns: {
       support: 'full',
-      note: 'UNVERIFIED. Enforced by the runner (agy has no turn-cap flag): completed tool step_update events count as turns, and passing the cap stops the run and escalates it to waiting_human. The step_type vocabulary is unconfirmed.',
+      note: 'Enforced by the runner (agy has no turn-cap flag): tool steps are step_type "tool" with state ACTIVE/DONE/ERROR, only DONE tool steps count as turns, and passing the cap stops the run and escalates it to waiting_human.',
     },
     sessionResume: {
       support: 'partial',
-      note: 'UNVERIFIED. --conversation <id>, with the id read from the init/result event (field name unconfirmed); a "conversation not found" error cold-starts once.',
+      note: '--conversation <id>, with the id read from the init/result event (verified on agy 1.6.3); a "conversation not found" error cold-starts once.',
     },
     subtasks: { support: 'full', note: 'create_subtask is exposed through the same sidecar; depends on MCP loading (see taskEditorTools).' },
-    effort: { support: 'full', note: 'Mapped to --effort low|medium|high|xhigh|max.' },
+    effort: { support: 'full', note: 'Mapped to --effort low|medium|high|xhigh|max. If the model lacks the requested level, agy fails before any model call and the runner retries once with the highest supported level at or below it (or omits --effort).' },
     permissionMode: { support: 'none', note: 'antigravity always runs with --dangerously-skip-permissions (agy still blocks its system command denylist and honours explicit deny rules) — not configurable per agent config.' },
-    skills: { support: 'partial', note: 'UNVERIFIED workspace skills dir: skills are copied into .agents/skills/<name>/ in the worktree (git-excluded).' },
+    skills: { support: 'full', note: 'Skills are copied into .agents/skills/<name>/ in the worktree (git-excluded); agy discovers workspace skills there and lists them in its system prompt (verified on agy 1.6.3).' },
   },
   opencode: {
     taskEditorTools: {

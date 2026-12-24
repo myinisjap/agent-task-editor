@@ -25,7 +25,7 @@ var providerDirs = map[string]string{
 	"codex_cli":   ".agents/skills",
 	"qwen_code":   ".qwen/skills",
 	"opencode":    ".opencode/skills",
-	"antigravity": ".agents/skills", // UNVERIFIED: workspace skills dir for agy
+	"antigravity": ".agents/skills", // verified on agy 1.6.3: discovered from .agents/skills/<name>/SKILL.md
 }
 
 // ProviderDir returns the worktree-relative skills directory for provider and

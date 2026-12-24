@@ -51,7 +51,7 @@ type agyEvent struct {
 
 // agyNonToolSteps are step_type values (lower-cased) known to be model prose
 // or bookkeeping rather than a tool action. Everything else counts as a tool
-// step. UNVERIFIED vocabulary.
+// step. Tool steps are step_type "tool" with state ACTIVE/DONE/ERROR (verified on agy 1.6.3); this map is defensive.
 var agyNonToolSteps = map[string]bool{
 	"planner_response":     true,
 	"agent_response":       true,

@@ -22,11 +22,11 @@ ARG OPENCODE_CLI_VERSION=1.19.1
 # storage.googleapis.com (plus the run.app manifest host only when bumping).
 # agy auto-updater is disabled at runtime via AGY_CLI_DISABLE_AUTO_UPDATE=true
 # (see docs/providers/antigravity.md).
-ARG AGY_CLI_VERSION=1.5.22
-ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
-ARG AGY_CLI_SHA512_AMD64=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
-ARG AGY_CLI_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-arm/cli_linux_arm64.tar.gz
-ARG AGY_CLI_SHA512_ARM64=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
+ARG AGY_CLI_VERSION=1.6.3
+ARG AGY_CLI_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_CLI_SHA512_AMD64=f54007ef7aaafea36535459780c4450f86bf37c402503a87d880363645400eab63fda19fcf2deb55e451bbf901968ece1590e648a91e43be3ac072314ce1104f
+ARG AGY_CLI_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376/linux-arm/cli_linux_arm64.tar.gz
+ARG AGY_CLI_SHA512_ARM64=2dfabab22d081f94d9b6abfddd2a06dc2afacbd64fc13889d128f644c1cdc1742db510351c38925a12d1f5da2c7c9bab5ce88f938df62517d8205e4e25b741a6
 
 # bookworm (glibc), not alpine (musl): the runtime stage below is now
 # node:26-bookworm-slim (glibc, needed for mise's prebuilt python/ruby/java
