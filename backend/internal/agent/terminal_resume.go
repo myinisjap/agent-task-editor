@@ -22,7 +22,7 @@ import (
 // chat-unique for every CLI (OpenCode scopes sessions per git project, and all
 // worktrees of a repo are one project).
 type resumeSpec struct {
-	Resume       bool   // codex/qwen: continue-most-recent-in-cwd form (cwd-scoped)
+	Resume       bool   // codex/qwen/antigravity: continue-most-recent-in-cwd form (cwd-scoped)
 	SessionID    string // opencode: --session <id>; claude: --resume <id>
 	NewSessionID string // claude: --session-id <id> for a fresh start
 }
@@ -99,6 +99,10 @@ func resolveChatResume(provider, chatID, workDir string, resume bool, env []stri
 			}
 		}
 		return resumeSpec{NewSessionID: id}
+	case "antigravity":
+		// --continue falls back to a parent/child dir's conversation when this
+		// worktree has none, so only resume once the chat got user input.
+		return resumeSpec{Resume: resume && agyChatUsed(workDir, chatID)}
 	case "codex_cli", "qwen_code":
 		// codex `resume --last` filters by cwd by default; qwen's --continue is
 		// scoped to the project dir, which qwen derives from the target cwd.
@@ -209,4 +213,68 @@ func newestClaudeConversation(dir string) string {
 		}
 	}
 	return best
+}
+
+// chatGitAdminDir returns the git admin dir of the worktree at workDir, or ""
+// when it cannot be determined. It never shells out to git.
+func chatGitAdminDir(workDir string) string {
+	dot := filepath.Join(workDir, ".git")
+	fi, err := os.Stat(dot)
+	if err != nil {
+		return ""
+	}
+	if fi.IsDir() {
+		return dot
+	}
+	b, err := os.ReadFile(dot)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:"); ok {
+			d := strings.TrimSpace(rest)
+			if d == "" {
+				return ""
+			}
+			if !filepath.IsAbs(d) {
+				d = filepath.Join(workDir, d)
+			}
+			if st, err := os.Stat(d); err == nil && st.IsDir() {
+				return d
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
+// agyChatMarkerPath is the per-chat "agy received input" marker, kept in the
+// worktree's git admin dir (invisible to git status, removed with the worktree).
+func agyChatMarkerPath(workDir, chatID string) string {
+	d := chatGitAdminDir(workDir)
+	if d == "" || chatID == "" || strings.ContainsAny(chatID, `/\`) {
+		return ""
+	}
+	return filepath.Join(d, "ate-chat-agy-used-"+chatID)
+}
+
+// agyChatUsed reports whether the chat's agy has received input. Unknown is false.
+func agyChatUsed(workDir, chatID string) bool {
+	p := agyChatMarkerPath(workDir, chatID)
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// markAgyChatUsed records that the chat received input. Best effort.
+func markAgyChatUsed(workDir, chatID string) {
+	p := agyChatMarkerPath(workDir, chatID)
+	if p == "" {
+		return
+	}
+	if err := os.WriteFile(p, []byte(time.Now().UTC().Format(time.RFC3339)), 0o644); err != nil {
+		slog.Warn("could not write antigravity chat marker", "chat_id", chatID, "err", err)
+	}
 }

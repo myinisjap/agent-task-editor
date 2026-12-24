@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Antigravity chats resume their conversation when reopened.** After a restart or CLI exit the chat terminal starts agy with `--continue`, but only if that chat has received input before, so an unused chat never picks up a parent folder's conversation. Chats opened before this release start fresh once.
+
 - **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
 
 ### Changed

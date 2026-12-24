@@ -107,8 +107,9 @@ The parser also accepts the flat form and a nested `step_update` (`{"event":"ste
 
 `--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (verified on agy 1.6.3; the
 parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
-`conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`). The interactive terminal
-ignores resume (no confirmed "continue most recent" form).
+`conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`).
+
+The chat terminal uses `agy --continue`, but only after the chat has received input. The marker is a file in the worktree's git dir, so it does not show in `git status`. An unused chat starts fresh, because agy's `--continue` falls back to a parent or child directory's conversation when the folder has none (verified on agy 1.5.22 and 1.6.3). Chats opened before this change start fresh once. The marker is set on the first Enter, so if that Enter only answered a startup prompt, a later reopen can still hit the fallback.
 
 ## Turn cap
 
