@@ -17,3 +17,7 @@ SELECT * FROM task_source_comments WHERE task_id = ? ORDER BY external_created_a
 
 -- name: GetTaskSourceCommentByExternalID :one
 SELECT * FROM task_source_comments WHERE task_id = ? AND external_id = ?;
+
+-- name: BumpTaskSourceCommentRepeat :one
+-- Counts one more arrival of the same content instead of storing it again.
+UPDATE task_source_comments SET repeat_count = repeat_count + 1, last_seen_at = ? WHERE id = ? RETURNING *;

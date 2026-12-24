@@ -198,7 +198,7 @@ components:
           description: Set when reason is waiting_human.
         escalation_reason:
           type: string
-          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, transient_exhausted, no_outcome, rejected_transition, verify_error]
+          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, prompt_too_large, transient_exhausted, no_outcome, rejected_transition, verify_error]
           description: >-
             Why the waiting run escalated to a human (the run's
             escalation_reason). Present only when reason is waiting_human and a
@@ -2782,7 +2782,9 @@ components:
         body:                { type: string }
         external_created_at: { type: string, description: "RFC3339 timestamp as reported by the source" }
         created_at:          { type: string, format: date-time, description: "When this row was ingested" }
-      required: [id, task_id, external_id, author, body, external_created_at, created_at]
+        repeat_count:        { type: integer, description: "How many times this same content arrived (1 = once); repeats of an intake webhook event are counted, not stored again" }
+        last_seen_at:        { type: string, nullable: true, description: "Time of the latest repeat, same format as external_created_at; null when seen once" }
+      required: [id, task_id, external_id, author, body, external_created_at, created_at, repeat_count, last_seen_at]
 
     TaskHumanDecision:
       type: object
@@ -2820,7 +2822,7 @@ components:
         escalation_reason:
           type: string
           nullable: true
-          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, transient_exhausted, no_outcome, rejected_transition, verify_error]
+          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, prompt_too_large, transient_exhausted, no_outcome, rejected_transition, verify_error]
           description: >-
             Why the run ended in waiting_human; null for runs in any other
             status and for waiting_human runs that predate this field. The
@@ -2832,7 +2834,7 @@ components:
             budget exhausted / unenforceable; provider_missing = the agent
             config's provider is disabled or unknown; config_invalid = a stored
             command allowlist/denylist is unreadable so the run was not started; runtime_prep = toolchain
-            install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; transient_exhausted =
+            install failed; verify_error = the verify command could not be run; max_turns = turn cap hit; prompt_too_large = the prompt is over the command-line limit (the message names the biggest part); transient_exhausted =
             transient-retry budget exhausted; no_outcome = finished without a
             usable outcome; rejected_transition = requested move refused
             repeatedly.
@@ -3775,7 +3777,7 @@ components:
         run_id:  { type: string }
         reason:
           type: string
-          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, transient_exhausted, no_outcome, rejected_transition, verify_error, change_set_partial]
+          enum: [agent_question, auth_required, repeated_failure, rework_loop, cost_budget, cost_unknown, provider_missing, config_invalid, runtime_prep, max_turns, prompt_too_large, transient_exhausted, no_outcome, rejected_transition, verify_error, change_set_partial]
           description: Same code as AgentRun.escalation_reason, or change_set_partial (published for a parent task whose change set merged only partly; run_id is empty).
         message: { type: string }
       required: [task_id, run_id, reason, message]

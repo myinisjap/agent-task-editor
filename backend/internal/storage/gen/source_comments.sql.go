@@ -9,11 +9,38 @@ import (
 	"context"
 )
 
+const bumpTaskSourceCommentRepeat = `-- name: BumpTaskSourceCommentRepeat :one
+UPDATE task_source_comments SET repeat_count = repeat_count + 1, last_seen_at = ? WHERE id = ? RETURNING id, task_id, external_id, author, body, external_created_at, created_at, repeat_count, last_seen_at
+`
+
+type BumpTaskSourceCommentRepeatParams struct {
+	LastSeenAt *string `json:"last_seen_at"`
+	ID         string  `json:"id"`
+}
+
+// Counts one more arrival of the same content instead of storing it again.
+func (q *Queries) BumpTaskSourceCommentRepeat(ctx context.Context, arg BumpTaskSourceCommentRepeatParams) (TaskSourceComment, error) {
+	row := q.db.QueryRowContext(ctx, bumpTaskSourceCommentRepeat, arg.LastSeenAt, arg.ID)
+	var i TaskSourceComment
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.ExternalID,
+		&i.Author,
+		&i.Body,
+		&i.ExternalCreatedAt,
+		&i.CreatedAt,
+		&i.RepeatCount,
+		&i.LastSeenAt,
+	)
+	return i, err
+}
+
 const createTaskSourceComment = `-- name: CreateTaskSourceComment :one
 
 INSERT INTO task_source_comments (id, task_id, external_id, author, body, external_created_at)
 VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, task_id, external_id, author, body, external_created_at, created_at
+RETURNING id, task_id, external_id, author, body, external_created_at, created_at, repeat_count, last_seen_at
 `
 
 type CreateTaskSourceCommentParams struct {
@@ -51,12 +78,14 @@ func (q *Queries) CreateTaskSourceComment(ctx context.Context, arg CreateTaskSou
 		&i.Body,
 		&i.ExternalCreatedAt,
 		&i.CreatedAt,
+		&i.RepeatCount,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
 
 const getTaskSourceCommentByExternalID = `-- name: GetTaskSourceCommentByExternalID :one
-SELECT id, task_id, external_id, author, body, external_created_at, created_at FROM task_source_comments WHERE task_id = ? AND external_id = ?
+SELECT id, task_id, external_id, author, body, external_created_at, created_at, repeat_count, last_seen_at FROM task_source_comments WHERE task_id = ? AND external_id = ?
 `
 
 type GetTaskSourceCommentByExternalIDParams struct {
@@ -75,12 +104,14 @@ func (q *Queries) GetTaskSourceCommentByExternalID(ctx context.Context, arg GetT
 		&i.Body,
 		&i.ExternalCreatedAt,
 		&i.CreatedAt,
+		&i.RepeatCount,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
 
 const listTaskSourceComments = `-- name: ListTaskSourceComments :many
-SELECT id, task_id, external_id, author, body, external_created_at, created_at FROM task_source_comments WHERE task_id = ? ORDER BY external_created_at ASC, id ASC
+SELECT id, task_id, external_id, author, body, external_created_at, created_at, repeat_count, last_seen_at FROM task_source_comments WHERE task_id = ? ORDER BY external_created_at ASC, id ASC
 `
 
 func (q *Queries) ListTaskSourceComments(ctx context.Context, taskID string) ([]TaskSourceComment, error) {
@@ -100,6 +131,8 @@ func (q *Queries) ListTaskSourceComments(ctx context.Context, taskID string) ([]
 			&i.Body,
 			&i.ExternalCreatedAt,
 			&i.CreatedAt,
+			&i.RepeatCount,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}

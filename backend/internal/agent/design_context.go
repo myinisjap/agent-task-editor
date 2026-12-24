@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/myinisjap/agent-task-editor/backend/internal/boardlink"
 	"log/slog"
 	"slices"
 	"strings"
@@ -322,8 +323,8 @@ func (d *Dispatcher) designContextSection(ctx context.Context, t gen.Task) strin
 		return ""
 	}
 	c := DesignContext{Title: dt.Title, RevisionNumber: rev.Number, Description: t.Description, DesignTaskID: dtID}
-	if base := strings.TrimRight(d.BoardBaseURL, "/"); base != "" {
-		c.DesignURL = base + "/tasks/" + dtID
+	if link := boardlink.TaskURL(d.BoardBaseURL, dtID); link != "" {
+		c.DesignURL = link
 	}
 
 	approvals, err := d.q.ListDesignApprovals(ctx, dtID)

@@ -15,7 +15,7 @@ import (
 
 func sampleView() ChangeSetView {
 	return ChangeSetView{
-		ParentTitle: "Add widgets", ParentLink: "https://board.test/tasks/p1", ParentShortID: "p1",
+		ParentTitle: "Add widgets", ParentLink: "https://board.test/tasks/tasks/p1", ParentShortID: "p1",
 		Members: []ChangeSetMember{
 			{TaskID: "p1", Title: "Add widgets", RepoName: "main", IsParent: true},
 			{TaskID: "a", Title: "API", RepoName: "api", PRURL: "https://github.com/o/api/pull/3", IsSelf: true},
@@ -30,7 +30,7 @@ func TestRenderSection_Golden(t *testing.T) {
 	want := `<!-- ate:change-set:begin -->
 ### Part of change set: Add widgets
 
-[Open on the board](https://board.test/tasks/p1)
+[Open on the board](https://board.test/tasks/tasks/p1)
 
 - **Parent** · ` + "`main`" + ` · Add widgets · not opened yet
 - ` + "`api`" + ` · API · https://github.com/o/api/pull/3 **(this PR)**
@@ -247,7 +247,7 @@ func TestBodyFor_ChangeSetMembersGetSection(t *testing.T) {
 	for _, task := range []gen.Task{e.parent, e.home, e.frgn} {
 		got := e.svc.bodyFor(ctx, task, nil)
 		if !strings.HasPrefix(got, BuildBody(task, nil)) || !strings.Contains(got, SectionBegin) ||
-			!strings.Contains(got, "https://board.test/tasks/"+e.parent.ID) || !strings.Contains(got, "**(this PR)**") {
+			!strings.Contains(got, "https://board.test/tasks/tasks/"+e.parent.ID) || !strings.Contains(got, "**(this PR)**") {
 			t.Fatalf("missing section for %s:\n%s", task.Title, got)
 		}
 	}

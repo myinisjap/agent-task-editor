@@ -448,6 +448,23 @@ delimiter and escape into trusted prompt context. Source comments are also
 never passed to the MCP sidecar the way review comments are — there is no
 resolve loop for them. See the notes on prompt trust boundaries in issue #79.
 
+### Repeated events and the prompt budget
+
+An intake webhook event whose dedupe key points at an open task is added to
+that task as a source comment. If the same content arrives again it is counted
+instead of stored again: the comment shows "seen N times, last at ..." (fields
+`repeat_count` and `last_seen_at` on the comment). A repeat of the event that
+created the task is counted on one "Same event as the task description."
+comment. A repeat with different content is kept as a new comment.
+
+The prompt has a budget for comments (24 KiB for the section, 4 KiB per
+comment). Human comments come first, then automatic ones (intake webhooks and
+`[bot]` accounts), each newest first; long comments are shortened and a line
+says how many were left out. The full thread stays on the task page. If the
+whole prompt is still over the 120 KiB command-line limit, the run escalates to
+`waiting_human` with reason `prompt_too_large`, naming the biggest part; it is
+not retried.
+
 ## Status write-back
 
 Alongside issue import, a repo can opt in to writing task status back to the
@@ -815,7 +832,7 @@ a parent. Single-repo PRs (no foreign children) are unchanged.
   "not opened yet", "(this PR)" on the current one), and the intended merge
   order when dependency edges between the children define one. Links are plain
   URLs, (Gitea is not supported yet).
-- **Board link.** Built from `NOTIFY_BASE_URL` (`<base>/tasks/<parent id>`).
+- **Board link.** Built from `NOTIFY_BASE_URL` with the same rule as notification links (`<site>/tasks/tasks/<parent id>`; see Getting started).
   Without it the section shows the parent task id instead of a link.
 - **Markers.** The section sits between `<!-- ate:change-set:begin -->` and
   `<!-- ate:change-set:end -->`. Text outside the markers is never touched;

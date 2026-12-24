@@ -33,6 +33,8 @@ const PipelineOverviewPage = lazy(() => import('./pages/PipelineOverviewPage'))
 const LessonsSettingsPage = lazy(() => import('./pages/LessonsSettingsPage'))
 const SkillsSettingsPage = lazy(() => import('./pages/SkillsSettingsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
+const TaskLinkRedirect = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.TaskLinkRedirect })))
 
 /** Redirect a retired path to its new home, keeping query string and hash. */
 function Redirect({ to }: { to: string }) {
@@ -58,6 +60,7 @@ function AppRoutes() {
           <Route path="/board"                 element={<BoardPage />} />
           <Route path="/chat"                  element={<ChatPage />} />
           <Route path="/tasks/:id"             element={<TaskDetailPage />} />
+          <Route path="/tasks/tasks/:id"       element={<TaskLinkRedirect />} />
           <Route path="/pipeline" element={<PipelinePage />}>
             <Route index element={<Redirect to="/pipeline/overview" />} />
             <Route path="overview" element={<PipelineOverviewPage />} />
@@ -84,6 +87,7 @@ function AppRoutes() {
           <Route path="/templates"    element={<Redirect to="/settings/templates" />} />
           <Route path="/intake-rules" element={<Redirect to="/settings/intake-rules" />} />
           <Route path="/health"       element={<Redirect to="/settings/health" />} />
+          <Route path="*"             element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </ErrorBoundary>

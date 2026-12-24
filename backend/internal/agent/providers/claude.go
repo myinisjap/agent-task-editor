@@ -340,7 +340,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	// DISABLE_AUTOUPDATER in the backend's own env.
 	env = append(env, "DISABLE_AUTOUPDATER=1")
 
-	if err := checkArgvLimits("claude", args); err != nil {
+	if err := checkArgvLimits("claude", args, input); err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)

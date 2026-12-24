@@ -495,3 +495,22 @@ func tailRunes(s string, n int) string {
 	}
 	return "…" + string(r[len(r)-n:])
 }
+
+// handlePromptTooLarge escalates a run whose prompt exceeded the command-line
+// limit. Modeled on handleMaxTurnsExhausted: no retry, no failure-count
+// increment, no transient budget use; the message (which names the biggest
+// part) lands on the run notes shown on the task page.
+func (p *Pool) handlePromptTooLarge(ctx context.Context, job Job, result Result, pt *ErrPromptTooLarge, startedAt time.Time) {
+	bg := context.Background()
+	log := slog.With("component", "pool", "run_id", job.RunID, "task_id", job.Input.Task.ID)
+
+	_ = p.lifecycle().escalate(bg, escalation{
+		TaskID: job.Input.Task.ID, RunID: job.RunID, Reason: ReasonPromptTooLarge, Message: pt.Error(), Result: &result, PublishDone: true,
+	})
+
+	metrics.RunClassificationTotal.WithLabelValues(string(ClassPromptTooLarge)).Inc()
+	metrics.RunTerminalTotal.WithLabelValues("waiting_human").Inc()
+	metrics.RunDurationSeconds.WithLabelValues(job.Input.AgentConfig.Provider).Observe(time.Since(startedAt).Seconds())
+
+	log.Warn("pool: prompt too large, escalating to waiting_human", "biggest_part", pt.BiggestPart)
+}

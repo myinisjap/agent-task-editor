@@ -52,7 +52,7 @@ type Notifier struct {
 	// deliver.go's doc comment; only scheme+host may be logged.
 	url string
 	// baseURL, if set, is used to build a deep link to the task detail page
-	// (NOTIFY_BASE_URL). Omitted from the payload when unset.
+	// (NOTIFY_BASE_URL, see internal/boardlink). Omitted from the payload when unset.
 	baseURL string
 	client  *http.Client
 	q       *gen.Queries
