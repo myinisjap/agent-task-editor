@@ -123,6 +123,9 @@ type step struct {
 func (e *e2eEnv) runStep(t *testing.T, s step, resume bool) gen.AgentRun {
 	t.Helper()
 	ctx := context.Background()
+	// A previous cancelled step leaves the task paused; the pool now honours
+	// that right before the provider starts, so clear it first.
+	_, _ = e.q.SetTaskPaused(ctx, gen.SetTaskPausedParams{Paused: 0, ID: e.taskID})
 	runID := uuid.NewString()
 	if _, err := e.q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: runID, TaskID: e.taskID}); err != nil {
 		t.Fatal(err)

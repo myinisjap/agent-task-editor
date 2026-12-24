@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"container/heap"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,6 +59,11 @@ type Job struct {
 	// run-log notes (e.g. enabled but missing on disk). It runs in the pool
 	// worker after the worktree is final.
 	SelectSkills func(ctx context.Context, workDir string) (refs []SkillRef, notes []string)
+	// Priority is the task priority; higher starts first among queued jobs.
+	Priority int64
+	// Human marks a human-driven run (reply, steer follow-up). Such jobs
+	// bypass the capacity check and start before any sweep job.
+	Human bool
 }
 
 // WorktreeResult is what Job.SetupWorktree reports about the provisioned
@@ -76,12 +83,20 @@ type Pool struct {
 	// memPressure throttles re-dispatch after memory-guard cancels. Zero value usable.
 	memPressure memPressureTracker
 	maxWorkers  int
-	jobs        chan Job
-	db          *sql.DB
-	q           *gen.Queries
-	engine      *workflow.Engine
-	pub         Publisher
-	wg          sync.WaitGroup
+	// queue holds jobs waiting for a worker, ordered by queueLess. queued
+	// indexes them by run ID so a pending run can be cancelled. reserved counts
+	// slots the dispatcher sweep has claimed but not yet submitted. All guarded
+	// by mu. wake nudges idle workers when a job is pushed.
+	queue    jobHeap
+	queued   map[string]*queuedJob
+	reserved int
+	seq      uint64
+	wake     chan struct{}
+	db       *sql.DB
+	q        *gen.Queries
+	engine   *workflow.Engine
+	pub      Publisher
+	wg       sync.WaitGroup
 	// RateLimits tracks per-agent-config rate-limit blocks. Optional — no-op when nil.
 	RateLimits *RateLimitRegistry
 	// ProviderPauses is the provider circuit breaker, tripped when a run is
@@ -200,6 +215,9 @@ type runControl struct {
 	// finalizing is set once the agent has exited and the server is persisting,
 	// verifying and moving the task; steering is refused from then on.
 	finalizing atomic.Bool
+	// providerStarted is set (under Pool.mu) once the run has passed its last
+	// cancel/pause check and is about to invoke the provider.
+	providerStarted bool
 }
 
 // NewPool creates a new pool. Call Start to begin accepting jobs.
@@ -207,7 +225,8 @@ func NewPool(maxWorkers int, db *sql.DB, engine *workflow.Engine, pub Publisher)
 	metrics.PoolMaxWorkers.Set(float64(maxWorkers))
 	return &Pool{
 		maxWorkers: maxWorkers,
-		jobs:       make(chan Job, maxWorkers*4),
+		queued:     make(map[string]*queuedJob),
+		wake:       make(chan struct{}, maxWorkers),
 		db:         db,
 		q:          gen.New(db),
 		engine:     engine,
@@ -238,15 +257,17 @@ func (p *Pool) Shutdown(drain time.Duration) {
 	p.stopOnce.Do(func() { close(p.stop) })
 
 	// Queued jobs hold a pending run row and the task lock but never started.
-	for {
-		select {
-		case job := <-p.jobs:
-			p.handleCancelled(job, Result{}, time.Now(), CancelReasonShutdown)
-			p.notifyDispatchable()
-			continue
-		default:
-		}
-		break
+	p.mu.Lock()
+	var drained []Job
+	for p.queue.Len() > 0 {
+		drained = append(drained, heap.Pop(&p.queue).(*queuedJob).job)
+	}
+	p.queued = make(map[string]*queuedJob)
+	p.reserved = 0
+	p.mu.Unlock()
+	for _, job := range drained {
+		p.handleCancelled(job, Result{}, time.Now(), CancelReasonShutdown)
+		p.notifyDispatchable()
 	}
 	metrics.PoolQueueDepth.Set(0)
 
@@ -315,25 +336,59 @@ func (p *Pool) CancelForResourceConstraint(runID string) bool {
 }
 
 func (p *Pool) cancelWithReason(runID string, reason CancelReason) bool {
+	return p.cancelRun(runID, reason, false)
+}
+
+// CancelIfNotStarted cancels the run (as a human stop) only if it is still
+// queued or has not yet reached its provider. Used by pause: a run already
+// executing is left alone. Returns whether a run was cancelled.
+func (p *Pool) CancelIfNotStarted(runID string) bool {
+	return p.cancelRun(runID, CancelReasonUser, true)
+}
+
+// cancelRun looks the run up in the queue and the running set under one lock,
+// so it is found in exactly one place: a queued job removed here never starts,
+// and a started one is signalled through its context.
+func (p *Pool) cancelRun(runID string, reason CancelReason, onlyNotStarted bool) bool {
 	p.mu.Lock()
+	if qj := p.queued[runID]; qj != nil {
+		heap.Remove(&p.queue, qj.index)
+		delete(p.queued, runID)
+		metrics.PoolQueueDepth.Set(float64(p.queue.Len()))
+		p.mu.Unlock()
+		// Never hold p.mu here: handleCancelled does DB I/O and publishes.
+		p.handleCancelled(qj.job, Result{}, time.Now(), reason)
+		p.notifyDispatchable()
+		return true
+	}
 	rc := p.running[runID]
+	if rc != nil && onlyNotStarted && rc.providerStarted {
+		rc = nil
+	}
+	if rc != nil {
+		rc.reason.Store(int32(reason))
+		rc.cancelled.Store(true)
+	}
 	p.mu.Unlock()
 	if rc == nil {
 		return false
 	}
-	rc.reason.Store(int32(reason))
-	rc.cancelled.Store(true)
 	rc.cancel()
 	return true
 }
 
-// registerRun records the cancel handle for a run and returns its control block.
-func (p *Pool) registerRun(runID string, cancel context.CancelFunc) *runControl {
-	rc := &runControl{cancel: cancel, startedAt: time.Now()}
+// QueuedRunIDs returns the IDs of queued (not yet started) runs in start order.
+func (p *Pool) QueuedRunIDs() []string {
 	p.mu.Lock()
-	p.running[runID] = rc
-	p.mu.Unlock()
-	return rc
+	defer p.mu.Unlock()
+	items := make([]*queuedJob, len(p.queue))
+	copy(items, p.queue)
+	sort.Slice(items, func(i, j int) bool { return queueLess(items[i], items[j]) })
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.job.RunID
+	}
+	return ids
 }
 
 // OldestRunID returns the run ID that has been in flight the longest, or ""
@@ -368,7 +423,7 @@ func (p *Pool) unregisterRun(runID string) {
 func (p *Pool) Saturated() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.running) >= p.maxWorkers
+	return len(p.running)+p.queue.Len()+p.reserved >= p.maxWorkers
 }
 
 // MaxWorkers returns the pool's configured worker count (MAX_WORKERS). Used
@@ -387,20 +442,110 @@ func (p *Pool) Start(ctx context.Context) {
 	p.wg.Wait()
 }
 
-// Submit enqueues a job. Returns false if the queue is full (job was not enqueued).
-func (p *Pool) Submit(job Job) bool {
+// freeLocked reports whether a worker slot is still unclaimed. Callers hold mu.
+func (p *Pool) freeLocked() bool {
+	return len(p.running)+p.queue.Len()+p.reserved < p.maxWorkers
+}
+
+// HasCapacity reports whether a job submitted now could start without
+// waiting behind another job.
+func (p *Pool) HasCapacity() bool {
 	if p.draining.Load() {
 		return false
 	}
-	select {
-	case p.jobs <- job:
-		metrics.PoolQueueDepth.Set(float64(len(p.jobs)))
-		return true
-	default:
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.freeLocked()
+}
+
+// Reserve claims one slot for a job the sweep is about to create. It returns
+// false when the pool is full or draining; the caller must then not create a
+// run row. A successful Reserve is consumed by SubmitReserved or released by
+// Unreserve.
+func (p *Pool) Reserve() bool {
+	if p.draining.Load() {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.freeLocked() {
+		return false
+	}
+	p.reserved++
+	return true
+}
+
+// Unreserve releases a slot taken by Reserve that was never submitted.
+func (p *Pool) Unreserve() {
+	p.mu.Lock()
+	if p.reserved > 0 {
+		p.reserved--
+	}
+	p.mu.Unlock()
+}
+
+// SubmitReserved enqueues a job against a slot taken with Reserve. The
+// reservation is consumed whether or not the push succeeds (it fails only
+// while draining).
+func (p *Pool) SubmitReserved(job Job) bool {
+	return p.submit(job, true)
+}
+
+// legacyQueueFactor bounds how many unreserved, non-human jobs Submit buffers
+// beyond the worker count.
+const legacyQueueFactor = 4
+
+// Submit enqueues a job without a reservation. Human jobs are always accepted
+// (unless draining); other jobs are refused once the queue holds
+// legacyQueueFactor*workers entries. The dispatcher sweep uses
+// Reserve + SubmitReserved instead, so it never hits the refusal.
+func (p *Pool) Submit(job Job) bool {
+	return p.submit(job, false)
+}
+
+func (p *Pool) submit(job Job, reserved bool) bool {
+	p.mu.Lock()
+	if reserved && p.reserved > 0 {
+		p.reserved--
+	}
+	if p.draining.Load() {
+		p.mu.Unlock()
+		return false
+	}
+	if !reserved && !job.Human && p.queue.Len() >= p.maxWorkers*legacyQueueFactor {
+		p.mu.Unlock()
 		metrics.PoolSubmitRejectedTotal.Inc()
 		slog.Warn("pool: queue full, dropping job", "component", "pool", "run_id", job.RunID)
 		return false
 	}
+	p.seq++
+	qj := &queuedJob{job: job, seq: p.seq}
+	heap.Push(&p.queue, qj)
+	p.queued[job.RunID] = qj
+	metrics.PoolQueueDepth.Set(float64(p.queue.Len()))
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// popJob takes the best queued job and registers it as running in the same
+// critical section, so a concurrent cancel finds the run in exactly one place.
+func (p *Pool) popJob(ctx context.Context) (Job, *runControl, context.Context, context.CancelFunc, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.queue.Len() == 0 {
+		return Job{}, nil, nil, nil, false
+	}
+	qj := heap.Pop(&p.queue).(*queuedJob)
+	delete(p.queued, qj.job.RunID)
+	metrics.PoolQueueDepth.Set(float64(p.queue.Len()))
+	runCtx, cancel := context.WithCancel(ctx)
+	rc := &runControl{cancel: cancel, startedAt: time.Now()}
+	p.running[qj.job.RunID] = rc
+	return qj.job, rc, runCtx, cancel, true
 }
 
 // releaseLock clears the task's active-run lock, but only if it still points
@@ -421,25 +566,31 @@ func (p *Pool) lifecycle() runLifecycle {
 func (p *Pool) worker(ctx context.Context) {
 	defer p.wg.Done()
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-p.stop:
-			return
-		case job := <-p.jobs:
-			if p.draining.Load() {
-				p.handleCancelled(job, Result{}, time.Now(), CancelReasonShutdown)
-				continue
+		job, rc, runCtx, cancel, ok := p.popJob(ctx)
+		if !ok {
+			select {
+			case <-ctx.Done():
+				return
+			case <-p.stop:
+				return
+			case <-p.wake:
 			}
-			p.runGuarded(ctx, job)
+			continue
 		}
+		if p.draining.Load() {
+			p.unregisterRun(job.RunID)
+			cancel()
+			p.handleCancelled(job, Result{}, time.Now(), CancelReasonShutdown)
+			continue
+		}
+		p.runGuarded(job, rc, runCtx, cancel)
 	}
 }
 
 // runGuarded wraps run so a panic in a provider can't silently kill the worker
 // goroutine (which would permanently shrink the pool). It logs, marks the run
 // failed, and clears the lock so the dispatcher can re-pick the task.
-func (p *Pool) runGuarded(ctx context.Context, job Job) {
+func (p *Pool) runGuarded(job Job, rc *runControl, runCtx context.Context, cancel context.CancelFunc) {
 	defer p.notifyDispatchable()
 	log := slog.With("component", "pool", "run_id", job.RunID, "task_id", job.Input.Task.ID)
 	defer func() {
@@ -451,7 +602,7 @@ func (p *Pool) runGuarded(ctx context.Context, job Job) {
 			metrics.RunClassificationTotal.WithLabelValues(string(ClassGenuine)).Inc()
 		}
 	}()
-	p.run(ctx, job)
+	p.run(job, rc, runCtx, cancel)
 }
 
 // notifyDispatchable calls OnDispatchable if set.
@@ -461,16 +612,14 @@ func (p *Pool) notifyDispatchable() {
 	}
 }
 
-func (p *Pool) run(ctx context.Context, job Job) {
+func (p *Pool) run(job Job, rc *runControl, runCtx context.Context, cancel context.CancelFunc) {
 	log := slog.With("component", "pool", "run_id", job.RunID, "task_id", job.Input.Task.ID)
 
 	log.Info("pool: agent run starting", "provider", job.Input.AgentConfig.Provider, "agent", job.Input.AgentConfig.Name)
 	startedAt := time.Now()
 
-	// Derive a cancellable context so a human can stop this run (see Cancel).
-	// It also inherits the worker ctx, so pool shutdown still tears the run down.
-	runCtx, cancel := context.WithCancel(ctx)
-	rc := p.registerRun(job.RunID, cancel)
+	// runCtx/rc were created and registered when the worker popped the job (see
+	// popJob), so a human can stop this run. runCtx inherits the worker ctx.
 	if p.hardStop.Load() {
 		// Registered after Shutdown's cancel sweep; make sure it is stopped too.
 		p.cancelWithReason(job.RunID, CancelReasonShutdown)
@@ -481,9 +630,9 @@ func (p *Pool) run(ctx context.Context, job Job) {
 		cancel()
 		p.unregisterRun(job.RunID)
 	}()
-	ctx = runCtx
+	ctx := runCtx
 
-	if !p.startRun(ctx, job, log, startedAt) {
+	if !p.startRun(ctx, job, rc, log, startedAt) {
 		return
 	}
 
@@ -514,6 +663,10 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	// get killed by request-context cancellation. See runtime.Prep's own
 	// 10-minute timeout for the failure bound.
 	if !p.prepareRuntime(ctx, job, log, startedAt) {
+		return
+	}
+
+	if !p.beginProvider(ctx, job, rc, log, startedAt) {
 		return
 	}
 
@@ -695,11 +848,50 @@ func (p *Pool) run(ctx context.Context, job Job) {
 	log.Info("pool: agent run finished", "status", finalStatus)
 }
 
+// beginProvider is the last cancel/pause check before the provider runs. A
+// task paused since dispatch is cancelled here; a run already cancelled is
+// recorded and the provider never starts. Past this point a pause no longer
+// stops the run (an explicit Cancel still does, through the run context).
+func (p *Pool) beginProvider(ctx context.Context, job Job, rc *runControl, log *slog.Logger, startedAt time.Time) bool {
+	if t, err := p.q.GetTask(context.Background(), job.Input.Task.ID); err != nil {
+		log.Warn("pool: re-check paused before provider", "err", err)
+	} else if t.Paused != 0 {
+		p.cancelWithReason(job.RunID, CancelReasonUser)
+	}
+	p.mu.Lock()
+	if rc.cancelled.Load() || ctx.Err() != nil {
+		p.mu.Unlock()
+		reason, _ := cancelledBy(rc, ctx)
+		p.handleCancelled(job, Result{}, startedAt, reason)
+		return false
+	}
+	rc.providerStarted = true
+	p.mu.Unlock()
+	return true
+}
+
 // startRun marks the run started and publishes task.agent_started. It returns
 // false (after recording a failed terminal run and clearing the task lock) if
 // the started-marker write fails, signalling run() to abort.
-func (p *Pool) startRun(ctx context.Context, job Job, log *slog.Logger, startedAt time.Time) bool {
+func (p *Pool) startRun(ctx context.Context, job Job, rc *runControl, log *slog.Logger, startedAt time.Time) bool {
+	// Cancelled between the pop and now (the run is still pending): record it
+	// as cancelled rather than letting the write below fail on the dead ctx.
+	if reason, ok := cancelledBy(rc, ctx); ok {
+		p.handleCancelled(job, Result{}, startedAt, reason)
+		return false
+	}
 	if _, err := p.q.SetAgentRunStarted(ctx, job.RunID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// Already ended (cancelled while queued); whoever ended it
+			// handled the lock and task state.
+			log.Info("pool: run already ended before start")
+			return false
+		}
+		if reason, ok := cancelledBy(rc, ctx); ok {
+			// Cancelled mid-write: the dead context is why it failed.
+			p.handleCancelled(job, Result{}, startedAt, reason)
+			return false
+		}
 		log.Error("pool: set run started", "err", err)
 		_, _ = p.q.SetAgentRunCompleted(context.Background(), gen.SetAgentRunCompletedParams{
 			Status: "failed",
@@ -1434,4 +1626,45 @@ func (p *Pool) clearRejectedDesign(job Job, log *slog.Logger) {
 	if err := design.RemoveRejected(p.DesignRejectedDir, job.Input.Task.ID); err != nil {
 		log.Warn("pool: remove retained rejected design output", "err", err)
 	}
+}
+
+// queuedJob is a job waiting in the pool's priority queue.
+type queuedJob struct {
+	job   Job
+	seq   uint64
+	index int
+}
+
+// queueLess orders human jobs first, then higher priority, then arrival.
+func queueLess(a, b *queuedJob) bool {
+	if a.job.Human != b.job.Human {
+		return a.job.Human
+	}
+	if a.job.Priority != b.job.Priority {
+		return a.job.Priority > b.job.Priority
+	}
+	return a.seq < b.seq
+}
+
+type jobHeap []*queuedJob
+
+func (h jobHeap) Len() int           { return len(h) }
+func (h jobHeap) Less(i, j int) bool { return queueLess(h[i], h[j]) }
+func (h jobHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].index = i
+	h[j].index = j
+}
+func (h *jobHeap) Push(x any) {
+	qj := x.(*queuedJob)
+	qj.index = len(*h)
+	*h = append(*h, qj)
+}
+func (h *jobHeap) Pop() any {
+	old := *h
+	n := len(old)
+	qj := old[n-1]
+	old[n-1] = nil
+	*h = old[:n-1]
+	return qj
 }

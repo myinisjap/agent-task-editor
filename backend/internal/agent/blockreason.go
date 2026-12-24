@@ -641,17 +641,19 @@ func (r *BlockReasonResolver) checkWIPLimit(ctx context.Context, t gen.Task, sta
 	if limit <= 0 {
 		return nil
 	}
-	count, err := r.q.CountTasksByLabel(ctx, gen.CountTasksByLabelParams{
-		WorkflowID: t.WorkflowID,
-		Label:      target,
-	})
+	if target == t.Label {
+		return nil // not entering a new column: nothing to limit
+	}
+	// count = tasks in the column + in-flight runs landing there (see wipOccupancy).
+	inColumn, inFlight, err := wipOccupancy(ctx, r.q, state.transByWF[t.WorkflowID], t.WorkflowID, target, t.ID)
+	count := inColumn + inFlight
 	if err != nil || count < limit {
 		return nil
 	}
 	return &BlockReason{
 		Code:    BlockWIPLimit,
-		Message: fmt.Sprintf("WIP limit reached for %q (%d of %d)", target, count, limit),
-		Detail:  map[string]any{"target_label": target, "count": count, "limit": limit},
+		Message: fmt.Sprintf("WIP limit reached for %q (%d of %d, %d in flight)", target, count, limit, inFlight),
+		Detail:  map[string]any{"target_label": target, "count": count, "in_column": inColumn, "in_flight": inFlight, "limit": limit},
 	}
 }
 

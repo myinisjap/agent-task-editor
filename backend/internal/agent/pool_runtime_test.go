@@ -151,7 +151,7 @@ func TestPoolPrepareRuntime_NilSpecIsPassthrough(t *testing.T) {
 		},
 	}
 
-	pool.run(context.Background(), job)
+	pool.runInline(context.Background(), job)
 
 	if called {
 		t.Error("expected runtimePrep to never be called for a job with a nil RuntimeSpec")
@@ -198,7 +198,7 @@ func TestPoolPrepareRuntime_SuccessInvokesProvider(t *testing.T) {
 		},
 	}
 
-	pool.run(context.Background(), job)
+	pool.runInline(context.Background(), job)
 
 	if len(gotPins) != 1 || gotPins[0].ID != "go" {
 		t.Errorf("runtimePrep pins = %+v, want [go@1.21]", gotPins)
@@ -247,7 +247,7 @@ func TestPoolPrepareRuntime_FailureEscalatesToWaitingHuman(t *testing.T) {
 		},
 	}
 
-	pool.run(context.Background(), job)
+	pool.runInline(context.Background(), job)
 
 	if providerCalled {
 		t.Error("expected the provider to never run after a runtime prep failure")

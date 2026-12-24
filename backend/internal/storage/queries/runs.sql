@@ -60,7 +60,7 @@ RETURNING *;
 -- name: SetAgentRunStarted :one
 UPDATE agent_runs
 SET status = 'running', started_at = CURRENT_TIMESTAMP
-WHERE id = ?
+WHERE id = ? AND status = 'pending'
 RETURNING *;
 
 -- name: SetAgentRunSession :exec

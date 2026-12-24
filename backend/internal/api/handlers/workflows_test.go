@@ -733,7 +733,7 @@ func TestWorkflows_UpdateYAML_DuplicateNameRejected(t *testing.T) {
 func TestWorkflows_UpdateYAML_UnknownWorkflow(t *testing.T) {
 	r, _ := setupWorkflowRouter(t)
 
-	req := httptest.NewRequest(http.MethodPut, "/workflows/does-not-exist/yaml", strings.NewReader("name: whatever\nlabels: []\n"))
+	req := httptest.NewRequest(http.MethodPut, "/workflows/does-not-exist/yaml", strings.NewReader("name: whatever\nlabels:\n  - name: a\n    color: \"#111111\"\n    sort_order: 0\n"))
 	req.Header.Set("Content-Type", "application/yaml")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)

@@ -339,7 +339,8 @@ export default function TaskDetailPage() {
 
   const activeRun = runs.find((r) => r.id === selectedRun)
   const needsHuman = activeRun?.status === 'waiting_human' && activeRun.id !== retriedRunId
-  const isRunning = activeRun?.status === 'running' || !!activeRun?.finalizing_since
+  // A pending (queued) run is cancellable too: the pool stops it before it starts.
+  const isRunning = activeRun?.status === 'running' || activeRun?.status === 'pending' || !!activeRun?.finalizing_since
   // The task's live running run (the one holding the dispatch lock). Steering
   // always targets it, whichever run is selected in the history list.
   const liveRunId =

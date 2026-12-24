@@ -193,6 +193,11 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(data)
 }
 
+// noLabelsMsg is the refusal for a document or body without labels. An update
+// replaces the whole workflow, so a missing or empty labels list would delete
+// every stage; the caller has to send the full document.
+const noLabelsMsg = "workflow must have at least one label; send the whole document (start from GET /workflows/{id}/export.yaml or get_workflow)"
+
 // UpdateWorkflowYAML replaces a workflow's labels and transitions from a YAML body.
 func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Request) {
 	var node yaml.Node
@@ -207,6 +212,10 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 	if in.Name == "" {
 		Err(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	if len(in.Labels) == 0 {
+		Err(w, http.StatusBadRequest, noLabelsMsg)
 		return
 	}
 
@@ -431,6 +440,10 @@ func (h *WorkflowsHandler) ImportWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 	if in.Name == "" {
 		Err(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	if len(in.Labels) == 0 {
+		Err(w, http.StatusBadRequest, noLabelsMsg)
 		return
 	}
 	for _, l := range in.Labels {

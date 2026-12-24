@@ -1611,7 +1611,7 @@ func (q *Queries) SetAgentRunSession(ctx context.Context, arg SetAgentRunSession
 const setAgentRunStarted = `-- name: SetAgentRunStarted :one
 UPDATE agent_runs
 SET status = 'running', started_at = CURRENT_TIMESTAMP
-WHERE id = ?
+WHERE id = ? AND status = 'pending'
 RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens
 `
 

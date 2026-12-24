@@ -471,3 +471,17 @@ WHERE wl.is_terminal != 0
       SELECT 1 FROM task_side_effects se
       WHERE se.task_id = c.id AND se.kind = 'terminal' AND se.status IN ('pending', 'running', 'failed')
   );
+
+-- name: CountInboundActiveRunsByLabel :many
+-- Tasks outside the target column with a pending/running run, grouped by the
+-- label they currently sit at; the caller keeps the groups whose success
+-- transition lands in the WIP-limited column. Excludes the task being
+-- dispatched so it never blocks itself, and the target label itself (already
+-- counted by CountTasksByLabel).
+SELECT t.label AS label, COUNT(*) AS n FROM tasks t
+JOIN agent_runs ar ON ar.id = t.active_agent_run_id
+WHERE t.workflow_id = ? AND t.archived = 0
+  AND ar.status IN ('pending', 'running')
+  AND t.label != ?
+  AND t.id != ?
+GROUP BY t.label;
