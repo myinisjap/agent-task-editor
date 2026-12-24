@@ -196,20 +196,16 @@ func TestE2E_ChangeSetHomeChildWithoutParentBranch(t *testing.T) {
 // integration run resolves it, then the parent gets its PR.
 func TestE2E_ChangeSetHomeChildConflict(t *testing.T) {
 	e := newChangeSetEnv(t)
-	ctx := context.Background()
 	e.h.setFileName(func(string) string { return "clash.txt" })
 	home1, home2 := e.child(t, e.repoAID, "home one"), e.child(t, e.repoAID, "home two")
 	e.release(t)
 
 	p := pollT(t, e.h.q, e.parentID, func(tk gen.Task) bool { return tk.Branch != "" }, "parent provisioned")
 	e.requireParentRanAndOpenedPRClash(t, p.Branch)
-	statuses := map[string]int{}
+	// AfterParentRun marks the resolved child merged after the parent's
+	// transition, so it may lag the PR; poll instead of reading once.
 	for _, id := range []string{home1, home2} {
-		c, _ := e.h.q.GetTask(ctx, id)
-		statuses[c.MergeStatus]++
-	}
-	if statuses["merged"] != 2 {
-		t.Fatalf("both children should end merged (one via the resolution run): %v", statuses)
+		pollT(t, e.h.q, id, func(tk gen.Task) bool { return tk.MergeStatus == "merged" }, "child merged (one via the resolution run)")
 	}
 }
 

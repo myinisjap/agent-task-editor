@@ -21,6 +21,10 @@ func initRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-b", "main")
+	// Keep git from detaching gc/maintenance that writes into .git after the
+	// command returns (races TempDir removal).
+	run("config", "gc.auto", "0")
+	run("config", "maintenance.auto", "false")
 	run("config", "user.email", "t@example.com")
 	run("config", "user.name", "test")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hi\n"), 0644); err != nil {
