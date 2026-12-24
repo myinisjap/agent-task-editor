@@ -51,7 +51,7 @@ type agyEvent struct {
 
 // agyNonToolSteps are step_type values (lower-cased) known to be model prose
 // or bookkeeping rather than a tool action. Everything else counts as a tool
-// step. UNVERIFIED vocabulary.
+// step. Tool steps are step_type "tool" with state ACTIVE/DONE/ERROR (verified on agy 1.6.3); this map is defensive.
 var agyNonToolSteps = map[string]bool{
 	"planner_response":     true,
 	"agent_response":       true,
@@ -132,14 +132,15 @@ func agyUsage(m map[string]json.RawMessage) *runUsage {
 		}
 		return 0
 	}
-	u := &runUsage{
-		InputTokens:       pick("input_tokens", "inputTokens", "prompt_tokens"),
-		OutputTokens:      pick("output_tokens", "outputTokens", "completion_tokens"),
-		CachedInputTokens: pick("cache_read_tokens", "cacheReadTokens", "cached_tokens"),
-	}
-	// Thinking tokens are billed as output. UNVERIFIED: whether input_tokens
-	// already includes cache reads (treated as a subset, like other providers).
-	u.OutputTokens += pick("thinking_tokens", "thinkingTokens")
+	in := pick("input_tokens", "inputTokens", "prompt_tokens")
+	out := pick("output_tokens", "outputTokens", "completion_tokens")
+	cached := pick("cache_read_tokens", "cacheReadTokens", "cached_tokens")
+	// Verified (docs/spikes/agy-live-output.md; agy 1.5.22/1.6.3 against a mock
+	// Gemini endpoint): agy reports cache_read_tokens separately from, not inside,
+	// input_tokens, so add them to satisfy the "cached is a subset of input"
+	// contract of estimateCachedCostUSD. output_tokens already includes
+	// thinking_tokens, so thinking is not added again.
+	u := &runUsage{InputTokens: in + cached, OutputTokens: out, CachedInputTokens: cached}
 	if u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedInputTokens == 0 {
 		return nil
 	}

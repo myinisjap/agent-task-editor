@@ -170,7 +170,7 @@ func TestAntigravityRunner_Success(t *testing.T) {
 	if res.Status != "completed" || res.Outcome != "success" || res.SessionID != "conv-123" {
 		t.Errorf("res = %+v", res)
 	}
-	if res.InputTokens != 1000 || res.OutputTokens != 200 || res.TurnsUsed != 2 || res.CostUSD <= 0 || res.CostUnknown {
+	if res.InputTokens != 1300 || res.OutputTokens != 200 || res.TurnsUsed != 2 || res.CostUSD <= 0 || res.CostUnknown {
 		t.Errorf("usage/cost = %+v", res)
 	}
 
@@ -329,5 +329,108 @@ cat '` + fixture + "'\n"
 				t.Errorf("unexpected settings %q argv=%s", got, argv)
 			}
 		})
+	}
+}
+
+const agyEffortErr = `invalid model selection (--model "" --effort "max"): gemini-4-neon has no "max" effort (available: low, medium, high, xhigh)`
+
+func TestAntigravityEffortRejected(t *testing.T) {
+	rej, av, ok := antigravityEffortRejected(agyEffortErr)
+	if !rej || !ok || strings.Join(av, ",") != "low,medium,high,xhigh" {
+		t.Errorf("got %v %v %v", rej, av, ok)
+	}
+	rej, av, ok = antigravityEffortRejected(`x has no "max" effort`)
+	if !rej || ok || len(av) != 0 {
+		t.Errorf("no list: got %v %v %v", rej, av, ok)
+	}
+	if rej, _, _ := antigravityEffortRejected("something else"); rej {
+		t.Error("unrelated line matched")
+	}
+}
+
+func TestAntigravityFallbackEffort(t *testing.T) {
+	cases := []struct {
+		req  string
+		av   []string
+		want string
+	}{
+		{"max", []string{"low", "medium", "high", "xhigh"}, "xhigh"},
+		{"xhigh", []string{"low", "high"}, "high"},
+		{"low", []string{"medium", "high"}, "medium"},
+		{"max", nil, ""},
+		{"max", []string{"bogus"}, ""},
+		{"high", []string{"high"}, ""},
+	}
+	for _, c := range cases {
+		if got := antigravityFallbackEffort(c.req, c.av); got != c.want {
+			t.Errorf("fallback(%q,%v)=%q want %q", c.req, c.av, got, c.want)
+		}
+	}
+}
+
+func agyCalls(t *testing.T, log string) []string {
+	data, _ := os.ReadFile(log)
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+func TestAntigravityRunner_EffortRetry(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	body := "case \"$*\" in\n*--effort\\ max*) echo '" + agyEffortErr + "' >&2; exit 1;;\nesac\ncat '" + fixture + "'\n"
+	bin, log := writeFakeAgy(t, body)
+	in := agyInput(t)
+	in.AgentConfig.Effort = "max"
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if err != nil || res.Status != "completed" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	calls := agyCalls(t, log)
+	if len(calls) != 2 || !strings.Contains(calls[1], "--effort xhigh") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+func TestAntigravityRunner_EffortRetryUnparseable(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	body := "case \"$*\" in\n*--effort*) echo 'm has no \"max\" effort' >&2; exit 1;;\nesac\ncat '" + fixture + "'\n"
+	bin, log := writeFakeAgy(t, body)
+	in := agyInput(t)
+	in.AgentConfig.Effort = "max"
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if err != nil || res.Status != "completed" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	calls := agyCalls(t, log)
+	if len(calls) != 2 || strings.Contains(calls[1], "--effort") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+func TestAntigravityRunner_EffortAndResumeCompose(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	body := "case \"$*\" in\n*--effort\\ max*) echo '" + agyEffortErr + "' >&2; exit 1;;\n*--conversation*) echo 'conversation \"old\" not found' >&2; exit 1;;\nesac\ncat '" + fixture + "'\n"
+	bin, log := writeFakeAgy(t, body)
+	in := agyInput(t)
+	in.AgentConfig.Effort = "max"
+	in.ResumeSessionID = "old"
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if err != nil || res.Status != "completed" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	calls := agyCalls(t, log)
+	if len(calls) != 3 || !strings.Contains(calls[2], "--effort xhigh") || strings.Contains(calls[2], "--conversation") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+func TestAntigravityRunner_EffortNoLoop(t *testing.T) {
+	bin, log := writeFakeAgy(t, "echo '"+agyEffortErr+"' >&2\nexit 1\n")
+	in := agyInput(t)
+	in.AgentConfig.Effort = "max"
+	res, _ := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if res.Status != "failed" {
+		t.Errorf("res=%+v", res)
+	}
+	if calls := agyCalls(t, log); len(calls) != 2 {
+		t.Errorf("calls = %q", calls)
 	}
 }

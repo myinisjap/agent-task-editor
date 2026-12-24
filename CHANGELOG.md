@@ -19,7 +19,15 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
+
 ### Changed
+
+- **agy is pinned to 1.6.3** (Dockerfile URLs and checksums).
+- **An unsupported `--effort` no longer fails an Antigravity run.** When the model lacks the requested level, agy fails before any model call; the runner now retries once with the highest supported level at or below the requested one (or without `--effort` if the list cannot be parsed). It composes with the resume-missing retry and never loops.
+- **Antigravity capability notes updated with behaviour verified on agy 1.6.3:** deny rules under skip-permissions (prefix and regex, also in `cd x && cmd`), workspace skills discovery, image reading via `read_file`, conversation id and step states, and the ~192 KB prompt truncation limit (the early "prompt too large" failure stays).
 
 - **Chat says what state it is in.** The Chat page shows Connecting, Reconnecting, Chat ended (with the exit status) or Could not start (with the reason). It reconnects only after a lost connection, so a chat that ended or failed to start no longer restarts in a loop; an ended chat has a Restart button. New WebSocket close codes `4002` (ended) and `4003` (taken over); every start failure now closes with `4001` and is logged.
 - **A second device takes over a chat cleanly.** The first page is closed with "Opened on another device" and a Take back button, stops reaching the CLI, and no longer freezes the chat as idle: idle time counts from the last real viewer.
