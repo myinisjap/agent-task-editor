@@ -223,7 +223,7 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 	s.mu.Unlock()
 	if prev != nil && prev != wsw {
 		// Goroutine: Close waits for the close handshake. Never hold s.mu here.
-		go prev.conn.Close(ChatDisplacedCode, "opened on another device")
+		go func() { _ = prev.conn.Close(ChatDisplacedCode, "opened on another device") }()
 	}
 
 	defer func() {
@@ -497,7 +497,7 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 		default:
 			var ee *exec.ExitError
 			if errors.As(werr, &ee) {
-				s.exitReason = ee.ProcessState.String()
+				s.exitReason = ee.String()
 			} else {
 				s.exitReason = werr.Error()
 			}
