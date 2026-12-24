@@ -254,3 +254,19 @@ func (q *Queries) RetryTaskSideEffectLater(ctx context.Context, arg RetryTaskSid
 	)
 	return err
 }
+
+const wakeTaskSideEffectsOfKind = `-- name: WakeTaskSideEffectsOfKind :exec
+UPDATE task_side_effects SET next_at = ?, updated_at = CURRENT_TIMESTAMP
+WHERE task_id = ? AND kind = ? AND status = 'pending'
+`
+
+type WakeTaskSideEffectsOfKindParams struct {
+	NextAt time.Time `json:"next_at"`
+	TaskID string    `json:"task_id"`
+	Kind   string    `json:"kind"`
+}
+
+func (q *Queries) WakeTaskSideEffectsOfKind(ctx context.Context, arg WakeTaskSideEffectsOfKindParams) error {
+	_, err := q.db.ExecContext(ctx, wakeTaskSideEffectsOfKind, arg.NextAt, arg.TaskID, arg.Kind)
+	return err
+}

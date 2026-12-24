@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
+	"strconv"
 	"strings"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
@@ -30,7 +31,44 @@ var (
 	ErrPrecondition = errors.New("bad request")
 	// ErrUpstream marks a failure reported by the forge when creating the PR.
 	ErrUpstream = errors.New("bad gateway")
+	// ErrNothingToPR marks a task with no branch, no commits ahead of its base,
+	// or a review-only source: there is nothing to put in a pull request.
+	ErrNothingToPR = errors.New("nothing to put in a pull request")
+	// ErrNoRemote marks a repo without a remote (a local-only repo).
+	ErrNoRemote = errors.New("repo has no remote")
+	// ErrForgeUnsupported marks a repo whose remote URL is not a supported
+	// forge, so a workflow that asks for a PR can never get one.
+	ErrForgeUnsupported = errors.New("repo remote is not a supported forge URL")
 )
+
+// OutboxDisposition says what the create_pr outbox effect should do with err.
+//
+//	skip:      nothing for a person to do (review-only source, no branch yet,
+//	           no commits ahead of base, repo has no remote = local-only repo).
+//	permanent: a person must fix it (remote is not a supported forge URL); park
+//	           failed at once so it shows in Needs you with the reason + Retry.
+//	otherwise: transient, retry with backoff (push rejected, forge down, rate
+//	           limit, gh auth).
+//
+// Decision record: no-remote is silent because local-only repos with the seeded
+// Default workflow (create_pr on review) are a supported setup and the terminal
+// effect already skips pushing without a remote. An unsupported forge is
+// visible because the workflow asks for a PR the repo can never get. A missing
+// branch or zero commits is "nothing to put in a PR" and silent.
+func OutboxDisposition(err error) (skip, permanent bool) {
+	switch {
+	case err == nil:
+		return false, false
+	case errors.Is(err, ErrForgeUnsupported):
+		return false, true
+	case errors.Is(err, ErrNothingToPR), errors.Is(err, ErrNoRemote):
+		return true, false
+	case errors.Is(err, ErrPrecondition):
+		// Unclassified precondition: surface rather than hide.
+		return false, true
+	}
+	return false, false
+}
 
 // IsPrecondition reports whether err from CreateForTask means the task or repo
 // cannot have a PR at all (no branch, no remote, unsupported forge) as opposed
@@ -71,23 +109,29 @@ func New(store Store, wb *writeback.Writeback) *Service {
 // for the branch is returned rather than erroring.
 func (s *Service) CreateForTask(ctx context.Context, task gen.Task, repo gen.Repo) (updated gen.Task, prURL string, err error) {
 	if forge.IsReviewSource(task.Source) {
-		return gen.Task{}, "", fmt.Errorf("%w: review-only PR tasks never push or open pull requests", ErrPrecondition)
+		return gen.Task{}, "", fmt.Errorf("%w: %w: review-only PR tasks never push or open pull requests", ErrPrecondition, ErrNothingToPR)
 	}
 	if task.Branch == "" {
-		return gen.Task{}, "", fmt.Errorf("%w: task has no branch yet", ErrPrecondition)
+		return gen.Task{}, "", fmt.Errorf("%w: %w: task has no branch yet", ErrPrecondition, ErrNothingToPR)
 	}
-	if repo.RemoteUrl == nil {
-		return gen.Task{}, "", fmt.Errorf("%w: repo has no remote_url", ErrPrecondition)
+	if repo.RemoteUrl == nil || *repo.RemoteUrl == "" {
+		return gen.Task{}, "", fmt.Errorf("%w: %w: repo has no remote_url", ErrPrecondition, ErrNoRemote)
 	}
 	f, ghName, ok := forge.ForRemote(*repo.RemoteUrl)
 	if !ok {
-		return gen.Task{}, "", fmt.Errorf("%w: repo remote is not a supported forge URL", ErrPrecondition)
+		return gen.Task{}, "", fmt.Errorf("%w: %w", ErrPrecondition, ErrForgeUnsupported)
+	}
+
+	// Nothing ahead of the base means nothing to review. If git itself fails,
+	// carry on: the push will fail visibly and be retried.
+	gitDir := GitDir(task, repo)
+	if n, cerr := CommitsAhead(ctx, gitDir, task.BaseRef, task.Branch); cerr == nil && n == 0 {
+		return gen.Task{}, "", fmt.Errorf("%w: %w: branch has no commits ahead of base", ErrPrecondition, ErrNothingToPR)
 	}
 
 	// Push the branch first. Push from the worktree if it still exists,
 	// otherwise from the main clone — the branch ref lives there too once the
 	// worktree has been torn down on a terminal transition.
-	gitDir := GitDir(task, repo)
 	if err := agent.PushBranch(ctx, gitDir, task.Branch); err != nil {
 		return gen.Task{}, "", fmt.Errorf("failed to push branch: %w", err)
 	}
@@ -130,6 +174,18 @@ func GitDir(task gen.Task, repo gen.Repo) string {
 		return repo.Path
 	}
 	return task.WorktreePath
+}
+
+// CommitsAhead counts the commits on branch that are not on baseRef.
+func CommitsAhead(ctx context.Context, gitDir, baseRef, branch string) (int, error) {
+	if !gitcmd.IsValidRef(baseRef) || !gitcmd.IsValidRef(branch) {
+		return 0, fmt.Errorf("invalid ref")
+	}
+	out, err := gitcmd.Output(ctx, gitDir, "rev-list", "--count", baseRef+".."+branch)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
 // BranchCommits returns the commit subjects unique to the task's branch

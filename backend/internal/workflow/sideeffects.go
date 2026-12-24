@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
 	"log/slog"
 	"time"
 
@@ -19,6 +18,10 @@ import (
 const (
 	// SideEffectTerminal pushes the task's branch and tears down its worktree
 	// (or merges a subtask back into its parent) after reaching a terminal label.
+	//
+	// Ordering: terminal never runs while the same task still has an outstanding
+	// (pending/running/failed) create_pr effect that is still wanted; create_pr
+	// runs first and its completion wakes the terminal row.
 	SideEffectTerminal = "terminal"
 	// SideEffectCreatePR pushes the branch and opens a pull request after the
 	// task reaches a create_pr label.
@@ -191,9 +194,25 @@ func (e *Engine) runSideEffect(ctx context.Context, se gen.TaskSideEffect) {
 	err := e.execSideEffect(rctx, se)
 	cancel()
 
+	var deferred *deferredError
+	if errors.As(err, &deferred) {
+		// Not a failure: waiting for another effect. Uncounted, never parked.
+		msg := deferred.msg
+		if rerr := e.sq.RetryTaskSideEffectLater(context.WithoutCancel(ctx), gen.RetryTaskSideEffectLaterParams{
+			ID: se.ID, Attempts: se.Attempts, NextAt: time.Now().Add(deferred.delay), LastError: &msg,
+		}); rerr != nil {
+			slog.Warn("side effects: defer", "id", se.ID, "err", rerr)
+		}
+		e.publishSideEffect(se, SideEffectPending, msg)
+		return
+	}
+
 	if err == nil {
 		if cerr := e.sq.CompleteTaskSideEffect(context.WithoutCancel(ctx), se.ID); cerr != nil {
 			slog.Warn("side effects: clear row", "id", se.ID, "err", cerr)
+		}
+		if se.Kind == SideEffectCreatePR {
+			e.wakeTerminal(ctx, se.TaskID)
 		}
 		e.publishSideEffect(se, "done", "")
 		return
@@ -277,12 +296,29 @@ func (e *Engine) execSideEffect(ctx context.Context, se gen.TaskSideEffect) erro
 		if e.OnTerminal == nil || !on(func(l gen.WorkflowLabel) bool { return l.IsTerminal != 0 }) {
 			return nil
 		}
+		// Ordering: terminal (push + worktree/branch teardown, subtask
+		// merge-back) never runs while the same task still has an outstanding
+		// create_pr effect that is still wanted; create_pr runs first and its
+		// completion wakes this row. A create_pr that was dropped or dismissed
+		// releases terminal.
+		d, derr := e.terminalDeferral(ctx, task, labels)
+		if derr != nil {
+			return derr
+		}
+		if d != nil {
+			return d
+		}
 		return e.OnTerminal(ctx, task)
 	case SideEffectCreatePR:
-		if forge.IsReviewSource(task.Source) {
-			return nil // review-only PR tasks never open pull requests
+		if e.OnCreatePR == nil {
+			return nil
 		}
-		if e.OnCreatePR == nil || !on(func(l gen.WorkflowLabel) bool { return l.CreatePr != 0 }) {
+		transitions, err := e.sq.ListWorkflowTransitions(ctx, task.WorkflowID)
+		if err != nil {
+			return fmt.Errorf("list transitions: %w", err)
+		}
+		if wanted, reason := PRStillWanted(task, labels, transitions); !wanted {
+			slog.Info("side effects: create_pr no longer wanted", "task_id", task.ID, "reason", reason)
 			return nil
 		}
 		return e.OnCreatePR(ctx, task)
@@ -333,6 +369,7 @@ func (e *Engine) RetrySideEffects(ctx context.Context, taskID string) (int64, er
 		return 0, err
 	}
 	if n > 0 {
+		e.wakeTerminal(ctx, taskID)
 		e.nudgeWorker()
 		if e.pub != nil {
 			e.pub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: taskID})
@@ -348,10 +385,71 @@ func (e *Engine) DismissSideEffects(ctx context.Context, taskID string) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	if n > 0 && e.pub != nil {
-		e.pub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: taskID})
+	if n > 0 {
+		// A dismissed create_pr releases a terminal effect waiting on it.
+		e.wakeTerminal(ctx, taskID)
+		if e.pub != nil {
+			e.pub.Publish(wsevent.TypeTaskUpdated, wsevent.TaskUpdated{ID: taskID})
+		}
 	}
 	return n, nil
+}
+
+// deferredError asks runSideEffect to reschedule an effect without counting an
+// attempt: it is waiting on another effect, not failing.
+type deferredError struct {
+	msg   string
+	delay time.Duration
+}
+
+func (d *deferredError) Error() string { return d.msg }
+
+const waitForPRMessage = "waiting for the pull request to be created"
+
+// terminalDeferral returns a deferral when the task still has a wanted
+// create_pr effect outstanding, else nil.
+func (e *Engine) terminalDeferral(ctx context.Context, task gen.Task, labels []gen.WorkflowLabel) (*deferredError, error) {
+	rows, err := e.sq.ListTaskSideEffectsForTasks(ctx, []string{task.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list side effects: %w", err)
+	}
+	status := ""
+	for _, r := range rows {
+		if r.Kind == SideEffectCreatePR {
+			status = r.Status
+		}
+	}
+	if status == "" {
+		return nil, nil
+	}
+	transitions, err := e.sq.ListWorkflowTransitions(ctx, task.WorkflowID)
+	if err != nil {
+		return nil, fmt.Errorf("list transitions: %w", err)
+	}
+	if wanted, _ := PRStillWanted(task, labels, transitions); !wanted {
+		return nil, nil
+	}
+	backoff := e.SideEffectBackoff
+	if backoff == nil {
+		backoff = DefaultSideEffectBackoff
+	}
+	delay := backoff(1)
+	if status == SideEffectFailed {
+		// Retry/Dismiss wake this row explicitly.
+		delay = DefaultSideEffectBackoff(MaxSideEffectAttempts)
+	}
+	return &deferredError{msg: waitForPRMessage, delay: delay}, nil
+}
+
+// wakeTerminal makes a task's pending terminal effect due now.
+func (e *Engine) wakeTerminal(ctx context.Context, taskID string) {
+	if err := e.sq.WakeTaskSideEffectsOfKind(context.WithoutCancel(ctx), gen.WakeTaskSideEffectsOfKindParams{
+		NextAt: time.Now(), TaskID: taskID, Kind: SideEffectTerminal,
+	}); err != nil {
+		slog.Warn("side effects: wake terminal", "task_id", taskID, "err", err)
+		return
+	}
+	e.nudgeWorker()
 }
 
 // EnqueueReviewReply records that review-thread replies are owed for a task

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,5 +115,66 @@ func TestBranchCommits_InvalidRefs(t *testing.T) {
 	}
 	if got := BranchCommits(context.Background(), t.TempDir(), "main", "a..b"); got != nil {
 		t.Errorf("invalid branch: got %v, want nil", got)
+	}
+}
+
+func TestOutboxDisposition(t *testing.T) {
+	remote := "https://example.invalid/not/a/forge"
+	empty := ""
+	cases := []struct {
+		name       string
+		task       gen.Task
+		repo       gen.Repo
+		skip, perm bool
+	}{
+		{"no branch", gen.Task{}, gen.Repo{}, true, false},
+		{"review-only", gen.Task{Branch: "b", Source: "github_pr"}, gen.Repo{RemoteUrl: &remote}, true, false},
+		{"nil remote", gen.Task{Branch: "b"}, gen.Repo{}, true, false},
+		{"empty remote", gen.Task{Branch: "b"}, gen.Repo{RemoteUrl: &empty}, true, false},
+		{"unsupported forge", gen.Task{Branch: "b"}, gen.Repo{RemoteUrl: &remote}, false, true},
+	}
+	for _, tc := range cases {
+		_, _, err := New(&fakeStore{}, nil).CreateForTask(context.Background(), tc.task, tc.repo)
+		skip, perm := OutboxDisposition(err)
+		if skip != tc.skip || perm != tc.perm {
+			t.Errorf("%s: skip=%v perm=%v, want %v/%v (err %v)", tc.name, skip, perm, tc.skip, tc.perm, err)
+		}
+		if !IsPrecondition(err) {
+			t.Errorf("%s: must stay a precondition for the HTTP endpoint", tc.name)
+		}
+	}
+	if skip, perm := OutboxDisposition(errors.New("push rejected")); skip || perm {
+		t.Error("transient errors must be retried")
+	}
+	if skip, perm := OutboxDisposition(nil); skip || perm {
+		t.Error("nil is neither")
+	}
+}
+
+func TestCommitsAhead(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	run("branch", "feat")
+	ctx := context.Background()
+	if n, err := CommitsAhead(ctx, dir, "main", "feat"); err != nil || n != 0 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	run("checkout", "-q", "feat")
+	run("commit", "-q", "--allow-empty", "-m", "work")
+	if n, err := CommitsAhead(ctx, dir, "main", "feat"); err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if _, err := CommitsAhead(ctx, dir, "--bad", "feat"); err == nil {
+		t.Fatal("invalid ref must error")
 	}
 }

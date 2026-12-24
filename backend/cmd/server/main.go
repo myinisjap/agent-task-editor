@@ -319,17 +319,23 @@ func main() {
 	// PR, reusing the same path as the manual "Create PR" endpoint so both
 	// produce an identical PR and issue write-back. A failure (gh
 	// unauthenticated, push rejected, forge down) is retried with backoff and
-	// surfaced on the task; a missing remote or branch is a precondition, not a
-	// failure, and is skipped as before.
+	// surfaced on the task; nothing-to-PR cases (no branch, no
+	// commits ahead, review-only, local-only repo without a remote) are skipped
+	// silently, while an unsupported forge URL is a permanent failure shown in
+	// Needs you (see prflow.OutboxDisposition).
 	engine.OnCreatePR = func(ctx context.Context, task gen.Task) error {
 		repo, err := termQ.GetRepo(ctx, task.RepoID)
 		if err != nil {
 			return fmt.Errorf("get repo: %w", err)
 		}
 		if _, _, err := prSvc.CreateForTask(ctx, task, repo); err != nil {
-			if prflow.IsPrecondition(err) {
-				slog.Warn("onCreatePR: skipped", "task_id", task.ID, "err", err)
+			skip, permanent := prflow.OutboxDisposition(err)
+			if skip {
+				slog.Info("onCreatePR: skipped", "task_id", task.ID, "err", err)
 				return nil
+			}
+			if permanent {
+				return workflow.Permanent(err)
 			}
 			return err
 		}
