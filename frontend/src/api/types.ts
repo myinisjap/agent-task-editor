@@ -5902,6 +5902,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The workflow revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -5920,7 +5922,10 @@ export interface paths {
                     /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
                     confirm_remove?: boolean;
                 };
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -5936,20 +5941,20 @@ export interface paths {
                         "application/json": components["schemas"]["Workflow"];
                     };
                 };
-                /** @description Duplicate workflow name or invalid label color or autonomy block or autonomy block */
+                /** @description Duplicate workflow name or invalid label color or autonomy block or invalid If-Match */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description A stage change was refused; nothing was saved */
+                /** @description A stale save (code stale_revision) or a refused stage change; nothing was saved */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                        "application/json": components["schemas"]["WorkflowStageConflict"] | components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6006,6 +6011,8 @@ export interface paths {
                 /** @description A YAML document describing the workflow */
                 200: {
                     headers: {
+                        /** @description The workflow revision this text was exported at; send it as If-Match when saving. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -6047,7 +6054,10 @@ export interface paths {
                     /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
                     confirm_remove?: boolean;
                 };
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -6081,13 +6091,13 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description A stage change was refused; nothing was saved */
+                /** @description A stale save (code stale_revision) or a refused stage change; nothing was saved */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                        "application/json": components["schemas"]["WorkflowStageConflict"] | components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6184,6 +6194,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The agent revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -6192,11 +6204,17 @@ export interface paths {
                 };
             };
         };
-        /** Update an agent config */
+        /**
+         * Update an agent config
+         * @description Replaces the editable settings. `enabled` keeps its stored value when omitted. With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
+         */
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -6210,6 +6228,22 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AgentConfig"];
+                    };
+                };
+                /** @description Agent config not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The agent changed since it was loaded; nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6238,7 +6272,67 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change only the enabled flag and/or add or remove labels
+         * @description Small actions that must not need the full record or save a draft: the Active switch, bulk enable and ticking an agent on a stage. Labels are added or removed one by one against the stored list. Enabling sets X-Label-Conflict when another enabled agent shares a label (informational). If-Match is optional.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        add_labels?: string[];
+                        remove_labels?: string[];
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        /** @description Name of an enabled agent sharing a label, when enabling. */
+                        "X-Label-Conflict"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentConfig"];
+                    };
+                };
+                /** @description Empty body or invalid If-Match */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Agent config not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description If-Match was sent and the agent changed since */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/agents/{id}/versions": {
@@ -7077,6 +7171,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The repo revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -7112,12 +7208,15 @@ export interface paths {
         head?: never;
         /**
          * Update a repo
-         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable). The path is only validated (inside REPO_BASE_DIR, a git repository) when it changes, so a repo whose clone failed can still be edited.
+         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable). The path is only validated (inside REPO_BASE_DIR, a git repository) when it changes, so a repo whose clone failed can still be edited. With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
          */
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -7196,6 +7295,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description The repo changed since it was loaded (stale_revision); nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
+                    };
                 };
             };
         };
@@ -11122,6 +11230,8 @@ export interface components {
             path?: "success" | "failure" | "either" | null;
         };
         Workflow: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             id: string;
             name: string;
             description: string;
@@ -11270,6 +11380,8 @@ export interface components {
             fallback_provider_config_ids?: string[];
         };
         AgentConfig: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             /** @description Latest version number in the config's version history (null when it has none yet). Create/update bodies accept an optional `note` recorded on the new version. */
             current_version?: number | null;
             /** @description Summary of the running A/B experiment; populated on GET /agents/{id} only (null otherwise). */
@@ -11356,6 +11468,8 @@ export interface components {
             mcp_servers: string[];
         };
         Repo: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             id: string;
             name: string;
             path: string;
@@ -12116,6 +12230,13 @@ export interface components {
         };
         Error: {
             error: string;
+        };
+        /** @description The save was made against an older revision of the record; nothing was saved. */
+        StaleRevision: {
+            error: string;
+            /** @enum {string} */
+            code: "stale_revision";
+            current_revision: number;
         };
         /** @description Envelope of every message the server pushes on the /ws socket (and the locally synthesised `resync` after a reconnect). Discriminated by `type`. */
         WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsProviderCreditsChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsTaskDeletedEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];

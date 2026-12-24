@@ -1175,3 +1175,7 @@ still stored in cleartext in the SQLite database file, and `GET
 contains them in the clear by design (see [docs/backup.md](backup.md)). The
 DB file and any backups of it still need to be protected as if they held
 plaintext credentials, because they do.
+
+## Saving without overwriting newer changes
+
+The Active/Disabled switch and the bulk Enable/Disable buttons change only `enabled` (`PATCH /agents/{id}`); they neither save nor need the form draft, and an open form picks up the new state while keeping what you typed. Ticking an agent on a stage on the Pipeline page changes only that label. A full save sends the revision it loaded; if the agent changed somewhere else (another tab, MCP) the save is refused and the page offers **Load the newer version** or **Save anyway**.

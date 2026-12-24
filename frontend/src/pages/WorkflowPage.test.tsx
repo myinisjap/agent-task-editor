@@ -109,7 +109,7 @@ describe('stale load responses (#332)', () => {
 
   // A deferred promise so the test controls exactly when workflow A's
   // export.yaml response resolves, relative to workflow B's.
-  let resolveAExport: (r: { ok: boolean; status?: number; text: () => Promise<string> }) => void
+  let resolveAExport: (r: { ok: boolean; status?: number; headers?: Headers; text: () => Promise<string> }) => void
   let aExportPromise: Promise<{ ok: boolean; status?: number; text: () => Promise<string> }>
 
   beforeEach(() => {
@@ -169,8 +169,31 @@ describe('stale load responses (#332)', () => {
     await waitFor(() => {
       expect(workflowsUpdateYamlMock).toHaveBeenCalled()
     })
-    expect(workflowsUpdateYamlMock).toHaveBeenCalledWith('wf-b', YAML_B)
-    expect(workflowsUpdateYamlMock).not.toHaveBeenCalledWith('wf-b', YAML_A)
+    expect(workflowsUpdateYamlMock).toHaveBeenCalledWith('wf-b', YAML_B, expect.anything())
+    expect(workflowsUpdateYamlMock).not.toHaveBeenCalledWith('wf-b', YAML_A, expect.anything())
+  })
+
+  it('a stale save keeps the editor text and offers both choices, using the exported revision', async () => {
+    const { ApiError } = await import('../api/client')
+    authedRawFetchMock.mockImplementation((url: string) =>
+      Promise.resolve({ ok: true, headers: new Headers({ ETag: '"5"' }), text: () => Promise.resolve(url.includes('wf-b') ? YAML_B : YAML_A) }),
+    )
+    workflowsUpdateYamlMock
+      .mockReset()
+      .mockRejectedValueOnce(new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: 9 }))
+      .mockResolvedValue(WF_B)
+    await selectAThenB()
+    resolveAExport({ ok: true, headers: new Headers({ ETag: '"5"' }), text: () => Promise.resolve(YAML_A) })
+    await new Promise((r) => setTimeout(r, 10))
+    await userEvent.click(await screen.findByText('Save'))
+    expect(await screen.findByText(/changed somewhere else/i)).toBeInTheDocument()
+    expect(workflowsUpdateYamlMock.mock.calls[0][2]).toMatchObject({ revision: 5 })
+    expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(YAML_B)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(workflowsUpdateYamlMock).toHaveBeenCalledTimes(2))
+    expect(workflowsUpdateYamlMock.mock.calls[1][2]).toMatchObject({ revision: 9 })
+    await waitFor(() => expect(screen.queryByText(/changed somewhere else/i)).not.toBeInTheDocument())
   })
 
   it('a late failure for a previously-selected workflow does not show an error banner', async () => {

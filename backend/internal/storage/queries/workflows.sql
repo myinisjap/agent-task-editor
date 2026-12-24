@@ -26,9 +26,16 @@ RETURNING *;
 
 -- name: UpdateWorkflow :one
 UPDATE workflows
-SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP
+SET name = ?, description = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
+
+-- name: LockWorkflowRow :execrows
+-- Takes SQLite's write lock as the first statement of a revision-checked write.
+UPDATE workflows SET revision = revision WHERE id = ?1;
+
+-- name: BumpWorkflowRevision :exec
+UPDATE workflows SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1;
 
 -- name: DeleteWorkflow :exec
 DELETE FROM workflows WHERE id = ?;
@@ -70,7 +77,7 @@ SELECT COUNT(*) FROM workflows;
 
 -- name: UpdateWorkflowDesignSettings :one
 UPDATE workflows
-SET kind = ?, design_target_workflow_id = ?, design_target_label = ?, design_save_path = ?, updated_at = CURRENT_TIMESTAMP
+SET kind = ?, design_target_workflow_id = ?, design_target_label = ?, design_save_path = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 

@@ -80,6 +80,8 @@ function TaskCard({
   const [editDesc, setEditDesc] = useState(task.description ?? '')
   const [editType, setEditType] = useState(task.type)
   const [editPriority, setEditPriority] = useState<PriorityValue>(task.priority ?? 0)
+  // The values shown when Edit was clicked; only fields that differ are sent on save.
+  const [editBase, setEditBase] = useState({ title: task.title, description: task.description ?? '', type: task.type, priority: (task.priority ?? 0) as number })
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
 
@@ -117,6 +119,7 @@ function TaskCard({
   const handleEditClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     setEditTitle(task.title)
+    setEditBase({ title: task.title, description: task.description ?? '', type: task.type, priority: task.priority ?? 0 })
     setEditDesc(task.description ?? '')
     setEditType(task.type)
     setEditPriority(task.priority ?? 0)
@@ -136,12 +139,17 @@ function TaskCard({
     setSaving(true)
     setSaveError('')
     try {
-      const updated = await api.tasks.update(task.id, {
-        title: editTitle.trim(),
-        description: editDesc.trim(),
-        type: editType,
-        priority: editPriority,
-      })
+      const next = { title: editTitle.trim(), description: editDesc.trim(), type: editType, priority: editPriority as number }
+      const changes: { title?: string; description?: string; type?: string; priority?: number } = {}
+      if (next.title !== editBase.title) changes.title = next.title
+      if (next.description !== editBase.description.trim()) changes.description = next.description
+      if (next.type !== editBase.type) changes.type = next.type
+      if (next.priority !== editBase.priority) changes.priority = next.priority
+      if (Object.keys(changes).length === 0) {
+        setEditing(false)
+        return
+      }
+      const updated = await api.tasks.update(task.id, changes)
       upsert(updated)
       setEditing(false)
     } catch (err) {

@@ -532,5 +532,5 @@ type Schemas = components['schemas']
 type Missing<T, Draft, Skip extends PropertyKey> = Exclude<keyof T, keyof Draft | Skip>
 const _labelCarried: [Missing<Schemas['WorkflowLabel'], DraftLabel, 'id' | 'workflow_id' | 'sort_order'>] extends [never] ? true : never = true
 const _transitionCarried: [Missing<Schemas['WorkflowTransition'], DraftTransition, 'id' | 'workflow_id'>] extends [never] ? true : never = true
-const _workflowCarried: [Missing<Schemas['Workflow'], WorkflowDraft, 'id' | 'created_at' | 'updated_at' | 'is_default'>] extends [never] ? true : never = true
+const _workflowCarried: [Missing<Schemas['Workflow'], WorkflowDraft, 'id' | 'created_at' | 'updated_at' | 'is_default' | 'revision'>] extends [never] ? true : never = true
 void [_labelCarried, _transitionCarried, _workflowCarried]

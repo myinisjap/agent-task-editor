@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, PageFrame, controlClasses } from '../components/ui'
-import { api, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCICheck, type Workflow, type VerifySuggestion, type ProviderConfig } from '../api/client'
+import { api, staleRevisionOf, type Repo, type Skill, type RuntimeLanguagePin, type RuntimeCICheck, type Workflow, type VerifySuggestion, type ProviderConfig } from '../api/client'
 import SkillPicker from '../components/skills/SkillPicker'
 import LessonsPanel from '../components/lessons/LessonsPanel'
 import RepoMapPanel from '../components/repomap/RepoMapPanel'
@@ -8,6 +8,7 @@ import VerifyTry from '../components/repos/VerifyTry'
 import RepoCloneStatus, { repoNotReady } from '../components/repos/RepoCloneStatus'
 import { useRepoCloneSync } from '../components/repos/useRepoCloneSync'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
+import StaleSaveNotice from '../components/shared/StaleSaveNotice'
 import HelpModal from '../components/shared/HelpModal'
 import { ReposHelp } from '../components/shared/pageHelp'
 
@@ -152,6 +153,44 @@ const BLANK_FORM: EditForm = {
   auto_merge_without_approval: false,
 }
 
+/** The PATCH body for an edit form (the same mapping for the form as opened and as edited, so only real changes are sent). */
+function repoBody(f: EditForm) {
+  return {
+    name: f.name.trim() || undefined,
+    path: f.path.trim() || undefined,
+    remote_url: f.remote_url.trim() || null,
+    workflow_id: f.workflow_id || null,
+    issue_sync_enabled: f.issue_sync_enabled,
+    issue_sync_label: f.issue_sync_label.trim(),
+    issue_writeback_enabled: f.issue_writeback_enabled,
+    issue_writeback_label: f.issue_writeback_label.trim(),
+    pr_review_auto_transition_enabled: f.pr_review_auto_transition_enabled,
+    review_reply_enabled: f.review_reply_enabled,
+    review_reply_resolve_enabled: f.review_reply_resolve_enabled,
+    issue_sync_update_policy: f.issue_sync_update_policy,
+    issue_sync_gone_action: f.issue_sync_gone_action,
+    issue_sync_gone_label: f.issue_sync_gone_label.trim(),
+    issue_comment_sync_enabled: f.issue_comment_sync_enabled,
+    max_concurrent_runs: f.max_concurrent_runs.trim() ? Number(f.max_concurrent_runs) : null,
+    runtime_languages: f.runtimeRows.map(({ id, version }) => ({ id, version })),
+    verify_command: f.verify_command.trim(),
+    verify_timeout_seconds: f.verify_timeout_seconds.trim() ? Number(f.verify_timeout_seconds) : undefined,
+    preview_command: f.preview_command.trim(),
+    preview_routes: f.preview_routes,
+    preview_paths_glob: f.preview_paths_glob,
+    design_kit_paths: f.design_kit_paths,
+    pr_review_enabled: f.pr_review_enabled,
+    pr_review_author_assocs: f.pr_review_author_assocs,
+    pr_review_label: f.pr_review_label.trim(),
+    pr_review_skip_drafts: f.pr_review_skip_drafts,
+    pr_review_workflow_id: f.pr_review_workflow_id,
+    pr_review_target_label: f.pr_review_target_label,
+    auto_merge_mode: f.auto_merge_mode,
+    auto_merge_method: f.auto_merge_method,
+    auto_merge_without_approval: f.auto_merge_without_approval,
+  }
+}
+
 export default function ReposPage() {
   const [repos, setRepos] = useState<Repo[]>([])
   const [workflows, setWorkflows] = useState<Workflow[]>([])
@@ -171,6 +210,10 @@ export default function ReposPage() {
   const [editForm, setEditForm] = useState<EditForm>({ ...BLANK_FORM })
   const [editSaving, setEditSaving] = useState(false)
   const [editError, setEditError] = useState('')
+  // The form as opened and the repo revision it came from: the diff base and If-Match.
+  const [editBaseline, setEditBaseline] = useState<EditForm | null>(null)
+  const [editRevision, setEditRevision] = useState<number | undefined>(undefined)
+  const [editStale, setEditStale] = useState<number | null>(null)
   const [editDetecting, setEditDetecting] = useState(false)
   const [editDetectNote, setEditDetectNote] = useState('')
   const [verifySuggest, setVerifySuggest] = useState<VerifySuggestState>({ ...BLANK_VERIFY_SUGGEST })
@@ -282,7 +325,7 @@ export default function ReposPage() {
       .runtimeCICheck(repo.id)
       .then((c) => setEditCICheck(c ?? null))
       .catch(() => {})
-    setEditForm({
+    const opened: EditForm = {
       name: repo.name,
       path: repo.path,
       remote_url: repo.remote_url ?? '',
@@ -315,7 +358,11 @@ export default function ReposPage() {
       auto_merge_mode: repo.auto_merge_mode === 'when_green' ? 'when_green' : 'off',
       auto_merge_method: repo.auto_merge_method === 'merge' || repo.auto_merge_method === 'rebase' ? repo.auto_merge_method : 'squash',
       auto_merge_without_approval: !!repo.auto_merge_without_approval,
-    })
+    }
+    setEditForm(opened)
+    setEditBaseline(opened)
+    setEditRevision(repo.revision)
+    setEditStale(null)
     setEditError('')
     setEditDetectNote('')
     setEditSkillIds([])
@@ -337,8 +384,23 @@ export default function ReposPage() {
     setEditDetectNote('')
   }
 
-  async function handleUpdate(e: React.FormEvent) {
+  function handleUpdate(e: React.FormEvent) {
     e.preventDefault()
+    void saveEdit()
+  }
+
+  async function loadNewerRepo() {
+    if (!editingId) return
+    try {
+      const fresh = await api.repos.get(editingId)
+      setRepos((r) => r.map((x) => (x.id === fresh.id ? fresh : x)))
+      startEdit(fresh)
+    } catch (err) {
+      setEditError(String(err))
+    }
+  }
+
+  async function saveEdit(revisionOverride?: number) {
     if (!editingId) return
     const runtimeError = validateRuntimeRows(editForm.runtimeRows)
     if (runtimeError) {
@@ -347,42 +409,20 @@ export default function ReposPage() {
     }
     setEditSaving(true)
     setEditError('')
+    setEditStale(null)
     try {
-      const updated = await api.repos.update(editingId, {
-        name: editForm.name.trim() || undefined,
-        path: editForm.path.trim() || undefined,
-        remote_url: editForm.remote_url.trim() || null,
-        workflow_id: editForm.workflow_id || null,
-        issue_sync_enabled: editForm.issue_sync_enabled,
-        issue_sync_label: editForm.issue_sync_label.trim(),
-        issue_writeback_enabled: editForm.issue_writeback_enabled,
-        issue_writeback_label: editForm.issue_writeback_label.trim(),
-        pr_review_auto_transition_enabled: editForm.pr_review_auto_transition_enabled,
-        review_reply_enabled: editForm.review_reply_enabled,
-        review_reply_resolve_enabled: editForm.review_reply_resolve_enabled,
-        issue_sync_update_policy: editForm.issue_sync_update_policy,
-        issue_sync_gone_action: editForm.issue_sync_gone_action,
-        issue_sync_gone_label: editForm.issue_sync_gone_label.trim(),
-        issue_comment_sync_enabled: editForm.issue_comment_sync_enabled,
-        max_concurrent_runs: editForm.max_concurrent_runs.trim() ? Number(editForm.max_concurrent_runs) : null,
-        runtime_languages: editForm.runtimeRows.map(({ id, version }) => ({ id, version })),
-        verify_command: editForm.verify_command.trim(),
-        verify_timeout_seconds: editForm.verify_timeout_seconds.trim() ? Number(editForm.verify_timeout_seconds) : undefined,
-        preview_command: editForm.preview_command.trim(),
-        preview_routes: editForm.preview_routes,
-        preview_paths_glob: editForm.preview_paths_glob,
-        design_kit_paths: editForm.design_kit_paths,
-        pr_review_enabled: editForm.pr_review_enabled,
-        pr_review_author_assocs: editForm.pr_review_author_assocs,
-        pr_review_label: editForm.pr_review_label.trim(),
-        pr_review_skip_drafts: editForm.pr_review_skip_drafts,
-        pr_review_workflow_id: editForm.pr_review_workflow_id,
-        pr_review_target_label: editForm.pr_review_target_label,
-        auto_merge_mode: editForm.auto_merge_mode,
-        auto_merge_method: editForm.auto_merge_method,
-        auto_merge_without_approval: editForm.auto_merge_without_approval,
-      })
-      setRepos((r) => r.map((x) => (x.id === editingId ? updated : x)))
+      // Send only what the person changed, so everything else keeps whatever it is now.
+      const base = repoBody(editBaseline ?? editForm)
+      const cur = repoBody(editForm)
+      const changes: Partial<typeof cur> = {}
+      for (const k of Object.keys(cur) as (keyof typeof cur)[]) {
+        if (JSON.stringify(cur[k]) !== JSON.stringify(base[k])) (changes as Record<string, unknown>)[k] = cur[k]
+      }
+      // Nothing changed: no request, but changed skills are still saved below.
+      if (Object.keys(changes).length > 0) {
+        const updated = await api.repos.update(editingId, changes, { revision: revisionOverride ?? editRevision })
+        setRepos((r) => r.map((x) => (x.id === editingId ? updated : x)))
+      }
       if (editSkillsLoaded) {
         try {
           await api.repos.setSkills(editingId, editSkillIds)
@@ -394,6 +434,11 @@ export default function ReposPage() {
       }
       cancelEdit()
     } catch (e) {
+      const stale = staleRevisionOf(e)
+      if (stale) {
+        setEditStale(stale.current_revision)
+        return
+      }
       setEditError(String(e))
     } finally {
       setEditSaving(false)
@@ -1609,6 +1654,7 @@ export default function ReposPage() {
                   </div>
 
                   {editError && <p className="text-xs text-danger">{editError}</p>}
+                  {editStale !== null && <StaleSaveNotice what="repo" busy={editSaving} onLoadNewer={() => void loadNewerRepo()} onSaveAnyway={() => void saveEdit(editStale)} />}
 
                   <div className="flex items-center justify-end gap-2">
                     <button
