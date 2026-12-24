@@ -267,14 +267,15 @@ func TestVerify_CouldNotRunEscalates(t *testing.T) {
 	f := newVerifyFixture(t, "testing", "go test ./...", v)
 	f.run("testing", "success")
 	waitForStatus(t, f.q, f.runID, "waiting_human")
+	// The pool publishes task.needs_human after writing the status; wait for
+	// it so the test does not tear down mid-escalation.
+	waitForEvent(t, f.pub, "task.needs_human")
 
 	task, _ := f.q.GetTask(context.Background(), f.taskID)
 	if task.Label != "testing" || task.ActiveAgentRunID == nil {
 		t.Errorf("want label testing and lock kept, got %q lock=%v", task.Label, task.ActiveAgentRunID)
 	}
-	if !f.pub.hasEvent("task.needs_human") {
-		t.Error("expected task.needs_human")
-	}
+	// escalation_reason is written in the same UPDATE as the status.
 	run, _ := f.q.GetAgentRun(context.Background(), f.runID)
 	if run.EscalationReason == nil || *run.EscalationReason != string(agent.ReasonVerifyError) {
 		t.Errorf("escalation_reason = %v, want verify_error", run.EscalationReason)
