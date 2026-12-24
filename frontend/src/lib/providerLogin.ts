@@ -37,7 +37,7 @@ export const LOGIN_HELP: Record<string, string> = {
   claude: 'Open the link, sign in, then paste the code here.',
   codex_cli: 'Open the link and enter the code shown.',
   opencode: 'Pick a provider and follow the prompts.',
-  antigravity: 'Follow the sign-in link; the window closes on its own once you\'re signed in.',
+  antigravity: 'Open the sign-in link, sign in with Google, then paste the authorization code (or the full callback URL) here and press Enter.',
 }
 
 // Env vars accepted as an API key, per provider (docs/providers/*.md).

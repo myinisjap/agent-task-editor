@@ -167,3 +167,37 @@ func TestRuntimeCIChecks(t *testing.T) {
 		t.Fatal("not_applicable must not emit a row")
 	}
 }
+
+func TestAntigravityLoginStatusProbe(t *testing.T) {
+	in := Input{Providers: map[string]bool{"antigravity": true}}
+	tok := map[string]bool{"/home/u/.gemini/antigravity-cli/antigravity-oauth-token": true}
+	status := func(signedIn, known bool) func() (bool, bool) {
+		return func() (bool, bool) { return signedIn, known }
+	}
+	cases := []struct {
+		name   string
+		files  map[string]bool
+		env    map[string]string
+		status func() (bool, bool)
+		want   Status
+	}{
+		{"signed in no files", nil, nil, status(true, true), StatusOK},
+		{"signed out stale token", tok, nil, status(false, true), StatusWarn},
+		{"unknown with token", tok, nil, status(false, false), StatusOK},
+		{"unknown without token", nil, nil, status(false, false), StatusWarn},
+		{"api key beats signed out", nil, map[string]string{"GEMINI_API_KEY": "k"}, status(false, true), StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := fakeDeps(map[string]bool{"agy": true}, tc.files, tc.env, "/home/u", false)
+			d.AgyLoginStatus = tc.status
+			got := find(t, Checks(in, d), "antigravity")
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (%s)", got.Status, tc.want, got.Detail)
+			}
+			if tc.want == StatusWarn && !strings.Contains(got.Detail, "no credentials detected") {
+				t.Fatalf("detail = %q", got.Detail)
+			}
+		})
+	}
+}

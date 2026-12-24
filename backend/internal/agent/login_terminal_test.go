@@ -26,7 +26,7 @@ func TestLoginCommand_Argv(t *testing.T) {
 		{"claude", "claude", []string{"auth", "login"}},
 		{"codex_cli", "codex", []string{"-c", "check_for_update_on_startup=false", "login", "--device-auth"}},
 		{"opencode", "opencode", []string{"auth", "login"}},
-		{"antigravity", "agy", nil},
+		{"antigravity", "agy", []string{"login", "--no-browser"}},
 	}
 	for _, c := range cases {
 		name, args, err := LoginCommand(c.provider)
@@ -333,4 +333,32 @@ func TestLogin_AlreadySignedIn(t *testing.T) {
 		t.Fatal("running session should reattach")
 	}
 	m.Stop("antigravity")
+}
+
+func TestLogin_AlreadySignedIn_LoginStatus(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "token")
+	m, _ := watchFixture(t, f)
+	// Signed out per status even though a stale file exists.
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.LoginStatus = func(string) (bool, bool) { return false, true }
+	if m.AlreadySignedIn("antigravity") {
+		t.Fatal("status signed out must win over file")
+	}
+	// Signed in per status (keyring) with no file.
+	_ = os.Remove(f)
+	m.LoginStatus = func(string) (bool, bool) { return true, true }
+	if !m.AlreadySignedIn("antigravity") {
+		t.Fatal("status signed in")
+	}
+	// Unknown falls back to files.
+	m.LoginStatus = func(string) (bool, bool) { return false, false }
+	if m.AlreadySignedIn("antigravity") {
+		t.Fatal("unknown + no file")
+	}
+	_ = os.WriteFile(f, []byte("x"), 0o600)
+	if !m.AlreadySignedIn("antigravity") {
+		t.Fatal("unknown + file")
+	}
 }

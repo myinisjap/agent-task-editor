@@ -1724,7 +1724,7 @@ list of checks:
 - `status` is `ok` (green — ready), `info` (gray — informational, not blocking), `warn` (yellow — optional/degraded, or a
   credential we couldn't detect heuristically), or `error` (red — a required
   item is missing and runs using it will fail).
-- Every provider CLI row (`claude_cli`, `codex_cli`, `opencode_cli`, `qwen_cli`, `antigravity`) is always listed. Severity is `error`/`warn` only when an enabled agent uses that provider; otherwise a missing or unsigned CLI is `info` (detail ends with "not used by any enabled agent"). Claude counts as used when no agents are configured. When the binary is on PATH, the detail gets ` (version …)` from `<bin> --version` (2s timeout, cached ~10 min, best-effort; it never changes status).
+- Every provider CLI row (`claude_cli`, `codex_cli`, `opencode_cli`, `qwen_cli`, `antigravity`) is always listed. Severity is `error`/`warn` only when an enabled agent uses that provider; otherwise a missing or unsigned CLI is `info` (detail ends with "not used by any enabled agent"). Claude counts as used when no agents are configured. When the binary is on PATH, the detail gets ` (version …)` from `<bin> --version` (2s timeout, cached ~10 min, best-effort; it never changes status). For antigravity, `agy login --status` (agent user, 3 s timeout, cached ~30 s) decides signed in/out, detecting keyring-only logins; an API key/ADC env var counts first, and on timeout or an older agy the credential-file check is used instead.
 - `paused_providers` — accounts (usage pools) paused by the provider circuit breaker
   (`[{provider, account, shared_login, account_label, provider_config_ids,
   provider_config_names, reason, hint, paused_at, failures, next_check_at}]`, empty
@@ -2009,12 +2009,12 @@ exits the server sends a final text frame `{"type":"exit","exit_code":N}` and
 closes with reason `exit:N` (`N` is `-1` if it was killed), so the UI can
 re-check provider health.
 
-Credential watcher: the server polls the provider's primary credential file
+Credential watcher (a secondary signal; the login process exiting 0 also ends the session): the server polls the provider's primary credential file
 (antigravity: `~/.gemini/antigravity-cli/antigravity-oauth-token`, in the agent
 home) and, once it appears or its mtime changes versus session start, waits ~2s
 to flush, kills the process and reports exit code `0`. Optional query
 parameter `reauth=1`: without it, for antigravity, if a credential file already
-exists the server immediately sends
+exists (or `agy login --status` reports signed in) the server immediately sends
 `{"type":"exit","exit_code":0,"already_signed_in":true}` and closes `exit:0`
 without launching agy.
 
@@ -2031,7 +2031,7 @@ reason, duration) is logged, no content.
 | `claude` | `claude auth login` |
 | `codex_cli` | `codex -c check_for_update_on_startup=false login --device-auth` (device flow; the default flow waits on a `localhost:1455` callback the browser can't reach) |
 | `opencode` | `opencode auth login` |
-| `antigravity` | `agy` (shows a sign-in link, then drops into its interactive agent and never exits; the credential watcher below ends it) |
+| `antigravity` | `agy login --no-browser` (prints a sign-in URL, then waits for the pasted code; exits 0 on success) |
 | `qwen_code` | not supported (`422`): current qwen has no `auth` command; configure an API key |
 
 Unknown providers get `400`.

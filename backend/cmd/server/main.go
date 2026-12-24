@@ -567,7 +567,21 @@ func main() {
 	// WebSocket.
 	login := agent.NewLoginManager()
 	login.EnvAllowlist = providers.EnvAllowlistFor
+	agyStatus := func() (bool, bool) {
+		s := providers.AntigravityLoginStatus(context.Background(), "")
+		return s == providers.AgyStatusSignedIn, s != providers.AgyStatusUnknown
+	}
+	health.SetAntigravityLoginStatus(agyStatus)
+	login.LoginStatus = func(p string) (bool, bool) {
+		if p != "antigravity" {
+			return false, false
+		}
+		return agyStatus()
+	}
 	login.OnSuccess = func(p string) {
+		if p == "antigravity" {
+			providers.InvalidateAntigravityLoginStatus()
+		}
 		if health.ProviderReady(p, health.Input{}, nil) {
 			providerPauses.Resume(p)
 		}
