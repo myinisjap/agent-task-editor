@@ -1699,9 +1699,11 @@ func (d *Dispatcher) loadSourceComments(ctx context.Context, taskID string, log 
 	} else {
 		for _, c := range rows {
 			sourceComments = append(sourceComments, SourceComment{
-				Author:    c.Author,
-				Body:      c.Body,
-				CreatedAt: c.ExternalCreatedAt,
+				Author:      c.Author,
+				Body:        c.Body,
+				CreatedAt:   c.ExternalCreatedAt,
+				RepeatCount: c.RepeatCount,
+				LastSeenAt:  derefStr(c.LastSeenAt),
 			})
 		}
 	}

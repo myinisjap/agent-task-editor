@@ -132,7 +132,7 @@ func TestNotifier_NeedsHuman_DeliversOnePOSTWithExpectedBody(t *testing.T) {
 	if (*body)["task_title"] != "Notify me" {
 		t.Errorf("task_title = %v, want %q", (*body)["task_title"], "Notify me")
 	}
-	if (*body)["url"] != "http://example.com/tasks/"+task.ID {
+	if (*body)["url"] != "http://example.com/tasks/tasks/"+task.ID {
 		t.Errorf("url = %v, want deep link", (*body)["url"])
 	}
 	if (*body)["message"] != "please look at this" {

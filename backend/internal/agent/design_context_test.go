@@ -133,7 +133,7 @@ func TestDesignContextSection_Loader(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := d.designContextSection(ctx, two)
-	for _, want := range []string{"revision 3", "desc two", "model text", "- mockups/board.html (implemented by this task)", "https://ate.example/tasks/" + dt.ID} {
+	for _, want := range []string{"revision 3", "desc two", "model text", "- mockups/board.html (implemented by this task)", "https://ate.example/tasks/tasks/" + dt.ID} {
 		if !strings.Contains(out, want) {
 			t.Errorf("two: missing %q in\n%s", want, out)
 		}

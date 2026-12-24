@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"fmt"
+	"github.com/myinisjap/agent-task-editor/backend/internal/boardlink"
 	"strings"
 	"time"
 
@@ -229,8 +230,8 @@ func (n *Notifier) classifySteppedDown(payload map[string]any) (notification, bo
 // would be worse than no link at all.
 func (n *Notifier) fillTimestampAndURL(note *notification) {
 	note.Timestamp = n.now().UTC().Format(time.RFC3339)
-	if n.baseURL != "" && note.TaskID != "" {
-		note.URL = strings.TrimRight(n.baseURL, "/") + "/tasks/" + note.TaskID
+	if note.TaskID != "" {
+		note.URL = boardlink.TaskURL(n.baseURL, note.TaskID)
 	}
 }
 

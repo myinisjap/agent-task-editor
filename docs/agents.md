@@ -324,6 +324,7 @@ escalation.
 | `config_invalid` | A stored command allowlist/denylist can't be read, so the run was not started | Open agents, fix the list, then Retry |
 | `runtime_prep` | Pinned toolchain install failed | Open repos, then Retry |
 | `max_turns` | Agent hit `max_turns` | Raise max turns, then Retry |
+| `prompt_too_large` | The prompt is over the 120 KiB command-line limit; the run notes name the biggest part. Never retried automatically | Shorten that part (description, notes, comments), then Retry |
 | `repeated_failure` | Consecutive failures hit the cap | Retry |
 | `verify_error` | Verify command could not be run | Check the repo's verify command, then Retry |
 | `transient_exhausted` | Transient-retry budget exhausted | Retry |

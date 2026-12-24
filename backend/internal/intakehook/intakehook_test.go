@@ -244,3 +244,49 @@ func TestReceive_NoWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReceive_RepeatsAreCounted(t *testing.T) {
+	e := setup(t, true)
+	ctx := context.Background()
+	ep := e.endpoint(t, nil)
+	first, err := e.svc.Receive(ctx, ep, payload(t, `{"alert":{"title":"a","id":"1"}}`))
+	if err != nil || !first.Created {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	// Identical to the task-creating event: counted on one marker.
+	for i := 0; i < 3; i++ {
+		if r, err := e.svc.Receive(ctx, ep, payload(t, `{"alert":{"title":"a","id":"1"}}`)); err != nil || !r.Deduped {
+			t.Fatalf("repeat %d: %+v %v", i, r, err)
+		}
+	}
+	cs, _ := e.q.ListTaskSourceComments(ctx, first.TaskID)
+	if len(cs) != 1 || cs[0].ExternalID != "intake:repeat-of-task" || cs[0].RepeatCount != 3 || cs[0].LastSeenAt == nil {
+		t.Fatalf("marker comments = %+v", cs)
+	}
+}
+
+func TestReceive_DistinctContentKept(t *testing.T) {
+	e := setup(t, true)
+	ctx := context.Background()
+	ep := e.endpoint(t, nil)
+	first, _ := e.svc.Receive(ctx, ep, payload(t, `{"alert":{"title":"a","id":"1"}}`))
+	for i := 0; i < 2; i++ {
+		if _, err := e.svc.Receive(ctx, ep, payload(t, `{"alert":{"title":"a changed","id":"1"}}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.Receive(ctx, ep, payload(t, `{"alert":{"title":"a other","id":"1"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := e.q.ListTaskSourceComments(ctx, first.TaskID)
+	if len(cs) != 2 {
+		t.Fatalf("want 2 comments, got %+v", cs)
+	}
+	counts := map[int64]bool{}
+	for _, c := range cs {
+		counts[c.RepeatCount] = true
+	}
+	if !counts[2] || !counts[1] {
+		t.Errorf("counts = %+v", cs)
+	}
+}

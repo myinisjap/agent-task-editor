@@ -396,7 +396,7 @@ func (r *OpencodeRunner) runAttempt(ctx context.Context, input agent.RunInput, l
 	// Appended last so it always wins over any
 	// operator-set OPENCODE_DISABLE_AUTOUPDATE in the backend's own env.
 	env = append(env, "OPENCODE_DISABLE_AUTOUPDATE=1")
-	if err := checkArgvLimits("opencode", args); err != nil {
+	if err := checkArgvLimits("opencode", args, input); err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)

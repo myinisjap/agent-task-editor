@@ -309,6 +309,10 @@ type SourceComment struct {
 	Author    string `json:"author"`
 	Body      string `json:"body"`
 	CreatedAt string `json:"created_at"`
+	// RepeatCount is how many times this same content arrived (1 = once);
+	// LastSeenAt is the latest repeat ("" when seen once).
+	RepeatCount int64  `json:"repeat_count"`
+	LastSeenAt  string `json:"last_seen_at"`
 }
 
 // Task is a minimal copy of storage.Task to avoid import cycles.

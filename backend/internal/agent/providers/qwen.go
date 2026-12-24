@@ -331,7 +331,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	}
 	env = append(env, "QWEN_CODE_SYSTEM_SETTINGS_PATH="+settingsPath)
 
-	if err := checkArgvLimits("qwen", args); err != nil {
+	if err := checkArgvLimits("qwen", args, input); err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)

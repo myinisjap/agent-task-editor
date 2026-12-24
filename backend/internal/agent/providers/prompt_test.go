@@ -1,8 +1,10 @@
 package providers
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 )
@@ -464,5 +466,56 @@ func TestBuildPrompt_DesignContext(t *testing.T) {
 	}
 	if strings.Contains(buildPrompt(agent.RunInput{Task: agent.Task{Title: "T"}}), "DESIGN CONTEXT") {
 		t.Fatal("must be absent when empty")
+	}
+}
+
+func srcComments(n int, author string, size int) []agent.SourceComment {
+	var cs []agent.SourceComment
+	for i := 0; i < n; i++ {
+		cs = append(cs, agent.SourceComment{
+			Author:    author,
+			Body:      fmt.Sprintf("%04d ", i) + strings.Repeat("y", size),
+			CreatedAt: fmt.Sprintf("2026-01-01 00:%02d:00", i),
+		})
+	}
+	return cs
+}
+
+func TestBuildPrompt_SourceCommentsBudget(t *testing.T) {
+	in := agent.RunInput{Task: agent.Task{Title: "t"}, SourceComments: srcComments(50, "intake:ci", 10*1024)}
+	out := buildPrompt(in)
+	if len(out)+len(buildSystemPrompt(in)) > maxArgvElemBytes {
+		t.Fatalf("prompt is %d bytes", len(out))
+	}
+	if !strings.Contains(out, "older comments left out to fit the prompt") {
+		t.Fatal("missing left-out line")
+	}
+	// Newest first: the newest body is kept, the oldest is dropped.
+	if !strings.Contains(out, "0049 ") || strings.Contains(out, "0000 ") {
+		t.Fatal("expected newest comments kept and oldest dropped")
+	}
+}
+
+func TestBuildPrompt_HumanCommentSurvivesBudget(t *testing.T) {
+	cs := append([]agent.SourceComment{{Author: "alice", Body: "HUMAN-NOTE", CreatedAt: "2025-01-01 00:00:00"}}, srcComments(50, "intake:ci", 10*1024)...)
+	out := buildPrompt(agent.RunInput{Task: agent.Task{Title: "t"}, SourceComments: cs})
+	if !strings.Contains(out, "HUMAN-NOTE") {
+		t.Fatal("human comment dropped")
+	}
+	if strings.Index(out, "HUMAN-NOTE") > strings.Index(out, "0049 ") {
+		t.Fatal("human comments should come before automatic ones")
+	}
+}
+
+func TestBuildPrompt_SourceCommentRepeatAndShortening(t *testing.T) {
+	out := buildPrompt(agent.RunInput{Task: agent.Task{Title: "t"}, SourceComments: []agent.SourceComment{
+		{Author: "intake:ci", Body: "boom", CreatedAt: "2026-01-01 00:00:00", RepeatCount: 17, LastSeenAt: "2026-01-02 00:00:00"},
+		{Author: "bob", Body: strings.Repeat("é", 10*1024), CreatedAt: "2026-01-01 00:00:00"},
+	}})
+	if !strings.Contains(out, "seen 17 times, last at 2026-01-02 00:00:00") {
+		t.Fatal("repeat count missing")
+	}
+	if !strings.Contains(out, "[shortened: ") || !utf8.ValidString(out) {
+		t.Fatal("shortening marker missing or invalid UTF-8")
 	}
 }

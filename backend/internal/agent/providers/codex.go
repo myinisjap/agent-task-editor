@@ -321,7 +321,7 @@ func (r *CodexRunner) runAttempt(ctx context.Context, input agent.RunInput, logC
 	env, _ = CredentialEnv("codex_cli", env, input.AgentConfig.Env, CLIEnvOptions{})
 	env = withGitIdentityEnv(ctx, env, input)
 
-	if err := checkArgvLimits("codex", args); err != nil {
+	if err := checkArgvLimits("codex", args, input); err != nil {
 		return agent.Result{Status: "failed"}, resumeMissing, err
 	}
 	runBinary, runArgs, env, err := applyRuntime(input.Runtime, r.binary(), sanitizeArgs(args), env)

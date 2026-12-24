@@ -181,7 +181,7 @@ watchdog — see `docs/agents.md#cost-budgets`) or retry-budget exhaustion (see
 `agent_runs.escalation_reason` and returned on the run and on `GET /needs-me`
 items as `escalation_reason`): `agent_question`, `auth_required`,
 `repeated_failure`, `rework_loop`, `cost_budget`, `cost_unknown`,
-`provider_missing`, `config_invalid`, `runtime_prep`, `max_turns`, `transient_exhausted`,
+`provider_missing`, `config_invalid`, `runtime_prep`, `max_turns`, `prompt_too_large`, `transient_exhausted`,
 `no_outcome`, `rejected_transition`, `verify_error` or `change_set_partial`. The last is published for a multi-repo **parent** task when its change set merged only partly (`run_id` is empty; `message` lists merged and unmerged PRs); it is sent once per distinct partial state. Note that `request_human` is only one
 cause; the UI uses the code to pick the primary action (Reply for a question,
 Retry or a link to the relevant settings page otherwise).
@@ -614,14 +614,14 @@ application/json`:
   "label": "review-plan",
   "run_id": "uuid",
   "message": "Please review the schema changes.",
-  "url": "http://host:8080/tasks/uuid",
+  "url": "http://host:8080/tasks/tasks/uuid",
   "timestamp": "2026-08-27T12:00:00Z"
 }
 ```
 
 Optional fields (`label`, `run_id`, `message`, `url`) are omitted entirely
 when empty rather than sent as `""`. `url` is only present when
-`NOTIFY_BASE_URL` is configured — it is never guessed (e.g. from
+`NOTIFY_BASE_URL` is configured (the link is `<site>/tasks/tasks/<id>`) — it is never guessed (e.g. from
 `localhost`), since a link that only resolves on the server box is worse
 than no link.
 

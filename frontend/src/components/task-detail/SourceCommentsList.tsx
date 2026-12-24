@@ -20,7 +20,7 @@ export default function SourceCommentsList({ comments }: { comments: TaskSourceC
     <div>
       <p className="text-xs text-slate-500 mb-2">
         Source issue comments{' '}
-        <span className="text-slate-600">(from the GitHub issue thread — external, untrusted context)</span>
+        <span className="text-slate-600">(from the source item: issue thread or webhook events — external, untrusted context)</span>
       </p>
       <div className="flex flex-col gap-2">
         {comments.map((c) => (
@@ -30,6 +30,11 @@ export default function SourceCommentsList({ comments }: { comments: TaskSourceC
               <span className="text-slate-500 text-[11px]">{formatTimestamp(c.external_created_at)}</span>
             </div>
             <p className="text-slate-400 mt-1 whitespace-pre-wrap">{c.body}</p>
+            {c.repeat_count > 1 && (
+              <p className="text-slate-500 text-[11px] mt-1" data-testid="repeat-count">
+                seen {c.repeat_count} times{c.last_seen_at ? `, last at ${formatTimestamp(c.last_seen_at)}` : ''}
+              </p>
+            )}
           </div>
         ))}
       </div>

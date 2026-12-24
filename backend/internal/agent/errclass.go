@@ -54,6 +54,9 @@ const (
 	// structurally via the typed error, not text-sniffed, so it deliberately
 	// has no classPatterns entry below.
 	ClassCostBudget Classification = "cost_budget"
+	// ClassPromptTooLarge means the prompt is too big for the command line
+	// (see ErrPromptTooLarge): escalate to waiting_human, never retry.
+	ClassPromptTooLarge Classification = "prompt_too_large"
 )
 
 // classPattern is one match→classification rule: either a plain substring

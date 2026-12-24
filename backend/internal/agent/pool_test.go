@@ -2064,3 +2064,40 @@ func TestPool_HumanMoveBeforeOutcome_OutcomeNotApplied(t *testing.T) {
 		t.Errorf("expected lock cleared, got %q", *task.ActiveAgentRunID)
 	}
 }
+
+// TestPool_PromptTooLarge_EscalatesWithoutRetry: a provider returning
+// *agent.ErrPromptTooLarge escalates to waiting_human with the message on the
+// run notes, and is neither retried nor counted as a failure.
+func TestPool_PromptTooLarge_EscalatesWithoutRetry(t *testing.T) {
+	db := openAgentTestDB(t)
+	pub := &testPub{}
+	q := gen.New(db.SQL())
+	engine := workflow.New(db.SQL(), pub)
+	pool := agent.NewPool(1, db.SQL(), engine, pub)
+
+	wfs, _ := q.ListWorkflows(context.Background())
+	taskID, agCfgID, runID := seedJobFixtures(t, q, wfs[0].ID)
+	if err := q.SetTaskActiveRun(context.Background(), gen.SetTaskActiveRunParams{ActiveAgentRunID: &runID, ID: taskID}); err != nil {
+		t.Fatal(err)
+	}
+	provider := &mockProvider{
+		result: agent.Result{Status: "failed"},
+		err:    &agent.ErrPromptTooLarge{CLI: "claude", Bytes: 139 * 1024, Limit: 120 * 1024, BiggestPart: "source comments", BiggestBytes: 100 * 1024},
+	}
+	_, stop := startPool(t, pool)
+	pool.Submit(buildJobWithRetry(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider, 3, 30))
+	waitForStatus(t, q, runID, "waiting_human")
+	stop()
+
+	task, err := q.GetTask(context.Background(), taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.TransientRetryCount != 0 || task.ConsecutiveFailureCount != 0 {
+		t.Errorf("retry=%d failures=%d, want both 0", task.TransientRetryCount, task.ConsecutiveFailureCount)
+	}
+	run, _ := q.GetAgentRun(context.Background(), runID)
+	if run.Notes == nil || !strings.Contains(*run.Notes, "source comments") {
+		t.Errorf("notes = %v", run.Notes)
+	}
+}

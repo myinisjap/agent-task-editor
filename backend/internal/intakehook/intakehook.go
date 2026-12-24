@@ -200,6 +200,13 @@ func (s *Service) lockFor(id string) *sync.Mutex {
 	return l
 }
 
+const repeatOfTaskExternalID = "intake:repeat-of-task"
+
+func hashBody(b string) string {
+	h := sha256.Sum256([]byte(b))
+	return hex.EncodeToString(h[:])
+}
+
 // Receive creates a task for payload, or appends a source comment to the
 // open task a matching dedupe key points at.
 func (s *Service) Receive(ctx context.Context, ep gen.IntakeEndpoint, payload any) (Result, error) {
@@ -221,16 +228,37 @@ func (s *Service) Receive(ctx context.Context, ep gen.IntakeEndpoint, payload an
 		if len(body) > intake.MaxDescriptionLen {
 			body = body[:intake.MaxDescriptionLen]
 		}
-		c, err := s.q.CreateTaskSourceComment(ctx, gen.CreateTaskSourceCommentParams{
-			ID:                uuid.NewString(),
-			TaskID:            sh.ExistingTaskID,
-			ExternalID:        "intake:" + uuid.NewString(),
-			Author:            "intake:" + ep.Name,
-			Body:              body,
-			ExternalCreatedAt: storage.FormatTime(now),
-		})
-		if err != nil {
-			return Result{}, fmt.Errorf("append comment: %w", err)
+		// Same content as before is counted, not stored again: the external id
+		// is a hash of the body. A repeat of the event that created the task
+		// is counted on one marker comment.
+		extID := "intake:sha256:" + hashBody(body)
+		if t, terr := s.q.GetTask(ctx, sh.ExistingTaskID); terr == nil && t.Title == sh.Title && t.Description == sh.Description {
+			extID = repeatOfTaskExternalID
+			body = "Same event as the task description."
+		}
+		var c gen.TaskSourceComment
+		existing, gerr := s.q.GetTaskSourceCommentByExternalID(ctx, gen.GetTaskSourceCommentByExternalIDParams{TaskID: sh.ExistingTaskID, ExternalID: extID})
+		switch {
+		case gerr == nil:
+			seen := storage.FormatTime(now)
+			c, err = s.q.BumpTaskSourceCommentRepeat(ctx, gen.BumpTaskSourceCommentRepeatParams{LastSeenAt: &seen, ID: existing.ID})
+			if err != nil {
+				return Result{}, fmt.Errorf("count repeat: %w", err)
+			}
+		case errors.Is(gerr, sql.ErrNoRows):
+			c, err = s.q.CreateTaskSourceComment(ctx, gen.CreateTaskSourceCommentParams{
+				ID:                uuid.NewString(),
+				TaskID:            sh.ExistingTaskID,
+				ExternalID:        extID,
+				Author:            "intake:" + ep.Name,
+				Body:              body,
+				ExternalCreatedAt: storage.FormatTime(now),
+			})
+			if err != nil {
+				return Result{}, fmt.Errorf("append comment: %w", err)
+			}
+		default:
+			return Result{}, fmt.Errorf("look up comment: %w", gerr)
 		}
 		touch()
 		s.hub.Publish(wsevent.TypeTaskSourceCommentAdded, wsevent.TaskSourceCommentAdded{TaskID: sh.ExistingTaskID, CommentID: c.ID})

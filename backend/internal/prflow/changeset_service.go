@@ -3,6 +3,7 @@ package prflow
 import (
 	"context"
 	"errors"
+	"github.com/myinisjap/agent-task-editor/backend/internal/boardlink"
 	"log/slog"
 	"slices"
 	"strings"
@@ -95,8 +96,8 @@ func (s *Service) resolveChangeSet(ctx context.Context, task gen.Task) (view Cha
 		return n
 	}
 	view = ChangeSetView{ParentTitle: parent.Title, ParentShortID: shortID(parent.ID)}
-	if base := strings.TrimRight(strings.TrimSpace(s.cs.BoardBaseURL), "/"); base != "" {
-		view.ParentLink = base + "/tasks/" + parent.ID
+	if link := boardlink.TaskURL(s.cs.BoardBaseURL, parent.ID); link != "" {
+		view.ParentLink = link
 	}
 	members = append(members, parent)
 	view.Members = append(view.Members, ChangeSetMember{TaskID: parent.ID, Title: parent.Title, RepoName: repoName(parent.RepoID), PRURL: parent.PrUrl, IsParent: true, IsSelf: parent.ID == task.ID})

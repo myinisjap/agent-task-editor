@@ -598,10 +598,14 @@ const maxArgvElemBytes = 120 * 1024
 
 // checkArgvLimits fails early with a clear message when an argument is too
 // large to exec, instead of a cryptic "argument list too long".
-func checkArgvLimits(cli string, args []string) error {
+func checkArgvLimits(cli string, args []string, input agent.RunInput) error {
 	for _, a := range args {
 		if len(a) > maxArgvElemBytes {
-			return fmt.Errorf("%s prompt too large for the command line: argument is %d KiB, over the %d KiB limit (Linux caps one argument at 128 KiB); shorten the task description/notes/PR diff", cli, len(a)/1024, maxArgvElemBytes/1024)
+			e := &agent.ErrPromptTooLarge{CLI: cli, Bytes: len(a), Limit: maxArgvElemBytes, BiggestPart: "command-line argument", BiggestBytes: len(a)}
+			if p := biggestPromptPart(input); p.Bytes > 0 {
+				e.BiggestPart, e.BiggestBytes = p.Name, p.Bytes
+			}
+			return e
 		}
 	}
 	return nil
