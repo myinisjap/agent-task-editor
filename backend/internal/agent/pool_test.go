@@ -413,6 +413,8 @@ func TestPool_CompletedResult_TransitionsLabel(t *testing.T) {
 	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider))
 
 	waitForLabel(t, q, taskID, "review-plan")
+	waitForEvent(t, pub, "task.agent_started")
+	waitForEvent(t, pub, "task.agent_done")
 	stop()
 
 	// Task label should have been transitioned
@@ -478,6 +480,7 @@ func TestPool_ResolvedComments_MarkedResolved(t *testing.T) {
 	pool.Submit(buildJob(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider))
 
 	waitForLabel(t, q, taskID, "review-plan")
+	waitForEvent(t, pub, "task.review_comments_changed")
 	stop()
 
 	c, err := q.GetTaskReviewComment(context.Background(), gen.GetTaskReviewCommentParams{ID: commentID, TaskID: taskID})
@@ -697,6 +700,7 @@ func TestPool_FailureLoop_EscalatesAfterThreshold(t *testing.T) {
 	if task.ActiveAgentRunID == nil || *task.ActiveAgentRunID != runID {
 		t.Errorf("expected task still locked on run %s, got %v", runID, task.ActiveAgentRunID)
 	}
+	waitForEvent(t, pub, "task.needs_human")
 	stop()
 
 	if !pub.hasEvent("task.needs_human") {
@@ -1223,6 +1227,7 @@ func TestPool_TransientFailure_EscalatesAfterMaxRetries(t *testing.T) {
 	pool.Submit(buildJobWithRetry(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider, 1, 1))
 
 	waitForStatus(t, q, runID, "waiting_human")
+	waitForEvent(t, pub, "task.needs_human")
 	stop()
 
 	if !pub.hasEvent("task.needs_human") {
@@ -1438,6 +1443,8 @@ func TestPool_MaxTurns_EscalatesToWaitingHuman(t *testing.T) {
 	pool.Submit(buildJobWithRetry(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider, 3, 30))
 
 	waitForStatus(t, q, runID, "waiting_human")
+	waitForEvent(t, pub, "task.needs_human")
+	waitForEvent(t, pub, "task.agent_done")
 	stop()
 
 	if !pub.hasEvent("task.needs_human") {
@@ -1597,6 +1604,7 @@ func TestPool_PreStreamFailure_EscalatesAfterMaxRetries(t *testing.T) {
 	pool.Submit(buildJobWithRetry(runID, taskID, agCfgID, wfs[0].ID, t.TempDir(), provider, 1, 1))
 
 	waitForStatus(t, q, runID, "waiting_human")
+	waitForEvent(t, pub, "task.needs_human")
 	stop()
 
 	if !pub.hasEvent("task.needs_human") {

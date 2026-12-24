@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,20 +19,40 @@ import (
 // testPub (unavailable here since this file is package agent, not
 // agent_test, so it can reach the unexported runtimePrep seam below).
 type runtimeTestPub struct {
+	mu     sync.Mutex
 	events []string
 }
 
 func (p *runtimeTestPub) Publish(eventType string, _ any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.events = append(p.events, eventType)
 }
 
 func (p *runtimeTestPub) hasEvent(name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for _, e := range p.events {
 		if e == name {
 			return true
 		}
 	}
 	return false
+}
+
+// waitForRuntimeEvent is waitForEvent for runtimeTestPub: the pool publishes
+// events after writing the run status, so a test that has observed the status
+// must poll for the event rather than assert it immediately.
+func waitForRuntimeEvent(t *testing.T, pub *runtimeTestPub, name string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if pub.hasEvent(name) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s event", name)
 }
 
 // mockRunProvider returns a pre-configured Result immediately. Mirrors
@@ -271,6 +292,7 @@ func TestPoolPrepareRuntime_FailureEscalatesToWaitingHuman(t *testing.T) {
 	if task.ActiveAgentRunID == nil || *task.ActiveAgentRunID != runID {
 		t.Errorf("active_agent_run_id = %v, want locked on %q", task.ActiveAgentRunID, runID)
 	}
+	waitForRuntimeEvent(t, pub, "task.needs_human")
 	if !pub.hasEvent("task.needs_human") {
 		t.Error("expected task.needs_human event")
 	}
