@@ -90,4 +90,58 @@ describe('useInboxActions', () => {
     expect(result.current.previewProps(gate, undefined, undefined).error).toBe('nope')
     expect(onSuccess).not.toHaveBeenCalled()
   })
+
+  describe('drafts', () => {
+    const answer2 = { kind: 'needs_me', item: { task_id: 't3', reason: 'waiting_human', run_id: 'run2', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
+    const gateB = { kind: 'needs_me', item: { task_id: 'tB', task_title: 'B', label: 'review', reason: 'human_gate', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
+
+    it('a typed reply survives unmount and remount, but never shows on another run or task', () => {
+      const first = renderHook(() => useInboxActions())
+      act(() => first.result.current.previewProps(answer, undefined, undefined).setReply('my answer'))
+      first.unmount()
+      const second = renderHook(() => useInboxActions())
+      expect(second.result.current.previewProps(answer, undefined, undefined).reply).toBe('my answer')
+      expect(second.result.current.previewProps(answer2, undefined, undefined).reply).toBe('')
+      expect(second.result.current.previewProps(gateB, undefined, undefined).reply).toBe('')
+    })
+
+    it('a note draft is kept per task and open state comes back', () => {
+      const first = renderHook(() => useInboxActions())
+      act(() => {
+        first.result.current.openNote('t1')
+        first.result.current.previewProps(gate, undefined, undefined).setNote('fix it')
+      })
+      first.unmount()
+      const second = renderHook(() => useInboxActions())
+      expect(second.result.current.isNoteOpen('t1')).toBe(true)
+      expect(second.result.current.previewProps(gate, undefined, undefined).note).toBe('fix it')
+      expect(second.result.current.previewProps(gateB, undefined, undefined).note).toBe('')
+      expect(second.result.current.isNoteOpen('tB')).toBe(false)
+    })
+
+    it('a sent reply is cleared, a failed one is kept', async () => {
+      const { result } = renderHook(() => useInboxActions())
+      act(() => result.current.previewProps(answer, undefined, undefined).setReply('hello'))
+      m.reply.mockRejectedValueOnce(new Error('nope'))
+      await act(() => result.current.sendReply(answer))
+      expect(result.current.previewProps(answer, undefined, undefined).reply).toBe('hello')
+      await act(() => result.current.sendReply(answer))
+      expect(m.reply).toHaveBeenLastCalledWith('t3', 'run1', 'hello')
+      expect(result.current.previewProps(answer, undefined, undefined).reply).toBe('')
+    })
+
+    it('a failed send keeps the note and a successful one clears it', async () => {
+      const { result } = renderHook(() => useInboxActions())
+      act(() => {
+        result.current.openNote('t1')
+        result.current.previewProps(gate, undefined, undefined).setNote('fix')
+      })
+      m.reject.mockRejectedValueOnce(new Error('nope'))
+      await act(() => result.current.sendChanges(gate))
+      expect(result.current.previewProps(gate, undefined, undefined).note).toBe('fix')
+      await act(() => result.current.sendChanges(gate))
+      expect(result.current.previewProps(gate, undefined, undefined).note).toBe('')
+      expect(result.current.isNoteOpen('t1')).toBe(false)
+    })
+  })
 })

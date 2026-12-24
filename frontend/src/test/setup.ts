@@ -3,6 +3,8 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { useReviewDrafts } from '../stores/reviewDrafts'
+import { useDiffDrafts } from '../stores/diffDrafts'
 
 // Newer Node versions (22.4+) ship their own experimental global
 // `localStorage`/`sessionStorage` (see `node --help` -> `--webstorage`).
@@ -59,6 +61,9 @@ for (const target of [globalThis, window] as const) {
 // some setups — be explicit so component trees don't leak across tests.
 afterEach(() => {
   cleanup()
+  // In-memory draft stores outlive a test's component tree; reset them.
+  useReviewDrafts.setState({ notes: {}, noteOpen: {}, replies: {} })
+  useDiffDrafts.setState({ drafts: {} })
 })
 
 // Stub matchMedia so viewport probes (useIsMobile(), the scene's compact

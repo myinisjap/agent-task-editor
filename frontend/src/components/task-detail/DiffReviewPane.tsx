@@ -109,6 +109,7 @@ export default function DiffReviewPane({
         files={diffFiles}
         loading={diffLoading}
         comments={diffComments}
+        draftScope={taskId}
         onAddComment={onAddComment}
         onRemoveComment={onRemoveComment}
         onReopenComment={onReopenComment}

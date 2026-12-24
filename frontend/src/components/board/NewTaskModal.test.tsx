@@ -625,3 +625,75 @@ describe('NewTaskModal — repos that are not ready', () => {
     expect(select.value).toBe('')
   })
 })
+
+describe('NewTaskModal discard guard', () => {
+  beforeEach(() => {
+    reposListMock.mockReset().mockResolvedValue([repo({ id: 'repo-1', name: 'repo-one' })])
+    workflowsListMock.mockReset().mockResolvedValue([workflow({ id: 'wf-default', name: 'Default' })])
+    templatesListMock.mockReset().mockResolvedValue([])
+    createMock.mockReset().mockResolvedValue({ id: 't1', title: 'x', description: '', type: 'feature', label: 'not_ready', repo_id: 'repo-1', workflow_id: 'wf-default', created_at: '', updated_at: '' })
+    useTasksStore.setState({ tasks: [], loading: false, error: null })
+  })
+  const title = () => screen.findByPlaceholderText('Short task description')
+
+  it('closes on Escape without asking when nothing was typed', async () => {
+    const onClose = vi.fn()
+    render(<NewTaskModal onClose={onClose} />)
+    await title()
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks when text was typed; Keep editing keeps it, Esc on the prompt only closes the prompt', async () => {
+    const onClose = vi.fn()
+    render(<NewTaskModal onClose={onClose} />)
+    await userEvent.type(await title(), 'half done')
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Discard this task?' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Discard this task?' })).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('Short task description')).toHaveValue('half done')
+  })
+
+  it('Cancel asks too, and Discard closes', async () => {
+    const onClose = vi.fn()
+    render(<NewTaskModal onClose={onClose} />)
+    await userEvent.type(await title(), 'x')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks when a file is attached', async () => {
+    const onClose = vi.fn()
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:preview-1')
+    const { container } = render(<NewTaskModal onClose={onClose} />)
+    await title()
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(input, new File(['a'], 'a.png', { type: 'image/png' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Discard this task?' })).toBeInTheDocument()
+  })
+
+  it('a duplicate that is left unchanged closes without asking', async () => {
+    const onClose = vi.fn()
+    render(<NewTaskModal source={task()} onClose={onClose} />)
+    await title()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not ask after a successful create', async () => {
+    const onClose = vi.fn()
+    render(<NewTaskModal onClose={onClose} />)
+    await userEvent.type(await title(), 'Ship it')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog', { name: 'Discard this task?' })).not.toBeInTheDocument()
+  })
+})

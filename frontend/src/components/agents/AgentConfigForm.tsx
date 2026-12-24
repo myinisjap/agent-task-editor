@@ -1,4 +1,5 @@
 import { TriangleAlert, X } from 'lucide-react'
+import UnsavedMarker from '../shared/UnsavedMarker'
 import Icon from '../ui/Icon'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { Link } from 'react-router-dom'
@@ -50,6 +51,7 @@ export default function AgentConfigForm({
   onRetrySkills,
   allSkillsError,
   onRetryAllSkills,
+  dirty = false,
 }: {
   selected: AgentConfig | null
   form: FormState
@@ -78,6 +80,8 @@ export default function AgentConfigForm({
   skillsError?: string
   onRetrySkills?: () => void
   allSkillsError?: string
+  /** Unsaved edits: shows the "Unsaved changes" marker next to Update/Create. */
+  dirty?: boolean
   onRetryAllSkills?: () => void
 }) {
   const isEnabled = selected ? selected.enabled : true
@@ -646,6 +650,7 @@ export default function AgentConfigForm({
         >
           {saving ? 'Saving…' : selected ? 'Update' : 'Create'}
         </button>
+        {dirty && <span className="self-center"><UnsavedMarker /></span>}
         {selected && (
           <button
             onClick={onDelete}
@@ -658,11 +663,12 @@ export default function AgentConfigForm({
       </div>
 
       {selected && onRestored && (
-        <AgentHistoryPanel agentId={selected.id} onRestored={onRestored} reloadKey={historyReloadKey} />
+        <AgentHistoryPanel key={`history-${selected.id}`} agentId={selected.id} onRestored={onRestored} reloadKey={historyReloadKey} />
       )}
 
       {selected && onRestored && (
         <AgentExperimentPanel
+          key={`experiment-${selected.id}`}
           agentId={selected.id}
           config={selected}
           providerConfigs={providerConfigs}

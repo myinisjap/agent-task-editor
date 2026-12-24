@@ -4,6 +4,7 @@ import { useNeedsMeStore } from '../stores/needsMe'
 import { useInboxStore } from '../stores/inbox'
 import { useHealthStore } from '../stores/health'
 import { entryKey, entryTaskId, type InboxEntry } from './inbox'
+import { useReviewDrafts, replyKey } from '../stores/reviewDrafts'
 import { showError, showToast, showUndoToast } from '../stores/toast'
 import type { InboxPreviewProps } from '../components/inbox/InboxPreview'
 
@@ -18,9 +19,10 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const resume = useHealthStore((s) => s.resume)
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({})
-  const [notes, setNotes] = useState<Record<string, string>>({})
-  const [replies, setReplies] = useState<Record<string, string>>({})
+  // Drafts live in a store so they survive the popup closing (and never cross tasks/runs).
+  const { notes, noteOpen, replies } = useReviewDrafts()
+  const drafts = useReviewDrafts.getState
+  const replyKeyOf = (e: InboxEntry) => (e.kind === 'needs_me' ? replyKey(e.item.task_id, e.item.run_id) : '')
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const replyRef = useRef<HTMLTextAreaElement>(null)
 
@@ -59,16 +61,15 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
     const label = labelOf(e)
     return run(ek(e), async () => {
       await api.tasks.reject(id, (notes[id] ?? '').trim(), undefined, label)
-      setNotes((n) => ({ ...n, [id]: '' }))
-      setNoteOpen((o) => ({ ...o, [id]: false }))
+      drafts().clearNote(id)
     }, refreshAll, adv, true)
   }
   const sendReply = (e: InboxEntry, adv?: string) => {
     if (e.kind !== 'needs_me' || !e.item.run_id) return Promise.resolve(false)
     const { task_id: id, run_id } = e.item
     return run(ek(e), async () => {
-      await api.tasks.replyRun(id, run_id, (replies[id] ?? '').trim())
-      setReplies((r) => ({ ...r, [id]: '' }))
+      await api.tasks.replyRun(id, run_id, (replies[replyKey(id, run_id)] ?? '').trim())
+      drafts().clearReply(replyKey(id, run_id))
     }, refreshAll, adv)
   }
   const retry = (e: InboxEntry, adv?: string) => run(ek(e), () => api.tasks.rerun(idOf(e)), refreshAll, adv)
@@ -138,8 +139,8 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const [shouldAskKey, setShouldAskKey] = useState<string | null>(null)
   const [undoOpen, setUndoOpen] = useState<Record<string, boolean>>({})
 
-  const openNote = (taskId: string) => setNoteOpen((o) => ({ ...o, [taskId]: true }))
-  const closeNote = (taskId: string) => setNoteOpen((o) => ({ ...o, [taskId]: false }))
+  const openNote = (taskId: string) => drafts().setNoteOpen(taskId, true)
+  const closeNote = (taskId: string) => drafts().setNoteOpen(taskId, false)
   const isNoteOpen = (taskId: string) => !!noteOpen[taskId]
   const isBusy = (e: InboxEntry) => !!busy[ek(e)]
 
@@ -157,10 +158,10 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
       error: errors[key],
       noteOpen: !!noteOpen[id],
       note: notes[id] ?? '',
-      setNote: (v) => setNotes((n) => ({ ...n, [id]: v })),
-      setNoteOpen: (v) => setNoteOpen((o) => ({ ...o, [id]: v })),
-      reply: replies[id] ?? '',
-      setReply: (v) => setReplies((r) => ({ ...r, [id]: v })),
+      setNote: (v) => drafts().setNote(id, v),
+      setNoteOpen: (v) => drafts().setNoteOpen(id, v),
+      reply: replies[entry ? replyKeyOf(e) : ''] ?? '',
+      setReply: (v) => drafts().setReply(replyKeyOf(e), v),
       onApprove: () => void approve(e, advance),
       onReject: () => void sendChanges(e, advance),
       onReply: () => void sendReply(e, advance),
@@ -180,7 +181,7 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   }
 
   return {
-    noteRef, replyRef, previewProps, isBusy, noteText: (id: string) => notes[id] ?? '', replyText: (id: string) => replies[id] ?? '', errorFor: (e: InboxEntry) => errors[ek(e)] ?? '',
+    noteRef, replyRef, previewProps, isBusy, noteText: (id: string) => notes[id] ?? '', replyText: (e: InboxEntry) => replies[replyKeyOf(e)] ?? '', errorFor: (e: InboxEntry) => errors[ek(e)] ?? '',
 
     approve, sendChanges, sendReply, retry, dismissEffects, retryEffects, applySource, discardSource, resumeProvider, hold, undoApproval,
     reviewNow: hold,

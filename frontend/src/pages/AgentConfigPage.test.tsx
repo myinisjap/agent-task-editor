@@ -1,9 +1,9 @@
 // AgentConfigPage opens on an existing agent (or ?agent=<id>) rather than an
 // empty "New Agent Config" form; New and the zero-agent state show the form.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
+import { screen, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { renderWithDataRouter } from '../test/renderWithDataRouter'
 import AgentConfigPage from './AgentConfigPage'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
@@ -33,7 +33,7 @@ function setup(agents: AgentConfig[], url = '/pipeline/agents') {
   useAgentsStore.setState({ configs: agents, fetch: noop, fetchClaudeOptions: noop })
   useWorkflowStore.setState({ workflows: [], fetch: noop })
   useProviderConfigsStore.setState({ configs: [], fetch: noop })
-  return render(<MemoryRouter initialEntries={[url]}><AgentConfigPage /></MemoryRouter>)
+  return renderWithDataRouter(<AgentConfigPage />, { initialEntries: [url] })
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -235,5 +235,71 @@ describe('AgentConfigPage skills', () => {
     await userEvent.click(screen.getByRole('button', { name: /^create/i }))
     await waitFor(() => expect(create).toHaveBeenCalled())
     await waitFor(() => expect(setSkills).toHaveBeenCalledWith('new1', ['s1']))
+  })
+})
+
+describe('AgentConfigPage unsaved-changes guard', () => {
+  const ag = (id: string, name: string) => ({ ...mk(id, name), provider_config_id: 'pc1' }) as AgentConfig
+  const sidebarBtn = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+
+  async function open() {
+    const update = vi.fn().mockImplementation(async (id: string, body: Record<string, unknown>) => ({ config: { ...ag(id, 'x'), ...body } }))
+    const view = setup([ag('a1', 'alpha'), ag('a2', 'beta')])
+    useAgentsStore.setState({ update } as never)
+    await screen.findByText('Edit: alpha')
+    return { ...view, update }
+  }
+
+  it('does not ask when nothing changed, and shows no marker', async () => {
+    await open()
+    expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument()
+    await userEvent.click(sidebarBtn('beta'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByText('Edit: beta')).toBeInTheDocument()
+  })
+
+  it('asks before another agent is picked; Stay keeps the edit, Discard switches', async () => {
+    await open()
+    await userEvent.type(screen.getByDisplayValue('alpha'), '2')
+    expect(screen.getByTestId('dirty-indicator')).toHaveTextContent('Unsaved changes')
+    await userEvent.click(sidebarBtn('beta'))
+    expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(screen.getByDisplayValue('alpha2')).toBeInTheDocument()
+    await userEvent.click(sidebarBtn('beta'))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(await screen.findByText('Edit: beta')).toBeInTheDocument()
+    expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument()
+  })
+
+  it('asks before New and before a route change when dirty', async () => {
+    const { router } = await open()
+    await userEvent.type(screen.getByDisplayValue('alpha'), '2')
+    await userEvent.click(screen.getByRole('button', { name: '+ New' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(screen.getByText('Edit: alpha')).toBeInTheDocument()
+    await act(async () => { void router.navigate('/board') })
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('a successful save clears the marker and the prompt', async () => {
+    const { router, update } = await open()
+    await userEvent.type(screen.getByDisplayValue('alpha'), '2')
+    await userEvent.click(screen.getByRole('button', { name: /^update$/i }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument())
+    await act(async () => { await router.navigate('/board') })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/board')
+  })
+
+  it('asks when the New form has been filled in', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: '+ New' }))
+    await screen.findByText('New Agent Config')
+    await userEvent.type(screen.getAllByRole('textbox')[0], 'fresh')
+    await userEvent.click(sidebarBtn('alpha'))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

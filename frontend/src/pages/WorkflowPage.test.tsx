@@ -8,7 +8,8 @@
 // banner (and then Save would write A's YAML onto B). The tests below cover
 // the request-sequencing fix.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { renderWithDataRouter } from '../test/renderWithDataRouter'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import WorkflowPage from './WorkflowPage'
 import { ApiError, type Workflow } from '../api/client'
@@ -62,7 +63,7 @@ describe('NewWorkflowModal dialog semantics (#350)', () => {
   })
 
   async function openNewWorkflowModal() {
-    render(<WorkflowPage />)
+    renderWithDataRouter(<WorkflowPage />)
     const addButton = await screen.findByText('New Workflow')
     await userEvent.click(addButton)
     return screen.findByRole('dialog')
@@ -131,7 +132,7 @@ describe('stale load responses (#332)', () => {
   })
 
   async function selectAThenB() {
-    render(<WorkflowPage />)
+    renderWithDataRouter(<WorkflowPage />)
     const tabA = await screen.findByText('Workflow A')
     const tabB = await screen.findByText('Workflow B')
 
@@ -196,7 +197,7 @@ describe('stage conflicts from the server', () => {
   })
 
   async function save() {
-    render(<WorkflowPage />)
+    renderWithDataRouter(<WorkflowPage />)
     await waitFor(() => expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(YAML))
     await userEvent.click(await screen.findByText('Save'))
   }
@@ -223,5 +224,64 @@ describe('stage conflicts from the server', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove anyway' }))
     await waitFor(() => expect(workflowsUpdateYamlMock).toHaveBeenCalledTimes(2))
     expect(workflowsUpdateYamlMock).toHaveBeenLastCalledWith('wf-1', YAML, { confirmRemove: true })
+  })
+})
+
+describe('unsaved-changes guard', () => {
+  const WF_A = workflow({ id: 'wf-a', name: 'Workflow A' })
+  const WF_B = workflow({ id: 'wf-b', name: 'Workflow B' })
+  const YAML_A = `name: Workflow A\nlabels:\n  - name: todo\n    sort_order: 0\n  - name: done\n    sort_order: 1\n    is_terminal: true\ntransitions:\n  - from: todo\n    to: done\n`
+  const YAML_B = `name: Workflow B\nlabels:\n  - name: backlog\n    sort_order: 0\n  - name: shipped\n    sort_order: 1\n    is_terminal: true\ntransitions:\n  - from: backlog\n    to: shipped\n`
+
+  beforeEach(() => {
+    workflowsListMock.mockReset().mockResolvedValue([WF_A, WF_B])
+    workflowsGetMock.mockReset().mockImplementation((id: string) => Promise.resolve(id === 'wf-a' ? WF_A : WF_B))
+    workflowsUpdateYamlMock.mockReset().mockResolvedValue(WF_A)
+    authedRawFetchMock.mockReset().mockImplementation((url: string) =>
+      Promise.resolve({ ok: true, text: () => Promise.resolve(url.includes('wf-a') ? YAML_A : YAML_B) }),
+    )
+    useWorkflowStore.setState({ workflows: [], loading: false, selectedId: null })
+  })
+
+  async function loaded() {
+    const r = renderWithDataRouter(<WorkflowPage />)
+    const area = (await screen.findByPlaceholderText('Enter YAML…')) as HTMLTextAreaElement
+    await waitFor(() => expect(area.value).toBe(YAML_A))
+    return { ...r, area }
+  }
+
+  it('shows no marker or prompt when nothing changed', async () => {
+    await loaded()
+    expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Workflow B' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(YAML_B))
+  })
+
+  it('asks before switching workflow; Stay keeps the edit', async () => {
+    const { area } = await loaded()
+    await userEvent.type(area, '# note')
+    expect(screen.getByTestId('dirty-indicator')).toHaveTextContent('Unsaved changes')
+    await userEvent.click(screen.getByRole('button', { name: 'Workflow B' }))
+    expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(area.value).toBe(YAML_A + '# note')
+    await userEvent.click(screen.getByRole('button', { name: 'Workflow B' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(YAML_B))
+    expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument()
+  })
+
+  it('asks before a route change, and a save clears the marker', async () => {
+    const { area, router } = await loaded()
+    await userEvent.type(area, '# note')
+    await act(async () => { void router.navigate('/board') })
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument())
+    await act(async () => { await router.navigate('/board') })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/board')
   })
 })

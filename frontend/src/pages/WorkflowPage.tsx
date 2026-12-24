@@ -11,6 +11,8 @@ import { validateWorkflow, type WorkflowValidationError } from '../lib/validateW
 import HelpModal from '../components/shared/HelpModal'
 import { WorkflowHelp } from '../components/shared/pageHelp'
 import ModalShell from '../components/shared/ModalShell'
+import { useLeaveGuard } from '../lib/useLeaveGuard'
+import UnsavedMarker from '../components/shared/UnsavedMarker'
 
 // ── New-workflow modal ──────────────────────────────────────────────────────
 
@@ -132,12 +134,17 @@ export default function WorkflowPage() {
   // react to it (refs don't trigger re-renders). handleSave itself reads the
   // ref, not this, since state can lag inside an async handler.
   const [yamlLoadedId, setYamlLoadedId] = useState<string | null>(null)
+  // The YAML text as last loaded or saved; the editor is dirty when it differs.
+  const [loadedYaml, setLoadedYaml] = useState<string | null>(null)
+  const dirty = yamlLoadedId !== null && loadedYaml !== null && yaml !== loadedYaml
+  const guard = useLeaveGuard(dirty, { body: <p>Your edits to this workflow's YAML are not saved and will be lost.</p> })
 
   // Load a specific workflow's YAML + full data
   const loadWorkflow = (id: string) => {
     const req = ++loadReqRef.current
     loadedYamlIdRef.current = null
     setYamlLoadedId(null)
+    setLoadedYaml(null)
     setSelectedWorkflowIdLocal(id)
     setSelectedId(id)
     setYaml('')
@@ -165,6 +172,7 @@ export default function WorkflowPage() {
         if (req !== loadReqRef.current) return
         loadedYamlIdRef.current = id
         setYamlLoadedId(id)
+        setLoadedYaml(text)
         setYaml(text)
       })
       .catch((err: unknown) => {
@@ -232,10 +240,12 @@ export default function WorkflowPage() {
     setSaving(true)
     setSaved(false)
     const savedId = selectedWorkflowId
+    const savedYaml = yaml
     const req = loadReqRef.current
     try {
       await (confirmRemove ? api.workflows.updateYaml(savedId, yaml, { confirmRemove }) : api.workflows.updateYaml(savedId, yaml))
       if (req === loadReqRef.current) {
+        setLoadedYaml(savedYaml)
         setValidationErrors([])
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
@@ -260,7 +270,7 @@ export default function WorkflowPage() {
   const handleCreate = (wf: Workflow) => {
     setShowNewModal(false)
     fetchWorkflows().then(() => {
-      loadWorkflow(wf.id)
+      guard.confirm(() => loadWorkflow(wf.id))
     })
   }
 
@@ -273,7 +283,9 @@ export default function WorkflowPage() {
       // Navigate away from the deleted workflow
       const remaining = useWorkflowStore.getState().workflows
       const next = defaultWorkflow(remaining)
-      if (next) {
+      if (id !== selectedWorkflowId && dirty) {
+        // Deleted a different workflow: keep the open, edited one.
+      } else if (next) {
         loadWorkflow(next.id)
       } else {
         setSelectedWorkflowIdLocal(null)
@@ -291,6 +303,8 @@ export default function WorkflowPage() {
   const noWorkflows = workflows.length === 0
 
   return (
+    <>
+    {guard.dialog}
     <PageFrame
       title="Workflow"
       width="full"
@@ -301,6 +315,7 @@ export default function WorkflowPage() {
         <div className="flex items-center gap-3">
           {error && <span className="text-sm text-danger">{error}</span>}
           {saved && <span className="text-sm text-success inline-flex items-center gap-1"><Icon icon={Check} size="sm" />Saved</span>}
+          {dirty && <UnsavedMarker />}
           <Button
             variant="primary"
             onClick={() => void handleSave()}
@@ -321,7 +336,7 @@ export default function WorkflowPage() {
           workflows.map((wf) => (
             <div key={wf.id} className="relative flex items-center group">
               <button
-                onClick={() => loadWorkflow(wf.id)}
+                onClick={() => guard.confirm(() => loadWorkflow(wf.id))}
                 className={`px-3 py-1.5 text-sm rounded-md transition-colors whitespace-nowrap ${
                   wf.id === selectedWorkflowId
                     ? 'bg-accent text-on-accent font-medium'
@@ -455,5 +470,6 @@ export default function WorkflowPage() {
       )}
       </div>
     </PageFrame>
+    </>
   )
 }
