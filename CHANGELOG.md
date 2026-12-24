@@ -20,6 +20,7 @@ triggers the "Release" workflow the same way.
 ## [Unreleased]
 
 ### Added
+- **Stale saves are refused.** Agents, workflows (stages or YAML) and repos carry a `revision`; saving with an older one (`If-Match`) gets `409 stale_revision` and changes nothing, and the page keeps your edits and offers **Load the newer version** or **Save anyway**. A save without `If-Match` (MCP, scripts) works as before. New `PATCH /agents/{id}` changes only `enabled` and/or single labels: the Active switch, bulk enable/disable and the Pipeline stage checkboxes now use it, so they no longer save a half-typed draft or overwrite other fields, and an open agent form shows a bulk change. The task card's inline edit and the repo form send only the fields you changed.
 - **Retry clone.** A repo whose clone failed shows "Clone failed" with git's message and a Retry clone button, optionally with a corrected address (`POST /repos/{id}/clone/retry`, same address checks as creation; two retries at once start one clone).
 
 ### Fixed

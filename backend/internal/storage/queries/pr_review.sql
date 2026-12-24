@@ -47,7 +47,7 @@ SELECT * FROM repos WHERE pr_review_enabled != 0 AND clone_status = 'ready' AND 
 
 -- name: SetRepoPRReview :one
 UPDATE repos
-SET pr_review_enabled = ?, pr_review_author_assocs = ?, pr_review_label = ?, pr_review_skip_drafts = ?, pr_review_workflow_id = ?, pr_review_target_label = ?
+SET pr_review_enabled = ?, pr_review_author_assocs = ?, pr_review_label = ?, pr_review_skip_drafts = ?, pr_review_workflow_id = ?, pr_review_target_label = ?, revision = revision + 1
 WHERE id = ?
 RETURNING *;
 

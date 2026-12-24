@@ -51,6 +51,7 @@ func listNormalised(t *testing.T, r http.Handler) []map[string]any {
 		name := wf["name"].(string)
 		wf["id"] = name
 		wf["created_at"], wf["updated_at"] = ts, ts
+		delete(wf, "revision") // moves with every save; not part of the golden shape
 		if id, ok := wf["design_target_workflow_id"].(string); ok {
 			wf["design_target_workflow_id"] = names[id]
 		}

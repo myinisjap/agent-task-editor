@@ -1945,6 +1945,7 @@ components:
     Workflow:
       type: object
       properties:
+        revision:    { type: integer, readOnly: true, description: "Bumped by every config write; send it back as If-Match on save (see StaleRevision)." }
         id:          { type: string }
         name:        { type: string }
         description: { type: string }
@@ -2071,6 +2072,7 @@ components:
     AgentConfig:
       type: object
       properties:
+        revision:    { type: integer, readOnly: true, description: "Bumped by every config write; send it back as If-Match on save (see StaleRevision)." }
         current_version: { type: integer, nullable: true, description: "Latest version number in the config's version history (null when it has none yet). Create/update bodies accept an optional `note` recorded on the new version." }
         running_experiment:
           nullable: true
@@ -2328,6 +2330,7 @@ components:
     Repo:
       type: object
       properties:
+        revision:    { type: integer, readOnly: true, description: "Bumped by every config write; send it back as If-Match on save (see StaleRevision)." }
         id:          { type: string }
         name:        { type: string }
         path:        { type: string }
@@ -3569,6 +3572,15 @@ components:
       properties:
         error: { type: string }
       required: [error]
+
+    StaleRevision:
+      type: object
+      description: The save was made against an older revision of the record; nothing was saved.
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [stale_revision] }
+        current_revision: { type: integer }
+      required: [error, code, current_revision]
 
     # ---------------------------------------------------------------------
     # WebSocket events (GET /ws). Not REST responses: these schemas are the
@@ -6996,6 +7008,8 @@ paths:
       summary: Get a workflow with labels and transitions
       responses:
         "200":
+          headers:
+            ETag: { schema: { type: string }, description: "The workflow revision, quoted." }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Workflow" }
@@ -7004,6 +7018,11 @@ paths:
       description: >
         Stage renames: a label may carry `renamed_from: <old name>` (input only, never returned or exported) meaning it replaces that stored label. In the same transaction its tasks (archived too), agents' label lists, ask rules and rule proposals, PR feedback labels, design targets of other workflows and the repo, schedule and intake settings that resolve to this workflow follow the new name; history rows keep the old name. Agent labels are shared names: if another workflow still has the old name the agent keeps it and gains the new one. `renamed_from` must be a current stage, must not also be a label name in the request, and may be used once, else 400. A stage removed without a rename is refused with 409 while any task (archived included) is on it (`stage_has_tasks`), and with 409 `stage_has_references` while agents, ask rules, rule proposals or settings still point at it, unless `confirm_remove=true` (they are then left unchanged). A running agent on a renamed or removed stage gives 409 `stage_has_live_run`; an enabled agent that would end up sharing a label gives 409 `agent_label_conflict`. A refused or failed save changes nothing, including the name and description.
       parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: "Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check."
+          schema: { type: string }
         - name: confirm_remove
           in: query
           required: false
@@ -7014,12 +7033,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Workflow" }
-        "400": { description: Duplicate workflow name or invalid label color or autonomy block or autonomy block }
+        "400": { description: Duplicate workflow name or invalid label color or autonomy block or invalid If-Match }
         "409":
-          description: A stage change was refused; nothing was saved
+          description: A stale save (code stale_revision) or a refused stage change; nothing was saved
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkflowStageConflict" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/WorkflowStageConflict" }
+                  - { $ref: "#/components/schemas/StaleRevision" }
     delete:
       summary: Delete a workflow
       responses:
@@ -7042,6 +7064,8 @@ paths:
       responses:
         "200":
           description: A YAML document describing the workflow
+          headers:
+            ETag: { schema: { type: string }, description: "The workflow revision this text was exported at; send it as If-Match when saving." }
           content:
             application/yaml:
               schema: { type: string }
@@ -7059,6 +7083,11 @@ paths:
         - name: id
           in: path
           required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: false
+          description: "Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check."
           schema: { type: string }
         - name: confirm_remove
           in: query
@@ -7078,10 +7107,13 @@ paths:
         "400": { description: Invalid YAML, missing name, duplicate name, invalid label color or autonomy block, invalid design settings, a renamed or removed design gate, or an unknown agent_config }
         "404": { description: Workflow not found }
         "409":
-          description: A stage change was refused; nothing was saved
+          description: A stale save (code stale_revision) or a refused stage change; nothing was saved
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkflowStageConflict" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/WorkflowStageConflict" }
+                  - { $ref: "#/components/schemas/StaleRevision" }
 
   /agents:
     get:
@@ -7129,16 +7161,66 @@ paths:
       summary: Get an agent config
       responses:
         "200":
+          headers:
+            ETag: { schema: { type: string }, description: "The agent revision, quoted." }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentConfig" }
     put:
       summary: Update an agent config
+      description: >
+        Replaces the editable settings. `enabled` keeps its stored value when omitted. With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: "Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check."
+          schema: { type: string }
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentConfig" }
+        "404": { description: Agent config not found }
+        "409":
+          description: The agent changed since it was loaded; nothing was saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaleRevision" }
+    patch:
+      summary: Change only the enabled flag and/or add or remove labels
+      description: >
+        Small actions that must not need the full record or save a draft: the Active switch, bulk enable and ticking an agent on a stage. Labels are added or removed one by one against the stored list. Enabling sets X-Label-Conflict when another enabled agent shares a label (informational). If-Match is optional.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: "Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check."
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                add_labels: { type: array, items: { type: string } }
+                remove_labels: { type: array, items: { type: string } }
+      responses:
+        "200":
+          headers:
+            X-Label-Conflict: { schema: { type: string }, description: "Name of an enabled agent sharing a label, when enabling." }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentConfig" }
+        "400": { description: Empty body or invalid If-Match }
+        "404": { description: Agent config not found }
+        "409":
+          description: If-Match was sent and the agent changed since
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaleRevision" }
     delete:
       summary: Delete an agent config
       responses:
@@ -7503,6 +7585,8 @@ paths:
       summary: Get a repo
       responses:
         "200":
+          headers:
+            ETag: { schema: { type: string }, description: "The repo revision, quoted." }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Repo" }
@@ -7514,6 +7598,13 @@ paths:
         clears it (nullable).
         The path is only validated (inside REPO_BASE_DIR, a git repository)
         when it changes, so a repo whose clone failed can still be edited.
+        With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: "Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check."
+          schema: { type: string }
       requestBody:
         content:
           application/json:
@@ -7595,6 +7686,11 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Repo" }
         "404": { description: Repo not found }
+        "409":
+          description: The repo changed since it was loaded (stale_revision); nothing was saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaleRevision" }
     delete:
       summary: Remove a repo
       responses:

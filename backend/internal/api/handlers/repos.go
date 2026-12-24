@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +39,8 @@ type RepoEventPublisher interface {
 
 type ReposHandler struct {
 	q           *gen.Queries
-	repoBaseDir string // host-side base dir; paths under it are rewritten to /repos inside the container
+	db          *sql.DB // optional; enables the atomic revision check in Update
+	repoBaseDir string  // host-side base dir; paths under it are rewritten to /repos inside the container
 	pub         RepoEventPublisher
 	verifyTry   VerifyTryService
 	waker       DispatchWaker
@@ -50,6 +52,11 @@ type ReposHandler struct {
 func NewReposHandler(q *gen.Queries, repoBaseDir string, pub RepoEventPublisher) *ReposHandler {
 	return &ReposHandler{q: q, repoBaseDir: repoBaseDir, pub: pub, clones: map[string]*cloneJob{}}
 }
+
+// SetDB gives the handler the database so Update can run its writes in one
+// transaction behind the revision check (lock-then-compare). Without it Update
+// still checks If-Match, but not atomically.
+func (h *ReposHandler) SetDB(db *sql.DB) { h.db = db }
 
 // SetDispatchWaker wires the dispatcher wake used when a clone succeeds, so
 // tasks waiting on the repo start without waiting for the next tick.
@@ -88,6 +95,7 @@ func (h *ReposHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "repo not found")
 		return
 	}
+	setETag(w, repo.Revision)
 	JSON(w, http.StatusOK, newRepoResponse(repo))
 }
 
@@ -591,11 +599,19 @@ func withinBaseDir(path, base string) bool {
 
 func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	ifRev, hasIfRev, ok := parseIfMatchRevision(w, r)
+	if !ok {
+		return
+	}
 
 	// Fetch existing repo so we can fall back to its values for omitted fields.
 	existing, err := h.q.GetRepo(r.Context(), id)
 	if err != nil {
 		Err(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	if hasIfRev && existing.Revision != ifRev {
+		writeStaleRevision(w, "repo", existing.Revision)
 		return
 	}
 
@@ -883,7 +899,21 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	repo, err := h.q.UpdateRepo(r.Context(), gen.UpdateRepoParams{
+	tq := h.q
+	var tx *sql.Tx
+	if h.db != nil {
+		tx, err = h.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		tq = h.q.WithTx(tx)
+		if _, ok := lockCheckRepo(r.Context(), tq, w, id, ifRev, hasIfRev); !ok {
+			return
+		}
+	}
+	repo, err := tq.UpdateRepo(r.Context(), gen.UpdateRepoParams{
 		ID:                            id,
 		Name:                          name,
 		Path:                          path,
@@ -914,7 +944,7 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if designKit != existing.DesignKitPaths {
-		updated, err := h.q.SetRepoDesignKitPaths(r.Context(), gen.SetRepoDesignKitPathsParams{DesignKitPaths: designKit, ID: id})
+		updated, err := tq.SetRepoDesignKitPaths(r.Context(), gen.SetRepoDesignKitPathsParams{DesignKitPaths: designKit, ID: id})
 		if err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
@@ -929,7 +959,7 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 		reviewReplyResolve = boolToInt(*body.ReviewReplyResolveEnabled)
 	}
 	if reviewReply != existing.ReviewReplyEnabled || reviewReplyResolve != existing.ReviewReplyResolveEnabled {
-		if updated, err := h.q.SetRepoReviewReplySettings(r.Context(), gen.SetRepoReviewReplySettingsParams{
+		if updated, err := tq.SetRepoReviewReplySettings(r.Context(), gen.SetRepoReviewReplySettingsParams{
 			ReviewReplyEnabled:        reviewReply,
 			ReviewReplyResolveEnabled: reviewReplyResolve,
 			ID:                        id,
@@ -942,7 +972,13 @@ func (h *ReposHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.any() {
 		prParams.ID = repo.ID
-		if repo, err = h.q.SetRepoPRReview(r.Context(), prParams); err != nil {
+		if repo, err = tq.SetRepoPRReview(r.Context(), prParams); err != nil {
+			Err(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
 			Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}

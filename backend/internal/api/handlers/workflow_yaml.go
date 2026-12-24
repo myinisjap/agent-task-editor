@@ -187,6 +187,7 @@ func (h *WorkflowsHandler) ExportWorkflowYAML(w http.ResponseWriter, r *http.Req
 		Err(w, http.StatusInternalServerError, "yaml marshal error")
 		return
 	}
+	setETag(w, wf.Revision)
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", `attachment; filename="workflow.yaml"`)
 	_, _ = w.Write(data)
@@ -211,6 +212,10 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 
 	ctx := r.Context()
 	wfID := chi.URLParam(r, "id")
+	ifRev, hasIfRev, ok := parseIfMatchRevision(w, r)
+	if !ok {
+		return
+	}
 
 	current, err := h.q.GetWorkflow(ctx, wfID)
 	if err != nil {
@@ -280,6 +285,9 @@ func (h *WorkflowsHandler) UpdateWorkflowYAML(w http.ResponseWriter, r *http.Req
 	}
 	defer func() { _ = tx.Rollback() }()
 	tq := gen.New(tx)
+	if !lockCheckWorkflow(ctx, tq, w, wfID, ifRev, hasIfRev) {
+		return
+	}
 
 	// Inside the tx so a refused or failed save leaves name and description alone.
 	if _, err := tq.UpdateWorkflow(ctx, gen.UpdateWorkflowParams{ID: wfID, Name: in.Name, Description: in.Description}); err != nil {

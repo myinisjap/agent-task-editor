@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, type AgentConfig, type ModelList, type ClaudeOptions } from '../api/client'
+import { api, type WriteOpts, type AgentConfig, type ModelList, type ClaudeOptions } from '../api/client'
 
 type AgentsState = {
   configs: AgentConfig[]
@@ -13,7 +13,7 @@ type AgentsState = {
   fetchModels: (provider: string) => Promise<ModelList | null>
   fetchClaudeOptions: () => Promise<void>
   create: (payload: Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'enabled'>) => Promise<{ config: AgentConfig; labelConflict?: string }>
-  update: (id: string, payload: Omit<AgentConfig, 'id' | 'created_at' | 'updated_at'> & { enabled?: boolean; note?: string }) => Promise<{ config: AgentConfig; labelConflict?: string }>
+  update: (id: string, payload: Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'enabled'> & { enabled?: boolean; note?: string }, opts?: WriteOpts) => Promise<{ config: AgentConfig; labelConflict?: string }>
   delete: (id: string) => Promise<void>
 }
 
@@ -66,8 +66,8 @@ export const useAgentsStore = create<AgentsState>((set) => ({
     return result
   },
 
-  update: async (id, payload) => {
-    const result = await api.agents.update(id, payload)
+  update: async (id, payload, opts) => {
+    const result = await api.agents.update(id, payload, opts)
     await useAgentsStore.getState().fetch()
     return result
   },

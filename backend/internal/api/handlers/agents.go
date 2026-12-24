@@ -276,6 +276,7 @@ func (h *AgentsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "agent config not found")
 		return
 	}
+	setETag(w, cfg.Revision)
 	view := h.safeConfig(r, cfg)
 	view.RunningExperiment = h.runningSummary(r.Context(), cfg.ID)
 	JSON(w, http.StatusOK, view)
@@ -566,6 +567,10 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	ifRev, hasIfRev, ok := parseIfMatchRevision(w, r)
+	if !ok {
+		return
+	}
 	// Omitted keeps the stored list (never re-validated, so agents with an
 	// already-broken list can still be toggled); "" or [] clears it.
 	commandAllowlist, msg := normalizeCommandList("command_allowlist", body.CommandAllowlist, "")
@@ -741,6 +746,9 @@ func (h *AgentsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	tq := h.q.WithTx(tx)
+	if _, ok := lockCheckAgent(ctx, tq, w, existing.ID, ifRev, hasIfRev); !ok {
+		return
+	}
 	if err := ensureBaselineVersion(ctx, tq, existing); err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return

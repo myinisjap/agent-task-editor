@@ -112,3 +112,9 @@ task_label_history  — task_id, from_label, to_label, trigger, actor_id, note
 ```
 
 - `task_git.merge_cleanup_pending` / `merged_head_sha` (migration 113): ghsync's durable post-merge worktree/branch cleanup intent. `MarkTaskMergeCleanupPending` upserts it when a PR merge is seen, `ClearTaskMergeCleanupPending` clears it after cleanup, `ListPendingMergeCleanups` feeds the retry at the end of each ghsync sweep.
+
+## Record revisions (stale-save check)
+
+`agent_configs`, `workflows` and `repos` have a `revision` column (migration 119, listed in `sqlc.yaml`). **Every `UPDATE` of editable config on these tables must set `revision = revision + 1`** (`TestConfigUpdatesBumpRevision` enforces it). Exceptions: the `Lock*Row` queries and clone-status writes (`SetRepoCloneStatus`, `FailInterruptedClones`), which are not editable settings. Do not use triggers: `RETURNING` does not see their writes. A write to a child table that the workflow editor also writes (`workflow_labels`, e.g. autonomy step-down) must call `BumpWorkflowRevision`.
+
+Revision-checked handlers use lock-then-compare: the first statement in the tx is `Lock<Table>Row` (a no-op `UPDATE ... SET revision = revision`, which takes SQLite's write lock and avoids a stale read snapshot), then read the row, compare with `If-Match`, then write. This sidesteps sqlc's trouble with extra params in conditional WHERE clauses (ADR 0020). See `api/handlers/revision.go`.

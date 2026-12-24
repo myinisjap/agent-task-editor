@@ -38,9 +38,19 @@ SET name = ?, provider_config_id = ?, system_prompt = ?, labels = ?,
     subtasks_enabled = ?, max_subtasks = ?, max_cost_usd = ?, priority = ?,
     effort = ?, permission_mode = ?, fallback_provider_config_ids = ?, escalation_ladder = ?, cross_repo_subtasks_enabled = ?,
     review_fanout_enabled = ?, review_fanout_min_lines = ?, review_fanout_min_files = ?,
-    updated_at = CURRENT_TIMESTAMP
+    revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
+
+-- name: SetAgentConfigEnabled :one
+UPDATE agent_configs SET enabled = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2 RETURNING *;
+
+-- name: SetAgentConfigLabelsReturning :one
+UPDATE agent_configs SET labels = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2 RETURNING *;
+
+-- name: LockAgentConfigRow :execrows
+-- Takes SQLite's write lock as the first statement of a revision-checked write.
+UPDATE agent_configs SET revision = revision WHERE id = ?1;
 
 -- name: DeleteAgentConfig :exec
 DELETE FROM agent_configs WHERE id = ?;

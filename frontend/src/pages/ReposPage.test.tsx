@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReposPage from './ReposPage'
-import type { Repo, Workflow } from '../api/client'
+import { ApiError, type Repo, type Workflow } from '../api/client'
 
 const listMock = vi.fn()
 const createMock = vi.fn()
 const updateMock = vi.fn()
+const getMock = vi.fn()
 const deleteMock = vi.fn()
 const detectRuntimeMock = vi.fn()
 const ciCheckMock = vi.fn()
@@ -45,6 +46,7 @@ vi.mock('../api/client', async () => {
         list: (...args: unknown[]) => listMock(...args),
         create: (...args: unknown[]) => createMock(...args),
         update: (...args: unknown[]) => updateMock(...args),
+        get: (...args: unknown[]) => getMock(...args),
         delete: (...args: unknown[]) => deleteMock(...args),
         retryClone: (...args: unknown[]) => retryCloneMock(...args),
         lessons: (...args: unknown[]) => lessonsMock(...args),
@@ -354,7 +356,6 @@ describe('ReposPage — PR review', () => {
     expect(updateMock.mock.calls[0][1]).toMatchObject({
       pr_review_enabled: true,
       pr_review_label: 'agent-review',
-      pr_review_skip_drafts: true,
       pr_review_workflow_id: 'wf-pr',
       pr_review_target_label: 'pr-review',
       pr_review_author_assocs: ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR'],
@@ -527,5 +528,65 @@ describe('ReposPage — clone status', () => {
     expect(screen.getByText('Detect from repo')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Suggest verify command' })).toBeDisabled()
     expect(screen.getByLabelText('Verify command')).toBeEnabled()
+  })
+})
+
+describe('ReposPage — only changed fields, conflict check', () => {
+  async function openEditRepo() {
+    listMock.mockReset().mockResolvedValue([repo({ revision: 4, verify_command: 'make test' })])
+    workflowsListMock.mockReset().mockResolvedValue([workflow()])
+    skillsListMock.mockReset().mockResolvedValue([])
+    repoSkillsMock.mockReset().mockResolvedValue([])
+    updateMock.mockReset().mockResolvedValue(repo({ revision: 5 }))
+    getMock.mockReset()
+    render(<ReposPage />)
+    await screen.findByText('acme/widgets')
+    await userEvent.click(screen.getByText('Edit'))
+    await screen.findByTestId('pr-review-section')
+  }
+  const stale = () => new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: 8 })
+
+  it('sends only the changed field with the loaded revision', async () => {
+    await openEditRepo()
+    const name = screen.getByDisplayValue('acme/widgets')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'acme/gadgets')
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock).toHaveBeenCalledWith('repo-1', { name: 'acme/gadgets' }, { revision: 4 })
+  })
+
+  it('sends no request when nothing changed', async () => {
+    await openEditRepo()
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }))
+    await waitFor(() => expect(screen.queryByTestId('pr-review-section')).not.toBeInTheDocument())
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it('a 409 keeps the edit and Save anyway re-sends it with the current revision', async () => {
+    await openEditRepo()
+    updateMock.mockRejectedValueOnce(stale())
+    const name = screen.getByDisplayValue('acme/widgets')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'mine')
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }))
+    expect(await screen.findByText(/changed somewhere else/i)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('mine')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2))
+    expect(updateMock).toHaveBeenLastCalledWith('repo-1', { name: 'mine' }, { revision: 8 })
+  })
+
+  it('Load the newer version reopens the form with the stored repo', async () => {
+    await openEditRepo()
+    updateMock.mockRejectedValueOnce(stale())
+    getMock.mockResolvedValue(repo({ revision: 8, name: 'renamed-elsewhere' }))
+    const name = screen.getByDisplayValue('acme/widgets')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'mine')
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Load the newer version' }))
+    expect(await screen.findByDisplayValue('renamed-elsewhere')).toBeInTheDocument()
+    expect(screen.queryByText(/changed somewhere else/i)).not.toBeInTheDocument()
   })
 })
