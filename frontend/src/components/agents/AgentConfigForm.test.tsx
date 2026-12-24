@@ -3,11 +3,21 @@
 // cost-tracking/subtasks/session-resume capability warnings. Every provider
 // (claude, qwen_code, codex_cli, opencode) now has maxTurns support 'full',
 // so these tests assert the warning stays silent across the board.
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import AgentConfigForm, { type FormState } from './AgentConfigForm'
-import type { ProviderConfig } from '../../api/client'
+import type { AgentConfig, ProviderConfig } from '../../api/client'
+
+const apiMock = vi.hoisted(() => ({
+  versions: vi.fn(),
+  experiments: vi.fn(),
+  experiment: vi.fn(),
+}))
+vi.mock('../../api/client', async () => {
+  const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
+  return { ...actual, api: { ...actual.api, agents: { ...actual.api.agents, ...apiMock } } }
+})
 
 function baseForm(overrides: Partial<FormState> = {}): FormState {
   return {
@@ -381,5 +391,42 @@ describe('AgentConfigForm cross-repo subtasks checkbox', () => {
     expect(box.checked).toBe(false)
     fireEvent.click(box)
     expect(setForm).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AgentConfigForm history and experiment panels per agent', () => {
+  const agent = (id: string) => ({ id, name: id, current_version: 2, provider_config_id: 'pc-1' }) as unknown as AgentConfig
+  const snap = { system_prompt: 'old', provider_config_id: 'pc-1', effort: '', max_turns: 5 }
+  beforeEach(() => {
+    apiMock.versions.mockReset().mockResolvedValue([
+      { id: 'v2', version: 2, snapshot: snap, created_at: '2026-01-01T00:00:00Z' },
+      { id: 'v1', version: 1, snapshot: snap, created_at: '2026-01-01T00:00:00Z' },
+    ])
+    apiMock.experiments.mockReset().mockResolvedValue([])
+    apiMock.experiment.mockReset()
+  })
+  const ui = (a: AgentConfig) => (
+    <MemoryRouter>
+      <AgentConfigForm
+        selected={a} form={baseForm()} setForm={vi.fn()} availableLabels={[]}
+        providerConfigs={[providerConfig('pc-1', 'claude')]} claudeOptions={null}
+        saving={false} deleting={false} onSave={vi.fn()} onDelete={vi.fn()} onToggleEnabled={vi.fn()}
+        onRestored={vi.fn()}
+      />
+    </MemoryRouter>
+  )
+
+  it('drops an experiment draft and a pending restore when another agent is selected', async () => {
+    const { rerender } = render(ui(agent('a1')))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start experiment' }))
+    fireEvent.change(await screen.findByLabelText('Candidate system prompt'), { target: { value: 'for a1 only' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+    expect(screen.getByText(/Restore v1 as a new version/)).toBeInTheDocument()
+
+    rerender(ui(agent('a2')))
+    await waitFor(() => expect(apiMock.experiments).toHaveBeenCalledWith('a2'))
+    expect(screen.queryByLabelText('Candidate system prompt')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Restore v1 as a new version/)).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start experiment' })).toBeInTheDocument()
   })
 })

@@ -8,6 +8,7 @@ import type { PossibleDuplicate, Repo, Task, TaskTemplate, Workflow } from '../.
 import { useTasksStore } from '../../stores/tasks'
 import { PRIORITY_LEVELS } from '../../lib/priority'
 import ModalShell from '../shared/ModalShell'
+import ConfirmDialog from '../shared/ConfirmDialog'
 import MultiSelect from '../shared/MultiSelect'
 import { repoLocation } from '../../lib/repoLocation'
 import { repoNotReady, repoStatusSuffix } from '../repos/RepoCloneStatus'
@@ -102,6 +103,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
   // children created together with the task (one editor row per repo).
   const [relatedRepoIds, setRelatedRepoIds] = useState<string[]>([])
   const [repoNotice, setRepoNotice] = useState('')
+  const [confirmClose, setConfirmClose] = useState(false)
   const [createChildren, setCreateChildren] = useState(false)
   const [childDrafts, setChildDrafts] = useState<Record<string, { title: string; description: string }>>({})
   const titleRef = useRef<HTMLInputElement>(null)
@@ -305,13 +307,25 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
     handleFilesSelected(e.dataTransfer.files)
   }
 
+  // Something was typed or attached (relative to what a duplicate pre-fills).
+  const dirty =
+    title.trim() !== (source ? `${source.title} (copy)` : '').trim() ||
+    description.trim() !== (source?.description ?? '').trim() ||
+    type !== (source?.type ?? 'feature') ||
+    priority !== (source?.priority ?? 0) ||
+    attachments.length > 0 ||
+    Object.values(childDrafts).some((d) => d.title.trim() !== '' || d.description.trim() !== '')
+  // Esc, backdrop, × and Cancel all come through here; a successful create
+  // calls onClose directly and never asks.
+  const requestClose = () => (dirty && !submitting ? setConfirmClose(true) : onClose())
+
   function handleDragOver(e: React.DragEvent) {
     e.preventDefault()
   }
 
   return (
     <ModalShell
-      onClose={onClose}
+      onClose={requestClose}
       ariaLabel={source ? 'Duplicate Task' : 'New Task'}
       initialFocusRef={titleRef}
       className="bg-surface-raised border border-border rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[90vh] flex flex-col"
@@ -319,7 +333,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
       <div className="flex items-center justify-between px-5 py-4 border-b border-border">
         <h2 className="text-sm font-semibold text-fg">{source ? 'Duplicate Task' : 'New Task'}</h2>
         <button
-          onClick={onClose}
+          onClick={requestClose}
           className="text-fg-subtle hover:text-fg-muted transition-colors text-lg leading-none"
         >
           ×
@@ -664,7 +678,7 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
           <div className="flex-1" />
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="px-3 py-1.5 text-sm text-fg-muted hover:text-fg transition-colors"
           >
             Cancel
@@ -678,6 +692,18 @@ export default function NewTaskModal({ workflow, source, onClose }: Props) {
           </button>
         </div>
       </form>
+      {confirmClose && (
+        <ConfirmDialog
+          destructive
+          title="Discard this task?"
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={onClose}
+        >
+          <p>What you typed or attached is not saved and will be lost.</p>
+        </ConfirmDialog>
+      )}
     </ModalShell>
   )
 }

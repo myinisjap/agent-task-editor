@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type AgentConfig, type AgentConfigVersion } from '../../api/client'
 import { diffLines } from '../../lib/lineDiff'
 
@@ -36,6 +36,12 @@ export default function AgentHistoryPanel({
   onRestored: (config: AgentConfig) => void
   reloadKey?: number
 }) {
+  // An in-flight restore must not steer the page after the agent changed (panel remounted).
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const [versions, setVersions] = useState<AgentConfigVersion[]>([])
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -68,7 +74,7 @@ export default function AgentHistoryPanel({
     try {
       const config = await api.agents.restoreVersion(agentId, version)
       setConfirming(null)
-      onRestored(config)
+      if (alive.current) onRestored(config)
       setRefresh((n) => n + 1)
     } catch (e: any) {
       setRestoreError(e.message)

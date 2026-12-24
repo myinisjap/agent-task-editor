@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight, CornerDownRight, MessageSquare, X } from 'lucide-react'
 import Icon from '../ui/Icon'
 import { useState } from 'react'
+import { diffDraftKey, useDiffDrafts } from '../../stores/diffDrafts'
 import type { FileDiff, DiffLine } from '../../lib/parseDiff'
 import type { DiffComment } from '../../lib/diffComments'
 
@@ -43,6 +44,9 @@ type DiffLineRowProps = {
   isSelected: boolean
   hasComments: boolean
   isCommenting: boolean
+  /** Set on the last line of a range that has a stored, unsaved draft. */
+  draftRange?: string
+  onOpenDraft?: (range: string) => void
   onGutterMouseDown: (target: LineTarget) => void
   onGutterMouseEnter: (target: LineTarget) => void
   onOpenComment: (target: LineTarget) => void
@@ -53,6 +57,8 @@ function DiffLineRow({
   isSelected,
   hasComments,
   isCommenting,
+  draftRange,
+  onOpenDraft,
   onGutterMouseDown,
   onGutterMouseEnter,
   onOpenComment,
@@ -96,7 +102,23 @@ function DiffLineRow({
           prefix
         )}
       </td>
-      <td className="px-2 whitespace-pre-wrap break-all select-none">{line.content}</td>
+      <td className="px-2 whitespace-pre-wrap break-all select-none">
+        {line.content}
+        {draftRange && !isCommenting && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenDraft?.(draftRange)
+            }}
+            title="Unsaved comment draft — click to continue"
+            className="ml-2 px-1.5 rounded text-[10px] font-sans bg-amber-900/70 text-warning"
+          >
+            Draft
+          </button>
+        )}
+      </td>
     </tr>
   )
 }
@@ -172,12 +194,21 @@ function CommentChip({ comment, onRemove, onReopen }: CommentChipProps) {
 
 type CommentEditorProps = {
   onSave: (text: string) => void
+  /** Explicit discard (Cancel button): the draft is dropped. */
   onCancel: () => void
+  /** Escape: close the editor but keep the draft. */
+  onClose: () => void
   lineLabel: string
+  /** Where the draft is kept; null means it lives only while the editor is open. */
+  draftKey: string | null
 }
 
-function CommentEditor({ onSave, onCancel, lineLabel }: CommentEditorProps) {
-  const [text, setText] = useState('')
+function CommentEditor({ onSave, onCancel, onClose, lineLabel, draftKey }: CommentEditorProps) {
+  const [text, setText] = useState(() => (draftKey ? useDiffDrafts.getState().drafts[draftKey] ?? '' : ''))
+  const change = (v: string) => {
+    setText(v)
+    if (draftKey) useDiffDrafts.getState().setDraft(draftKey, v)
+  }
   return (
     <tr className="bg-surface-sunken">
       <td colSpan={4} className="px-3 py-2">
@@ -186,12 +217,12 @@ function CommentEditor({ onSave, onCancel, lineLabel }: CommentEditorProps) {
           <textarea
             autoFocus
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => change(e.target.value)}
             rows={2}
             placeholder="Leave feedback on this selection…"
             className="w-full text-xs bg-surface-raised border border-border rounded px-2 py-1.5 text-fg placeholder-slate-500 resize-none focus:outline-none focus:border-amber-500 font-sans"
             onKeyDown={(e) => {
-              if (e.key === 'Escape') onCancel()
+              if (e.key === 'Escape') onClose()
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault()
                 if (text.trim()) onSave(text.trim())
@@ -238,12 +269,13 @@ function countLines(file: FileDiff): number {
 type FileBlockProps = {
   file: FileDiff
   comments: DiffComment[]
+  draftScope?: string
   onAddComment?: (comment: DiffComment) => void
   onRemoveComment?: (id: string) => void
   onReopenComment?: (id: string) => void
 }
 
-function FileBlock({ file, comments, onAddComment, onRemoveComment, onReopenComment }: FileBlockProps) {
+function FileBlock({ file, comments, draftScope, onAddComment, onRemoveComment, onReopenComment }: FileBlockProps) {
   const lineCount = countLines(file)
   const [collapsed, setCollapsed] = useState(() => lineCount > AUTO_COLLAPSE_LINE_THRESHOLD)
   const [dragAnchor, setDragAnchor] = useState<LineTarget | null>(null)
@@ -254,6 +286,24 @@ function FileBlock({ file, comments, onAddComment, onRemoveComment, onReopenComm
   const displayPath = file.newPath || file.oldPath
 
   const fileComments = comments.filter((c) => c.filePath === displayPath)
+  const draftKeyFor = (range: string) => (draftScope ? diffDraftKey(draftScope, displayPath, range) : null)
+  const storedDrafts = useDiffDrafts((st) => st.drafts)
+  // Ranges in this file with a stored draft, keyed by their last line.
+  const draftRanges = new Map<string, string>()
+  if (draftScope) {
+    const prefix = diffDraftKey(draftScope, displayPath, '')
+    for (const k of Object.keys(storedDrafts)) {
+      if (!k.startsWith(prefix)) continue
+      const range = k.slice(prefix.length)
+      const [side, , to] = range.split(':')
+      draftRanges.set(`${side}:${to}`, range)
+    }
+  }
+  const openDraft = (range: string) => {
+    const [side, from, to] = range.split(':')
+    setSelection({ side: side as 'old' | 'new', from: Number(from), to: Number(to) })
+    setEditingKey(range)
+  }
 
   const handleGutterMouseDown = (target: LineTarget) => {
     setDragAnchor(target)
@@ -377,6 +427,8 @@ function FileBlock({ file, comments, onAddComment, onRemoveComment, onReopenComm
                       isSelected={isLineSelected(target)}
                       hasComments={commentsForLine(target).some((c) => c.status !== 'resolved')}
                       isCommenting={isLineCommenting(target)}
+                      draftRange={target ? draftRanges.get(`${target.side}:${target.line}`) : undefined}
+                      onOpenDraft={openDraft}
                       onGutterMouseDown={handleGutterMouseDown}
                       onGutterMouseEnter={handleGutterMouseEnter}
                       onOpenComment={openCommentEditorFor}
@@ -393,9 +445,17 @@ function FileBlock({ file, comments, onAddComment, onRemoveComment, onReopenComm
                       <CommentEditor
                         key={`${key}-editor`}
                         lineLabel={lineLabel}
-                        onCancel={() => setEditingKey(null)}
+                        draftKey={draftKeyFor(editingKey)}
+                        onClose={() => setEditingKey(null)}
+                        onCancel={() => {
+                          const k = draftKeyFor(editingKey)
+                          if (k) useDiffDrafts.getState().clearDraft(k)
+                          setEditingKey(null)
+                        }}
                         onSave={(text) => {
                           if (!selection) return
+                          const k = draftKeyFor(editingKey)
+                          if (k) useDiffDrafts.getState().clearDraft(k)
                           const quotedText = collectQuotedText(file, selection.side, selection.from, selection.to)
                           onAddComment?.({
                             // Temporary client-side id — the parent replaces it
@@ -459,12 +519,14 @@ type Props = {
   files: FileDiff[]
   loading?: boolean
   comments?: DiffComment[]
+  /** Task or design id. Half-written comments are kept per scope while the app is open; without it they are not kept. */
+  draftScope?: string
   onAddComment?: (comment: DiffComment) => void
   onRemoveComment?: (id: string) => void
   onReopenComment?: (id: string) => void
 }
 
-export default function FileDiffViewer({ files, loading, comments = [], onAddComment, onRemoveComment, onReopenComment }: Props) {
+export default function FileDiffViewer({ files, loading, comments = [], draftScope, onAddComment, onRemoveComment, onReopenComment }: Props) {
   if (loading) return <p className="text-xs text-fg-subtle">Loading diff…</p>
   if (files.length === 0) return <p className="text-xs text-fg-subtle">No changes</p>
 
@@ -491,6 +553,7 @@ export default function FileDiffViewer({ files, loading, comments = [], onAddCom
           key={f.newPath || f.oldPath}
           file={f}
           comments={comments}
+          draftScope={draftScope}
           onAddComment={onAddComment}
           onRemoveComment={onRemoveComment}
           onReopenComment={onReopenComment}

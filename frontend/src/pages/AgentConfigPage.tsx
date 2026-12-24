@@ -15,6 +15,7 @@ import { agentLabelNames } from '../lib/defaultWorkflow'
 import { parseAgentLabels } from '../lib/setupStatus'
 import HelpModal from '../components/shared/HelpModal'
 import { Button, PageFrame } from '../components/ui'
+import { useLeaveGuard } from '../lib/useLeaveGuard'
 import { AgentsHelp } from '../components/shared/pageHelp'
 
 // The form holds command lists as line text (one pattern per line), so an empty
@@ -96,6 +97,11 @@ export default function AgentConfigPage() {
   // store refreshes don't auto-select an agent over the empty form.
   const [creatingNew, setCreatingNew] = useState(false)
 
+  const dirty = selected
+    ? JSON.stringify(form) !== JSON.stringify(formFromAgent(selected)) || note.trim() !== '' || skillsDirty
+    : creatingNew && (JSON.stringify(form) !== JSON.stringify({ ...EMPTY, provider_config_id: form.provider_config_id }) || skillIds.length > 0)
+  const guard = useLeaveGuard(dirty, { body: <p>Your edits to this agent config are not saved and will be lost.</p> })
+
   // Keep the agent's current labels listed even if no workflow triggers an
   // agent there any more, so they stay visible and can be removed.
   const availableLabels = [...new Set([...agentLabelNames(workflows), ...parseAgentLabels(form.labels)])]
@@ -163,33 +169,7 @@ export default function AgentConfigPage() {
       loadAgentSkills(a.id)
     }
     setSelected(a)
-    setForm({
-      name: a.name,
-      provider_config_id: a.provider_config_id,
-      fallback_provider_config_ids: a.fallback_provider_config_ids ?? [],
-      escalation_ladder: a.escalation_ladder ?? [],
-      system_prompt: a.system_prompt,
-      labels: a.labels,
-      max_tokens: a.max_tokens,
-      timeout_secs: a.timeout_secs,
-      max_turns: a.max_turns,
-      priority: a.priority ?? 0,
-      max_retries: a.max_retries,
-      retry_backoff_secs: a.retry_backoff_secs,
-      resume_sessions: a.resume_sessions ?? true,
-      subtasks_enabled: a.subtasks_enabled ?? false,
-      cross_repo_subtasks_enabled: a.cross_repo_subtasks_enabled ?? false,
-      review_fanout_enabled: a.review_fanout_enabled ?? false,
-      review_fanout_min_lines: a.review_fanout_min_lines ?? 400,
-      review_fanout_min_files: a.review_fanout_min_files ?? 15,
-      max_subtasks: a.max_subtasks ?? 10,
-      max_cost_usd: a.max_cost_usd ?? 0,
-      effort: a.effort ?? '',
-      permission_mode: a.permission_mode ?? '',
-      enabled_plugins: a.enabled_plugins ?? '[]',
-      enabled_mcp_servers: a.enabled_mcp_servers ?? '[]',
-      ...listFormState(a),
-    })
+    setForm(formFromAgent(a))
   }
 
   function handleRestored(config: AgentConfig) {
@@ -405,6 +385,8 @@ export default function AgentConfigPage() {
   }
 
   return (
+    <>
+    {guard.dialog}
     <PageFrame
       title="Agents"
       testId="agents-page"
@@ -419,8 +401,8 @@ export default function AgentConfigPage() {
         <AgentSidebar
           agents={agents}
           selected={selected}
-          onSelect={selectAgent}
-          onNew={newAgent}
+          onSelect={(a) => guard.confirm(() => selectAgent(a))}
+          onNew={() => guard.confirm(newAgent)}
           multiMode={multiMode}
           setMultiMode={setMultiMode}
           multiSelected={multiSelected}
@@ -430,7 +412,7 @@ export default function AgentConfigPage() {
           showTemplates={showTemplates}
           setShowTemplates={setShowTemplates}
           creatingTemplate={creatingTemplate}
-          onApplyTemplate={applyTemplate}
+          onApplyTemplate={(t) => guard.confirm(() => void applyTemplate(t))}
           templateError={templateError}
           bulkError={bulkError}
           isOpen={sidebarOpen}
@@ -464,6 +446,7 @@ export default function AgentConfigPage() {
           onRetrySkills={() => selected && loadAgentSkills(selected.id)}
           allSkillsError={allSkillsError}
           onRetryAllSkills={loadAllSkills}
+          dirty={dirty}
         />
       </div>
 
@@ -488,7 +471,39 @@ export default function AgentConfigPage() {
         </HelpModal>
       )}
     </PageFrame>
+    </>
   )
+}
+
+// Form state as loaded from a stored agent; also the baseline for dirty checks.
+function formFromAgent(a: AgentConfig): FormState {
+  return {
+    name: a.name,
+    provider_config_id: a.provider_config_id,
+    fallback_provider_config_ids: a.fallback_provider_config_ids ?? [],
+    escalation_ladder: a.escalation_ladder ?? [],
+    system_prompt: a.system_prompt,
+    labels: a.labels,
+    max_tokens: a.max_tokens,
+    timeout_secs: a.timeout_secs,
+    max_turns: a.max_turns,
+    priority: a.priority ?? 0,
+    max_retries: a.max_retries,
+    retry_backoff_secs: a.retry_backoff_secs,
+    resume_sessions: a.resume_sessions ?? true,
+    subtasks_enabled: a.subtasks_enabled ?? false,
+    cross_repo_subtasks_enabled: a.cross_repo_subtasks_enabled ?? false,
+    review_fanout_enabled: a.review_fanout_enabled ?? false,
+    review_fanout_min_lines: a.review_fanout_min_lines ?? 400,
+    review_fanout_min_files: a.review_fanout_min_files ?? 15,
+    max_subtasks: a.max_subtasks ?? 10,
+    max_cost_usd: a.max_cost_usd ?? 0,
+    effort: a.effort ?? '',
+    permission_mode: a.permission_mode ?? '',
+    enabled_plugins: a.enabled_plugins ?? '[]',
+    enabled_mcp_servers: a.enabled_mcp_servers ?? '[]',
+    ...listFormState(a),
+  }
 }
 
 // Loads an agent's stored command lists into line text; an unreadable list

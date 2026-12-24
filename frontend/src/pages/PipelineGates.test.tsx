@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { fireEvent, screen } from '@testing-library/react'
+import { renderWithDataRouter } from '../test/renderWithDataRouter'
 
 
 const m = vi.hoisted(() => ({ mobile: false }))
@@ -34,7 +34,7 @@ import { useWorkflowStore } from '../stores/workflow'
 
 
 function renderAt(url = '/pipeline/overview') {
-  return render(<MemoryRouter initialEntries={[url]}><PipelineOverviewPage /></MemoryRouter>)
+  return renderWithDataRouter(<PipelineOverviewPage />, { initialEntries: [url] })
 }
 
 describe('Pipeline gates', () => {

@@ -45,6 +45,8 @@ On phones the page lists the gates under the graph (dial chip per gate); tapping
 
 The Pipeline Overview graph has an **Edit workflow** button. Edits are staged locally (an "Unsaved changes" indicator shows, with **Save** and **Discard** buttons) and nothing is written until you save. The YAML editor on the Workflow tab stays available as the Advanced view; both write the same model.
 
+**Unsaved edits are never dropped silently.** While the graph editor or the YAML tab has changes that are not saved, an "Unsaved changes" marker shows (YAML tab: next to Save). A sidebar or tab link, Back/Forward, choosing another workflow on the YAML tab, or a reload or closing the tab asks first ("Discard unsaved changes?": **Stay** or **Discard changes**; the dialog works with the keyboard and as a sheet on phones). Nothing is asked when nothing changed, and a successful save clears the marker.
+
 Supported edits:
 
 - **Add a label** (name and color) from the side panel; **rename** or **delete** the selected label. Renaming rewrites its transitions and moves everything that points at the stage (see [Renaming and removing stages](#renaming-and-removing-stages)); deleting also removes the transitions touching it. A label that currently has tasks cannot be deleted in the editor (the server refuses it too), but it can be renamed: the tasks move with it.
