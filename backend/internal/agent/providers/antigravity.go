@@ -26,7 +26,10 @@ import (
 //
 // Auth is the agent user's own Google sign-in (stored under ~/.gemini and/or
 // the system keyring) or GEMINI_API_KEY / AGY_ADC_AUTH /
-// GOOGLE_APPLICATION_CREDENTIALS. HOME is deliberately NOT overridden so the
+// GOOGLE_APPLICATION_CREDENTIALS. agy only uses GEMINI_API_KEY when settings carry
+// modelProvider "gemini"; see agent.AntigravityUseGeminiKey for the precedence
+// (config-env key wins; an inherited key only when no sign-in token exists;
+// ADC never). HOME is deliberately NOT overridden so the
 // login stays visible; per-run config goes through `--settings <file>`.
 type AntigravityRunner struct {
 	// BinaryPath of agy. Defaults to "agy" (resolved via PATH).
@@ -39,6 +42,9 @@ type AntigravityRunner struct {
 	BackendURL string
 	// PriceResolver prices the result event's tokens (agy reports no USD).
 	PriceResolver PriceResolver
+	// SignedIn overrides the agy sign-in token check (tests); nil uses
+	// agent.AntigravitySignedIn.
+	SignedIn func() bool
 }
 
 func (r *AntigravityRunner) binary() string {
@@ -103,8 +109,9 @@ func antigravityPermissionRule(pattern string) string {
 // modelProvider, orchestrator, agentMode, enableTerminalSandbox,
 // allowNonWorkspaceAccess, toolPermission, artifactReviewPolicy. MCP servers
 // are read only from ~/.gemini/config/mcp_config.json or a plugin's
-// mcp_config.json, so the sidecar is not wired; only `permissions` is emitted.
-func antigravitySettingsContent(allowlist, denylist []string, withMCP bool) ([]byte, error) {
+// mcp_config.json, so the sidecar is not wired; only `permissions` is emitted. modelProvider
+// (when non-empty) makes agy use GEMINI_API_KEY.
+func antigravitySettingsContent(allowlist, denylist []string, withMCP bool, modelProvider string) ([]byte, error) {
 	perms := map[string]any{}
 	allow := []string{}
 	for _, p := range allowlist {
@@ -130,6 +137,9 @@ func antigravitySettingsContent(allowlist, denylist []string, withMCP bool) ([]b
 	payload := map[string]any{}
 	if len(perms) > 0 {
 		payload["permissions"] = perms
+	}
+	if modelProvider != "" {
+		payload["modelProvider"] = modelProvider
 	}
 	return json.Marshal(payload)
 }
@@ -295,10 +305,20 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		defer mcpCfg.Cleanup()
 	}
 
+	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
+	env, _ = CredentialEnv("antigravity", env, input.AgentConfig.Env, CLIEnvOptions{})
+	signedIn := r.SignedIn
+	useKey := agent.AntigravityUseGeminiKey(input.AgentConfig.Env, env, signedIn)
+	modelProvider := ""
+	if useKey {
+		modelProvider = agent.AntigravityModelProviderGemini
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agy: using GEMINI_API_KEY (modelProvider=gemini)", At: time.Now()}
+	}
+
 	// Per-run settings dir (private; embeds the scoped sidecar token).
 	settingsPath := ""
-	if mcpCfg != nil || len(input.AgentConfig.CommandAllowlist) > 0 || len(input.AgentConfig.CommandDenylist) > 0 {
-		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpCfg != nil)
+	if mcpCfg != nil || len(input.AgentConfig.CommandAllowlist) > 0 || len(input.AgentConfig.CommandDenylist) > 0 || useKey {
+		content, err := antigravitySettingsContent(input.AgentConfig.CommandAllowlist, input.AgentConfig.CommandDenylist, mcpCfg != nil, modelProvider)
 		if err != nil {
 			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("build agy settings: %w", err)
 		}
@@ -335,8 +355,6 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		maxTurns = 50
 	}
 
-	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
-	env, _ = CredentialEnv("antigravity", env, input.AgentConfig.Env, CLIEnvOptions{})
 	env = withGitIdentityEnv(ctx, env, input)
 	env = withDesignEnv(env, input)
 	// Auto-updater off switch; must be exactly "true" ("1" still updates).

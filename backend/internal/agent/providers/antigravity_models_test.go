@@ -95,3 +95,13 @@ func TestListAntigravityModels_Failures(t *testing.T) {
 		})
 	}
 }
+
+func TestAntigravityModelsArgs(t *testing.T) {
+	if got := antigravityModelsArgs(false); !reflect.DeepEqual(got, []string{"--output-format", "json", "models"}) {
+		t.Errorf("got %v", got)
+	}
+	want := []string{"--settings", `{"modelProvider":"gemini"}`, "--output-format", "json", "models"}
+	if got := antigravityModelsArgs(true); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
