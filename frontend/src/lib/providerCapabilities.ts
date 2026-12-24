@@ -173,7 +173,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
     },
     costWatchdog: {
       support: 'partial',
-      note: "Mid-run kill switch from agy's per-step usage (each DONE agent_response step carries usage, verified on agy 1.6.3): the cumulative usage of this process's steps is priced by the configured model (agy reports no model at init), and crossing the effective budget stops the run and escalates to waiting_human. Estimate only. With no configured model, or an unpriced one, one log line says the limit can't be enforced and only the pre-dispatch guard applies.",
+      note: "Mid-run kill switch from agy's per-step usage (each DONE agent_response step carries usage, verified on agy 1.6.3): the cumulative usage of this process's steps is priced by the model agy reports in init.model when it has a price, else the configured model, and crossing the effective budget stops the run (the conversation id is kept for the resume) and escalates to waiting_human. Estimate only. If neither model is priced, one log line says the limit can't be enforced and only the pre-dispatch guard applies.",
     },
     imageAttachments: {
       support: 'partial',

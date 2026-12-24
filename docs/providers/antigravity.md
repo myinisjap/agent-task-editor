@@ -114,8 +114,7 @@ The parser also accepts the flat form and a nested `step_update` (`{"event":"ste
 
 ## Resume
 
-`--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (verified on agy 1.6.3; the
-parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
+`--conversation <id>`. The id is read from the top-level `conversation_id` of the `init` event (agy 1.6.3 puts it next to the nested `init` object, which also carries `init.model`; 1.5.21 had no model), then from `step_update.conversation_id`, then from the nested `result` id (which wins when present). A run stopped before `result` (steer, cancel, budget stop, max turns, timeout, truncated output) therefore keeps its id and the next run resumes it. If agy exits with
 `conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`).
 
 The chat terminal uses `agy --continue`, but only after the chat has received input. The marker is a file in the worktree's git dir, so it does not show in `git status`. An unused chat starts fresh, because agy's `--continue` falls back to a parent or child directory's conversation when the folder has none (verified on agy 1.5.22 and 1.6.3). Chats opened before this change start fresh once. The marker is set on the first Enter, so if that Enter only answered a startup prompt, a later reopen can still hit the fallback.
@@ -130,18 +129,18 @@ tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE t
 ## Cost and pricing
 
 agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens are priced against the pricing
-table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
+table by the model agy reports in `init.model` (agy 1.6.3; 1.5.21 reported none) when it has a price, else by the configured model, as for `qwen_code`; billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
 ship by default**: add a row for your model under *Settings → Pricing*, otherwise runs are flagged "cost unknown".
 
 ### Cost budget (mid-run)
 
 Each DONE `agent_response` step carries `usage`, so `max_cost_usd` is enforced **during** the run: the cumulative
 usage of this process's steps (each step counted once; cached tokens are a subset of input and priced at the cached
-rate, not double counted) is priced by the **configured model** (agy's init event reports no model). Crossing the
+rate, not double counted) is priced by the same model: `init.model` when priced, else the configured one. Crossing the
 warning ratio emits a `cost watchdog` warning; crossing the effective budget stops agy, records the tokens used so far,
 and escalates the task to `waiting_human`. A resumed conversation counts only the steps of the new process —
-`result.usage` is cumulative across resumes and is not used. With no configured model, or one without a price, one
-log line says the limit can't be enforced and only the pre-dispatch guard applies.
+`result.usage` is cumulative across resumes and is not used. A budget stop keeps the conversation id, so the next run
+resumes it. When neither the reported nor the configured model has a price, one log line says the limit can't be enforced and only the pre-dispatch guard applies.
 
 ## Quota and errors
 

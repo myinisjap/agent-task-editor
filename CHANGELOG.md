@@ -23,9 +23,13 @@ triggers the "Release" workflow the same way.
 
 - **Antigravity: the mid-run cost limit is now enforced from agy's per-step token usage.** Warning and kill-switch (escalating to `waiting_human`) work as for claude/qwen, priced by the configured model; with no/unpriced model the limit cannot be enforced mid-run and only the pre-dispatch guard applies.
 
+- **Antigravity prices runs and the mid-run cost limit by the model agy reports** (`init.model`, agy 1.6.3), as qwen does: the reported model is used when it has a price, else the configured one. A run with no configured model is now priced and its cost limit enforced.
+
 - **Antigravity (agy) task runs get the task-editor MCP tools** (`signal_complete`, `request_human`, `update_task_notes`, `resolve_comment`, `create_subtask`, ...) via a per-run, git-excluded workspace `.agents/mcp_config.json`. The `OUTCOME:` marker is kept as a fallback, and a repo-tracked `.agents/mcp_config.json` is left untouched.
 
 ### Fixed
+
+- **Antigravity: runs stopped before agy's `result` event (steer, cancel, budget, max turns, timeout) keep the conversation id**, so the next run resumes it. The parser now reads the top-level `conversation_id` of the `init` event, with `step_update.conversation_id` as a fallback.
 
 - **Antigravity chats resume their conversation when reopened.** After a restart or CLI exit the chat terminal starts agy with `--continue`, but only if that chat has received input before, so an unused chat never picks up a parent folder's conversation. Chats opened before this release start fresh once.
 

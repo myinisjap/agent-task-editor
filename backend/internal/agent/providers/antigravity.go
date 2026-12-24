@@ -40,7 +40,8 @@ type AntigravityRunner struct {
 	UploadDir string
 	// BackendURL lets create_subtask post to the backend REST API.
 	BackendURL string
-	// PriceResolver prices the result event's tokens (agy reports no USD).
+	// PriceResolver prices the run's tokens (agy reports no USD) and the
+	// mid-run cost watchdog.
 	PriceResolver PriceResolver
 	// SignedIn overrides the agy sign-in token check (tests); nil uses
 	// agent.AntigravitySignedIn.
@@ -442,8 +443,9 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		stderrTruncated bool
 	)
 	// Mid-run cost watchdog fed from per-step usage (see cost_watchdog.go).
-	// Priced by the configured model: agy's init event reports none. Only
-	// touched from the stdout goroutine.
+	// Priced by the model agy reports in init.model (agy 1.6.3) when it has a
+	// price, else the configured model. Only touched from the stdout
+	// goroutine until wg.Wait.
 	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, input.AgentConfig.Model)
 	wg.Add(2)
 
@@ -491,6 +493,11 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			}
 			if ev.Model != "" {
 				model = ev.Model
+				// agy 1.6.3 reports init.model: price the watchdog by it, as
+				// qwen does (see pickPricedModel).
+				if watchdog.observeReportedModel(context.Background(), ev.Model) {
+					wdLogs = append(wdLogs, watchdog.unpricedMessage())
+				}
 			}
 			if ev.IsResult {
 				resultStatus = ev.Status
@@ -608,12 +615,11 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	missing := agyAttemptFlags{resumeMissing: resumeMissing, effortRejected: effortRejected, effortAvailable: effortAvailable, effortParsed: effortParsed}
 	mu.Unlock()
 
+	// Same choice as the watchdog: the reported model (init.model) when it
+	// has a price, else the configured one (see pickPricedModel).
+	pricedModel := pickPricedModel(context.WithoutCancel(ctx), r.PriceResolver, usedModel, input.AgentConfig.Model)
 	priceRun := func(res *agent.Result) {
-		m := input.AgentConfig.Model
-		if m == "" {
-			m = usedModel
-		}
-		applyUsageWithCost(context.WithoutCancel(ctx), res, finalUsage, r.PriceResolver, m)
+		applyUsageWithCost(context.WithoutCancel(ctx), res, finalUsage, r.PriceResolver, pricedModel)
 		res.TurnsUsed = steps
 		res.CostWarned = finalCostWarned
 	}
@@ -627,8 +633,8 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		// The watchdog killed the process; the non-zero exit is ours.
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agy run stopped: mid-run cost budget exceeded", At: time.Now()}
 		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: true}
-		applyUsageWithCost(context.WithoutCancel(ctx), &res, finalCostExceededUse, r.PriceResolver, input.AgentConfig.Model)
-		res.PricedModel = input.AgentConfig.Model
+		applyUsageWithCost(context.WithoutCancel(ctx), &res, finalCostExceededUse, r.PriceResolver, pricedModel)
+		res.PricedModel = pricedModel
 		res.TurnsUsed = steps
 		return res, missing, finalCostExceeded
 	}

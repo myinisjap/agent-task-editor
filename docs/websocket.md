@@ -196,7 +196,7 @@ A task's cumulative recorded cost crossed the configurable early-warning
 threshold (default 80%, `GET`/`PUT /api/v1/settings/cost-warning`) of its
 effective cost budget (`max_cost_usd`) — ahead of the hard budget guard at
 100% (see `docs/agents.md#cost-budgets`). Fired from two places: a
-provider's mid-run cost watchdog (`claude`, `qwen_code` when priced) while a
+provider's mid-run cost watchdog (`claude`, `qwen_code`, `antigravity` when priced) while a
 run is still in flight, or the dispatcher's pre-dispatch check for any
 provider when a new run is about to start on a task already past the
 threshold. `run_id` is only present for the mid-run variant. Fires at most

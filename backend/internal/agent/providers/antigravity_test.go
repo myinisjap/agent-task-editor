@@ -439,6 +439,97 @@ func TestAntigravityRunner_EffortNoLoop(t *testing.T) {
 	}
 }
 
+const agyRealInit = `{"event":"init","conversation_id":"37ca5c5b-0000-4000-8000-000000000001","init":{"model":"gemini-4-neon","cwd":"/w","tools":["read_file"]}}`
+
+func TestParseAgy_RealInitShape(t *testing.T) {
+	ev := classifyAgyJSON(agyRealInit)
+	if ev.SessionID != "37ca5c5b-0000-4000-8000-000000000001" || ev.Model != "gemini-4-neon" {
+		t.Fatalf("ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"type":"init","conversation_id":"conv-1","model":"m"}`)
+	if ev.SessionID != "conv-1" || ev.Model != "m" {
+		t.Fatalf("flat ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","conversation_id":"c2","step_update":{"step_type":"tool","state":"ACTIVE"}}`)
+	if ev.SessionID != "c2" {
+		t.Fatalf("step ev = %+v", ev)
+	}
+	ev = classifyAgyJSON(`{"event":"step_update","step_update":{"id":"s1","step_type":"tool","state":"DONE"}}`)
+	if ev.SessionID != "" {
+		t.Fatalf("step id leaked as session: %+v", ev)
+	}
+}
+
+func TestAntigravityRunner_MaxTurnsKeepsSessionID(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("echo '" + agyRealInit + "'\n")
+	for i := 0; i < 10; i++ {
+		sb.WriteString(`echo '{"type":"step_update","step_id":"` + string(rune('a'+i)) + `","step_type":"run_command","status":"DONE"}'` + "\n")
+	}
+	sb.WriteString("sleep 30\n")
+	bin, _ := writeFakeAgy(t, sb.String())
+	in := agyInput(t)
+	in.AgentConfig.MaxTurns = 3
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin}, in)
+	var mt *agent.ErrMaxTurns
+	if !asErr(err, &mt) {
+		t.Fatalf("err = %v", err)
+	}
+	if res.SessionID != "37ca5c5b-0000-4000-8000-000000000001" {
+		t.Errorf("session id = %q", res.SessionID)
+	}
+}
+
+func TestAntigravityRunner_CancelKeepsSessionID(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo '"+agyRealInit+"'\nsleep 30\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	logCh := make(chan agent.LogEntry, 1024)
+	go func() {
+		for e := range logCh {
+			if strings.Contains(e.Content, "37ca5c5b") {
+				cancel()
+			}
+		}
+	}()
+	res, _ := (&AntigravityRunner{BinaryPath: bin}).Run(ctx, agyInput(t), logCh)
+	close(logCh)
+	if res.SessionID != "37ca5c5b-0000-4000-8000-000000000001" {
+		t.Errorf("session id = %q", res.SessionID)
+	}
+}
+
+// modelPriceResolver prices only the named model.
+type modelPriceResolver struct{ model string }
+
+func (m modelPriceResolver) Price(_ context.Context, model string) (float64, float64, bool) {
+	if model == m.model {
+		return 10, 20, true
+	}
+	return 0, 0, false
+}
+
+const agyBigUsageStep = `{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":1000000,"output_tokens":1000,"cache_read_tokens":0}}}`
+
+func TestAntigravityRunner_BudgetKillKeepsSessionID(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo '"+agyRealInit+"'\necho '"+agyBigUsageStep+"'\nsleep 30\n")
+	in := agyInput(t)
+	in.AgentConfig.Model = "" // priced by the model agy reports in init.model
+	in.CostBudgetUSD = 0.01
+	start := time.Now()
+	res, err := runAgy(t, &AntigravityRunner{BinaryPath: bin, PriceResolver: modelPriceResolver{"gemini-4-neon"}}, in)
+	var ce *agent.ErrCostBudgetExceeded
+	if !asErr(err, &ce) {
+		t.Fatalf("err = %v, res = %+v", err, res)
+	}
+	if time.Since(start) > 15*time.Second {
+		t.Errorf("kill was not prompt: %v", time.Since(start))
+	}
+	if res.SessionID != "37ca5c5b-0000-4000-8000-000000000001" || res.CostUSD <= 0 || res.Status != "failed" {
+		t.Errorf("res = %+v", res)
+	}
+}
+
 type agyCachedResolver struct{ fakePriceResolver }
 
 func (agyCachedResolver) CachedInputPrice(context.Context, string) (float64, bool) { return 1, true }
@@ -510,6 +601,27 @@ func TestAntigravityRunner_CostWatchdogSubtractsPriorSpend(t *testing.T) {
 	}
 	if res.InputTokens != 100000 || math.Abs(res.CostUSD-agyStepCost) > 1e-9 {
 		t.Errorf("res = %+v", res)
+	}
+}
+
+func TestAntigravityRunner_BudgetUnpricedModelNoKill(t *testing.T) {
+	bin, _ := writeFakeAgy(t, "echo '"+agyRealInit+"'\necho '"+agyBigUsageStep+"'\n")
+	in := agyInput(t)
+	in.CostBudgetUSD = 0.01
+	logCh := make(chan agent.LogEntry, 1024)
+	res, err := (&AntigravityRunner{BinaryPath: bin, PriceResolver: modelPriceResolver{"other"}}).Run(context.Background(), in, logCh)
+	close(logCh)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	found := false
+	for e := range logCh {
+		if strings.Contains(e.Content, "cost watchdog: no price for model") {
+			found = true
+		}
+	}
+	if !found || res.SessionID == "" {
+		t.Errorf("found=%v res=%+v", found, res)
 	}
 }
 
