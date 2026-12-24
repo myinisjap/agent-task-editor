@@ -261,7 +261,11 @@ func agyChatMarkerPath(workDir, chatID string) string {
 			return ""
 		}
 	}
-	return filepath.Join(d, "ate-chat-agy-used-"+chatID)
+	name := "ate-chat-agy-used-" + chatID
+	if !filepath.IsLocal(name) || strings.Contains(name, "..") {
+		return ""
+	}
+	return filepath.Join(d, name)
 }
 
 // agyChatUsed reports whether the chat's agy has received input. Unknown is false.
