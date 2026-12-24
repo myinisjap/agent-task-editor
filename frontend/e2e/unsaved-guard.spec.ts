@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 // Leave guard on the YAML tab: an edit makes a sidebar/tab link ask first;
 // Stay keeps the page and the text, Discard leaves.
 test.describe('unsaved changes guard', () => {
-  test('YAML tab asks before a link drops an edit', async ({ page }) => {
+  test('YAML tab asks before a link drops an edit', async ({ page }, testInfo) => {
     await page.goto('pipeline/workflow')
 
     // Readiness: the YAML has loaded (Save only enables once it has).
@@ -18,8 +18,9 @@ test.describe('unsaved changes guard', () => {
     await expect(page.getByTestId('dirty-indicator')).toBeVisible()
     const edited = await yaml.inputValue()
 
-    // Whichever nav is visible (sidebar on desktop, bottom tab bar on phones).
-    const board = page.getByRole('link', { name: 'Board' })
+    // On phones the off-canvas sidebar also holds a Board link, so use the bottom bar there.
+    const nav = testInfo.project.name === 'mobile-chrome' ? page.getByRole('navigation', { name: 'Primary' }) : page
+    const board = nav.getByRole('link', { name: 'Board' })
 
     await board.click()
     const dialog = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
