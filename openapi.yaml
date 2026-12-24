@@ -620,7 +620,7 @@ components:
       description: >-
         Deterministic summary shown above the diff when a task is waiting on a
         human. No LLM is involved; flags are advisory and never approve anything.
-      required: [human_gate, changed, risk_flags, verification, runs, agent_summary, diff_available, truncated, computed_at]
+      required: [human_gate, changed, risk_flags, verification, runs, agent_summary, diff_available, head_sha, truncated, computed_at]
       properties:
         human_gate:
           type: boolean
@@ -681,6 +681,9 @@ components:
             agent_name: { type: string }
             text: { type: string }
             truncated: { type: boolean }
+        head_sha:
+          type: string
+          description: Branch head commit the brief was computed for. Empty when no diff is available.
         diff_available:
           type: boolean
           description: False when the task has no branch or it cannot be resolved.
@@ -5267,6 +5270,12 @@ paths:
                 expected_label:
                   type: string
                   description: Optional. Refuse with 409 if the task is no longer on this label.
+                expected_head:
+                  type: string
+                  description: >
+                    Optional. The branch head commit (`head_sha` of the diff or
+                    review brief) the caller reviewed. Refuse with 409 when the
+                    branch is now elsewhere. Ignored for tasks without a branch.
       responses:
         "200":
           content:
@@ -5281,7 +5290,10 @@ paths:
             An agent run on this task is `pending` (claimed but not yet
             started) or `running`. Cancel the run before approving.
             Also returned when `expected_label` was given and the task is no
-            longer on it (nothing changed).
+            longer on it (nothing changed). Also returned when `expected_head`
+            was given and the branch moved (`code: head_moved`, with
+            `expected_head` and `current_head`) or was removed
+            (`code: branch_gone`); nothing changed.
 
   /tasks/{id}/reject:
      post:
@@ -5466,6 +5478,41 @@ paths:
                 properties:
                   branch: { type: string }
                   diff:   { type: string }
+                  head_sha:
+                    type: string
+                    description: Commit the diff was computed against. Empty when the task has no branch.
+                required: [branch, diff, head_sha]
+        "410":
+          description: The branch no longer exists (the task was probably merged).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [branch_gone] }
+                  pr_url: { type: string, nullable: true }
+                required: [error, code]
+
+  /tasks/{id}/diff/head:
+    get:
+      summary: Get just the head commit of the task's branch (cheap; no diff is computed)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  branch: { type: string }
+                  head_sha: { type: string }
+                  branch_gone: { type: boolean }
+                required: [branch, head_sha, branch_gone]
 
   /tasks/{id}/design:
     get:

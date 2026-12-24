@@ -46,6 +46,7 @@ type briefResponse struct {
 	Runs          reviewbrief.RunSummary           `json:"runs"`
 	AgentSummary  *reviewbrief.AgentSummary        `json:"agent_summary"`
 	DiffAvailable bool                             `json:"diff_available"`
+	HeadSHA       string                           `json:"head_sha"`
 	Truncated     bool                             `json:"truncated"`
 	ComputedAt    time.Time                        `json:"computed_at"`
 }
@@ -65,7 +66,7 @@ func (h *ReviewBriefHandler) Get(w http.ResponseWriter, r *http.Request) {
 	resp := briefResponse{
 		Changed:   briefChanged{Files: b.Changed.Files, Additions: b.Changed.Additions, Deletions: b.Changed.Deletions, TopFiles: []briefTopFile{}},
 		RiskFlags: b.Flags, Verification: b.Verification, Runs: b.Runs, AgentSummary: b.AgentSummary,
-		DiffAvailable: b.DiffAvailable, Truncated: b.Truncated, ComputedAt: b.ComputedAt,
+		DiffAvailable: b.DiffAvailable, HeadSHA: b.HeadSHA, Truncated: b.Truncated, ComputedAt: b.ComputedAt,
 	}
 	for _, f := range b.Changed.TopFiles {
 		resp.Changed.TopFiles = append(resp.Changed.TopFiles, briefTopFile{Path: f.Path, Status: f.Status, Additions: f.Added, Deletions: f.Removed})

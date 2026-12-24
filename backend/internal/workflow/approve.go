@@ -97,6 +97,10 @@ type ApproveOptions struct {
 	// ExpectedFrom, when non-empty, makes Approve fail with ErrStale if the
 	// task is no longer on that label.
 	ExpectedFrom string
+	// CheckHead, when set, is called after the stale-label, no-path and
+	// live-run checks, immediately before the transition. A non-nil error
+	// aborts the approve and is returned as is.
+	CheckHead func(ctx context.Context, task gen.Task) error
 }
 
 // Approve follows the "success" human transition from the task's current
@@ -104,7 +108,7 @@ type ApproveOptions struct {
 // and the autonomy policy, so create_pr targets, side effects, events and
 // label history behave identically. Order of refusals: unknown task
 // (ErrTaskNotFound), stale label (ErrStale), no path (ErrNoHumanPath), live run
-// (ErrRunLive). It returns the destination label.
+// (ErrRunLive), then the optional CheckHead error. It returns the destination label.
 func (e *Engine) Approve(ctx context.Context, taskID string, o ApproveOptions) (string, error) {
 	task, err := e.q.GetTask(ctx, taskID)
 	if err != nil {
@@ -123,6 +127,11 @@ func (e *Engine) Approve(ctx context.Context, taskID string, o ApproveOptions) (
 	}
 	if e.RunIsLive(ctx, task) {
 		return "", ErrRunLive
+	}
+	if o.CheckHead != nil {
+		if err := o.CheckHead(ctx, task); err != nil {
+			return "", err
+		}
 	}
 	if err := e.TransitionExpecting(ctx, taskID, target, TriggerHuman, o.Actor, o.Note, o.ExpectedFrom); err != nil {
 		return "", err

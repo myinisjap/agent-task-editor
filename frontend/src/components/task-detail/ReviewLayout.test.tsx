@@ -13,7 +13,11 @@ vi.mock('../../api/client', async () => {
 vi.mock('../design/DesignTab', () => ({ default: () => <div data-testid="design-tab" /> }))
 vi.mock('../design/DesignApprovePanel', () => ({ default: ({ variant }: { variant: string }) => <div role="dialog" aria-label="Approve design" data-variant={variant} /> }))
 vi.mock('./AutonomyDecisionBanner', () => ({ default: () => null }))
-vi.mock('./ReviewBriefCard', () => ({ default: () => <div data-testid="review-brief" /> }))
+vi.mock('./ReviewBriefCard', () => ({
+  default: ({ onLoaded }: { onLoaded?: (b: unknown) => void }) => (
+    <button data-testid="review-brief" onClick={() => onLoaded?.({ verification: null, head_sha: 'abc1234' })} />
+  ),
+}))
 vi.mock('./VerificationPanel', () => ({ default: () => <div data-testid="verification" /> }))
 vi.mock('./DiffReviewPane', () => ({ default: () => <div data-testid="diff-pane" /> }))
 vi.mock('./RunLogPane', () => ({ default: () => <div data-testid="log-pane" /> }))
@@ -69,6 +73,13 @@ describe('ReviewLayout at a design gate', () => {
     renderLayout({ isDesignGate: true })
     await userEvent.click((await screen.findAllByTestId('design-run-row'))[0])
     expect(screen.getByTestId('log-pane')).toBeInTheDocument()
+  })
+
+  it('forwards the head of the loaded brief', async () => {
+    const onBriefHead = vi.fn()
+    renderLayout({ onBriefHead })
+    await userEvent.click(screen.getAllByTestId('review-brief')[0])
+    expect(onBriefHead).toHaveBeenCalledWith('abc1234')
   })
 
   it('non-design gates are unchanged', () => {

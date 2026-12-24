@@ -5,6 +5,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/myinisjap/agent-task-editor/backend/internal/forge"
@@ -23,7 +24,7 @@ func (h *TasksHandler) Diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if task.Branch == "" {
-		JSON(w, http.StatusOK, map[string]any{"branch": task.Branch, "diff": ""})
+		JSON(w, http.StatusOK, map[string]any{"branch": task.Branch, "diff": "", "head_sha": ""})
 		return
 	}
 	if !gitcmd.IsValidRef(task.BaseRef) || !gitcmd.IsValidRef(task.Branch) {
@@ -40,12 +41,71 @@ func (h *TasksHandler) Diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := reviewbrief.TaskDiff(r.Context(), gitDir, task.BaseRef, task.Branch)
+	hctx, cancel := context.WithTimeout(r.Context(), headTimeout)
+	sha, gone, err := reviewbrief.BranchHead(hctx, gitDir, task.Branch)
+	cancel()
+	if err != nil {
+		Err(w, http.StatusInternalServerError, "failed to resolve branch")
+		return
+	}
+	if gone {
+		branchGone(w, task)
+		return
+	}
+
+	// Diff against the resolved sha so the diff matches head_sha even if a
+	// commit lands meanwhile.
+	out, err := reviewbrief.TaskDiff(r.Context(), gitDir, task.BaseRef, sha)
 	if err != nil {
 		Err(w, http.StatusInternalServerError, "failed to compute diff")
 		return
 	}
-	JSON(w, http.StatusOK, map[string]any{"branch": task.Branch, "diff": out})
+	JSON(w, http.StatusOK, map[string]any{"branch": task.Branch, "diff": out, "head_sha": sha})
+}
+
+const headTimeout = 5 * time.Second
+
+func branchGone(w http.ResponseWriter, task gen.Task) {
+	var prURL any
+	if task.PrUrl != "" {
+		prURL = task.PrUrl
+	}
+	JSON(w, http.StatusGone, map[string]any{
+		"error":  "The branch " + task.Branch + " was removed (the task was probably merged).",
+		"code":   "branch_gone",
+		"pr_url": prURL,
+	})
+}
+
+// DiffHead returns just the branch head commit (rev-parse only, no diff), so
+// an open review can cheaply notice that the branch moved.
+func (h *TasksHandler) DiffHead(w http.ResponseWriter, r *http.Request) {
+	task, err := h.q.GetTask(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		Err(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if task.Branch == "" {
+		JSON(w, http.StatusOK, map[string]any{"branch": "", "head_sha": "", "branch_gone": false})
+		return
+	}
+	if !gitcmd.IsValidRef(task.Branch) {
+		Err(w, http.StatusBadRequest, "invalid git ref")
+		return
+	}
+	gitDir, err := reviewbrief.GitDir(r.Context(), h.q, task)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, "failed to locate repo")
+		return
+	}
+	hctx, cancel := context.WithTimeout(r.Context(), headTimeout)
+	defer cancel()
+	sha, gone, err := reviewbrief.BranchHead(hctx, gitDir, task.Branch)
+	if err != nil {
+		Err(w, http.StatusInternalServerError, "failed to resolve branch")
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"branch": task.Branch, "head_sha": sha, "branch_gone": gone})
 }
 
 // PRURL builds a forge compare URL for the task's branch with a pre-filled PR

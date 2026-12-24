@@ -1870,6 +1870,8 @@ export interface paths {
                         note?: string;
                         /** @description Optional. Refuse with 409 if the task is no longer on this label. */
                         expected_label?: string;
+                        /** @description Optional. The branch head commit (`head_sha` of the diff or review brief) the caller reviewed. Refuse with 409 when the branch is now elsewhere. Ignored for tasks without a branch. */
+                        expected_head?: string;
                     };
                 };
             };
@@ -1889,7 +1891,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before approving. Also returned when `expected_label` was given and the task is no longer on it (nothing changed). */
+                /** @description An agent run on this task is `pending` (claimed but not yet started) or `running`. Cancel the run before approving. Also returned when `expected_label` was given and the task is no longer on it (nothing changed). Also returned when `expected_head` was given and the branch moved (`code: head_moved`, with `expected_head` and `current_head`) or was removed (`code: branch_gone`); nothing changed. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2239,8 +2241,65 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            branch?: string;
-                            diff?: string;
+                            branch: string;
+                            diff: string;
+                            /** @description Commit the diff was computed against. Empty when the task has no branch. */
+                            head_sha: string;
+                        };
+                    };
+                };
+                /** @description The branch no longer exists (the task was probably merged). */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            /** @enum {string} */
+                            code: "branch_gone";
+                            pr_url?: string | null;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/diff/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get just the head commit of the task's branch (cheap; no diff is computed) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            branch: string;
+                            head_sha: string;
+                            branch_gone: boolean;
                         };
                     };
                 };
@@ -10340,6 +10399,8 @@ export interface components {
                 text: string;
                 truncated: boolean;
             } | null;
+            /** @description Branch head commit the brief was computed for. Empty when no diff is available. */
+            head_sha: string;
             /** @description False when the task has no branch or it cannot be resolved. */
             diff_available: boolean;
             /** @description The diff exceeded the size limit; numbers are best effort. */

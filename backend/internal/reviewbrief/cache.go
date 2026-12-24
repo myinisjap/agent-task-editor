@@ -45,6 +45,7 @@ type DiffResult struct {
 	Flags     []Flag
 	Truncated bool     // diff exceeded the size limit; summary is best effort
 	Paths     []string // every changed file path, in diff order (ask rules, suggestions)
+	HeadSHA   string   // branch head the diff was computed against
 }
 
 type entry struct {
@@ -118,6 +119,9 @@ func (c *Cache) Diff(ctx context.Context, q *gen.Queries, task gen.Task) (DiffRe
 		return empty, nil
 	}
 	res := compute(diff, task.AgentNotes)
+	if f := strings.Fields(string(out)); len(f) > 0 {
+		res.HeadSHA = f[0]
+	}
 
 	c.mu.Lock()
 	c.m[task.ID] = &entry{refs: refs, key: key, checkedAt: now, usedAt: now, res: res}

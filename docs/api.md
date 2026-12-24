@@ -194,10 +194,10 @@ label assignment.
 Human approval — follows the `success` human transition from the task's current label.
 
 ```json
-{ "note": "optional note recorded in label history", "expected_label": "optional gate the caller saw" }
+{ "note": "optional note recorded in label history", "expected_label": "optional gate the caller saw", "expected_head": "optional commit the caller reviewed" }
 ```
 
-Body is optional. Returns `400` if no `success` human transition is defined for the current label. If `expected_label` is given and the task is no longer on that label, returns `409` and nothing changes (the UI always sends it, so two quick approvals cannot pass two gates).
+Body is optional. Returns `400` if no `success` human transition is defined for the current label. If `expected_label` is given and the task is no longer on that label, returns `409` and nothing changes (the UI always sends it, so two quick approvals cannot pass two gates). If `expected_head` is given (the `head_sha` of the diff or review brief the caller saw) and the task's branch is now at a different commit, returns `409` with `code: "head_moved"` (plus `expected_head` and `current_head`), or `code: "branch_gone"` if the branch was removed; nothing changes. The check runs just before the transition and only resolves the ref. Callers that send nothing (MCP, policy approvals, bulk) are not checked, and neither are tasks without a branch.
 
 ### `POST /tasks/{id}/reject`
 Human rejection — follows the `failure` human transition from the task's current label. The `note` is stored as feedback on the prior agent run and appears at the top of the next agent's prompt. `to_label` overrides the auto-resolved target.
@@ -229,7 +229,10 @@ Returns `204 No Content`.
 ### `GET /tasks/{id}/diff`
 Get the task's accumulated changes — the diff of its per-task branch against the merge-base with the ref it forked from.
 
-Returns `{ "branch": "...", "diff": "..." }`. `diff` is empty until an agent has been dispatched and a branch provisioned. When the task reaches a terminal label and the worktree is torn down, the diff is computed against the main repo clone (branch is preserved).
+Returns `{ "branch": "...", "diff": "...", "head_sha": "..." }`. `head_sha` is the commit the diff was computed against (empty without a branch). If the branch no longer exists (usually deleted after a merge) it returns `410` with `{ "error": "...", "code": "branch_gone", "pr_url": "..." | null }` instead of a 500. `diff` is empty until an agent has been dispatched and a branch provisioned. When the task reaches a terminal label and the worktree is torn down, the diff is computed against the main repo clone (branch is preserved).
+
+### `GET /tasks/{id}/diff/head`
+Cheap check of the task's branch head, for an open review to notice that the branch moved. Returns `{ "branch": "...", "head_sha": "...", "branch_gone": false }`. It only resolves the ref (no diff is computed, no git locks). Without a branch: empty `branch` and `head_sha`.
 
 ### `GET /tasks/{id}/design`
 Latest design revision of a task (see [designs.md](designs.md)). Returns `{revision, revision_count, previous_revision_number, artifacts, removed_paths, proposed_tasks, approval, save_default_path}`. `save_default_path` is the workflow's `design_save_path` rendered for this task (the approval panel's prefill). Each artifact is `{path, kind, size, sha256, change}` where `change` is `new`, `changed` or `unchanged` relative to the previous revision (everything is `new` for revision 1); `removed_paths` lists paths present in the previous revision but not this one. Proposed tasks carry decoded arrays (`related_repo_ids`, `depends_on` ordinals, `file_scope`, `artifact_refs`). `approval` is the approval of this revision or `null`. `404` with `"no design revisions"` when the task has none (distinct from `"task not found"`). Artifact content is not included; fetch it from the files route.

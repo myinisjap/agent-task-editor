@@ -51,6 +51,7 @@ type Brief struct {
 	Runs          RunSummary
 	AgentSummary  *AgentSummary
 	DiffAvailable bool
+	HeadSHA       string
 	Truncated     bool
 	ComputedAt    time.Time
 }
@@ -90,7 +91,7 @@ func (c *Cache) Build(ctx context.Context, q *gen.Queries, task gen.Task) (Brief
 		return Brief{}, err
 	}
 	b := Brief{
-		Changed: d.Changed, Flags: d.Flags, DiffAvailable: d.Available,
+		Changed: d.Changed, Flags: d.Flags, DiffAvailable: d.Available, HeadSHA: d.HeadSHA,
 		Truncated: d.Truncated, ComputedAt: c.now().UTC(),
 	}
 	if b.Flags == nil {

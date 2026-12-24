@@ -6,7 +6,7 @@ import type { AgentConfig, AgentRun, ProviderConfig, Task, TaskLabelHistoryEntry
 import type { DiffComment } from '../../lib/diffComments'
 import HelpButton from '../shared/HelpButton'
 import AutonomyDecisionBanner from './AutonomyDecisionBanner'
-import DiffReviewPane from './DiffReviewPane'
+import DiffReviewPane, { type DiffViewState } from './DiffReviewPane'
 import ReviewBriefCard from './ReviewBriefCard'
 import RunHistoryList from './RunHistoryList'
 import RunLogPane from './RunLogPane'
@@ -31,7 +31,7 @@ export default function ReviewLayout({
   rejectNote, setRejectNote, onReject, openCommentsCount, actionError, actionPending,
   diffComments, onAddComment, onRemoveComment, onReopenComment, onCreatePR, creatingPR,
   verificationKey, briefKey, mode, onBack, onHelp, details, labelHistory, variant = 'desktop', labels, alwaysAsk, autoApproving, onHold,
-  isDesignGate = false, designRefreshKey = 0,
+  isDesignGate = false, designRefreshKey = 0, onDiffState, onBriefHead, headCheckKey,
 }: {
   task: Task
   repoName?: string
@@ -77,6 +77,11 @@ export default function ReviewLayout({
   /** Task sits on a design_gate label: the Design tab is the main pane and the rail shows critic notes and revisions. */
   isDesignGate?: boolean
   designRefreshKey?: number
+  /** What the diff pane is showing (status and shown head), for the page's Approve. */
+  onDiffState?: (s: DiffViewState) => void
+  /** Head commit of the loaded review brief. */
+  onBriefHead?: (head: string | undefined) => void
+  headCheckKey?: number
 }) {
   const multiCost = task.rolled_up_cost_usd != null && (task.change_set_repo_count ?? 0) >= 2
   const defaultTab: MainTab = isDesignGate ? 'design' : mode === 'plan' ? 'plan' : 'diff'
@@ -85,8 +90,10 @@ export default function ReviewLayout({
   const [approveOpen, setApproveOpen] = useState(false)
   const [showRejectForm, setShowRejectForm] = useState(false)
   const [briefVerification, setBriefVerification] = useState<string | null>(null)
-  const onBriefLoaded = (b: { verification?: { status: string } | null } | null) =>
+  const onBriefLoaded = (b: { verification?: { status: string } | null; head_sha?: string } | null) => {
     setBriefVerification(b?.verification?.status ?? null)
+    onBriefHead?.(b?.head_sha || undefined)
+  }
   const banner = (compact = false) => (
     <AutonomyDecisionBanner
       taskId={task.id}
@@ -333,6 +340,10 @@ export default function ReviewLayout({
             hideVerification
             showPreview
             previewRefreshKey={briefKey}
+            briefRefreshKey={briefKey}
+            verificationRefreshKey={verificationKey}
+            onDiffState={onDiffState}
+            headCheckKey={headCheckKey}
           />
         )}
         {tab === 'logs' && (() => {

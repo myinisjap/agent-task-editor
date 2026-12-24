@@ -19,6 +19,7 @@ import (
 	"github.com/myinisjap/agent-task-editor/backend/internal/api/middleware"
 	"github.com/myinisjap/agent-task-editor/backend/internal/autonomy/escape"
 	"github.com/myinisjap/agent-task-editor/backend/internal/design"
+	"github.com/myinisjap/agent-task-editor/backend/internal/gitcmd"
 	"github.com/myinisjap/agent-task-editor/backend/internal/intakecheck"
 	"github.com/myinisjap/agent-task-editor/backend/internal/reviewbrief"
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage"
@@ -658,6 +659,7 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Note          string `json:"note"`
 		ExpectedLabel string `json:"expected_label"`
+		ExpectedHead  string `json:"expected_head"`
 	}
 	_ = decode(r, &body) // optional body
 
@@ -677,9 +679,14 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		Note:  body.Note,
 		// Optional: refuse (409) when the task already moved off the gate the caller saw.
 		ExpectedFrom: body.ExpectedLabel,
+		CheckHead:    h.headChecker(body.ExpectedHead),
 	})
+	var he *headError
 	switch {
 	case err == nil:
+	case errors.As(err, &he):
+		JSON(w, http.StatusConflict, he.body())
+		return
 	case errors.Is(err, workflow.ErrStale) && body.ExpectedLabel != "":
 		h.staleLabelErr(r.Context(), w, taskID, body.ExpectedLabel, "approved")
 		return
@@ -702,6 +709,69 @@ func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, toTaskResponse(updated))
+}
+
+// headError is returned by the approve head check when the branch is not at
+// the commit the caller reviewed.
+type headError struct {
+	code     string // head_moved | branch_gone
+	expected string
+	current  string
+}
+
+func (e *headError) Error() string { return e.code }
+
+func short(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
+}
+
+func (e *headError) body() map[string]any {
+	if e.code == "branch_gone" {
+		return map[string]any{
+			"error":         "The branch was removed since you looked (the task was probably merged). Reload before approving.",
+			"code":          e.code,
+			"expected_head": e.expected,
+		}
+	}
+	return map[string]any{
+		"error":         "The branch has new commits since you looked (" + short(e.expected) + " → " + short(e.current) + "). Reload the changes before approving.",
+		"code":          e.code,
+		"expected_head": e.expected,
+		"current_head":  e.current,
+	}
+}
+
+// headChecker builds the engine's CheckHead hook for an approve carrying
+// expected_head. It uses only a read-only rev-parse, so no git locks are taken.
+func (h *TasksHandler) headChecker(expected string) func(context.Context, gen.Task) error {
+	if expected == "" {
+		return nil
+	}
+	return func(ctx context.Context, task gen.Task) error {
+		if task.Branch == "" || !gitcmd.IsValidRef(task.Branch) {
+			return nil
+		}
+		gitDir, err := reviewbrief.GitDir(ctx, h.q, task)
+		if err != nil {
+			return fmt.Errorf("failed to locate repo")
+		}
+		hctx, cancel := context.WithTimeout(ctx, headTimeout)
+		defer cancel()
+		sha, gone, err := reviewbrief.BranchHead(hctx, gitDir, task.Branch)
+		if err != nil {
+			return fmt.Errorf("failed to resolve branch")
+		}
+		if gone {
+			return &headError{code: "branch_gone", expected: expected}
+		}
+		if sha != expected && (len(expected) < 7 || !strings.HasPrefix(sha, expected)) {
+			return &headError{code: "head_moved", expected: expected, current: sha}
+		}
+		return nil
+	}
 }
 
 // humanPathTarget returns the destination label of the human transition with the

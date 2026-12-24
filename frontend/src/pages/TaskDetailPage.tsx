@@ -2,7 +2,7 @@ import { CircleDollarSign } from 'lucide-react'
 import Icon from '../components/ui/Icon'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
-import { api, ApiError, type Task, type AgentRun, type TaskLabelHistoryEntry, type RunVerification, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
+import { api, ApiError, headConflictOf, type Task, type AgentRun, type TaskLabelHistoryEntry, type RunVerification, type TaskSourceComment, type TaskHumanDecision, type Workflow, type Repo } from '../api/client'
 import { wsClient } from '../api/ws'
 import DesignTab from '../components/design/DesignTab'
 import BuildProgressPanel from '../components/design/BuildProgressPanel'
@@ -34,7 +34,7 @@ import SourceUpdateNotice from '../components/task-detail/SourceUpdateNotice'
 import IntakeCard from '../components/task-detail/IntakeCard'
 import SourceCommentsList from '../components/task-detail/SourceCommentsList'
 import RunLogPane from '../components/task-detail/RunLogPane'
-import DiffReviewPane from '../components/task-detail/DiffReviewPane'
+import DiffReviewPane, { type DiffViewState } from '../components/task-detail/DiffReviewPane'
 import ReviewBriefCard from '../components/task-detail/ReviewBriefCard'
 import { useDiffComments } from '../components/task-detail/useDiffComments'
 import NewTaskModal from '../components/board/NewTaskModal'
@@ -100,6 +100,11 @@ export default function TaskDetailPage() {
   const [taskSaveError, setTaskSaveError] = useState('')
   const [actionError, setActionError] = useState('')
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false)
+  // What the reviewer has actually been shown, so Approve can say "only this".
+  const [diffView, setDiffView] = useState<DiffViewState | undefined>()
+  const [briefHead, setBriefHead] = useState<string | undefined>()
+  const [headCheckKey, setHeadCheckKey] = useState(0)
+  const [approveAnywayOpen, setApproveAnywayOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
   // Set once a task.cost_warning event arrives for this task (crossed the
@@ -182,6 +187,11 @@ export default function TaskDetailPage() {
       if (currentIdRef.current !== taskId) return
       setHumanDecisions(d ?? [])
     }).catch(() => {})
+  }, [id])
+
+  useEffect(() => {
+    setDiffView(undefined)
+    setBriefHead(undefined)
   }, [id])
 
   // Human decisions load separately so a failure can't break the initial load.
@@ -528,16 +538,35 @@ export default function TaskDetailPage() {
     }
   }
 
-  const handleApprove = async () => {
+  // The commit the reviewer looked at: the shown diff's head, else the brief's.
+  // Unknown (nothing sent) when the diff failed or the branch is gone.
+  const seenHead = () => {
+    if (diffView?.status === 'ok') return diffView.headSha
+    if (diffView?.status === 'error' || diffView?.status === 'gone') return undefined
+    return briefHead
+  }
+
+  const handleApprove = () => {
+    if (!id) return
+    if (diffView?.status === 'error') {
+      setApproveAnywayOpen(true)
+      return
+    }
+    return performApprove(seenHead())
+  }
+
+  const performApprove = async (expectedHead: string | undefined) => {
     if (!id) return
     setActionError('')
     setActionPending(true)
     try {
-      const updated = await api.tasks.approve(id, undefined, task?.label)
+      const updated = await api.tasks.approve(id, undefined, task?.label, expectedHead)
       setTask(updated)
       refreshRuns()
     } catch (e: any) {
       setActionError(e.message ?? String(e))
+      // The branch moved: look again so the page offers Reload. Never swap the diff automatically.
+      if (headConflictOf(e)) setHeadCheckKey((k) => k + 1)
     } finally {
       setActionPending(false)
     }
@@ -797,7 +826,7 @@ export default function TaskDetailPage() {
               <BuildProgressPanel taskId={task.id} refreshKey={buildKey} />
             )}
 
-            {!inReview && showBrief && <ReviewBriefCard taskId={task?.id} refreshKey={briefKey} />}
+            {!inReview && showBrief && <ReviewBriefCard taskId={task?.id} refreshKey={briefKey} onLoaded={(b) => setBriefHead(b?.head_sha || undefined)} />}
 
             {duplicating && task && (
               <NewTaskModal source={task} onClose={() => setDuplicating(false)} />
@@ -886,6 +915,9 @@ export default function TaskDetailPage() {
       canReject={humanActions.canReject}
       approveLabel={approveLabel}
       onApprove={handleApprove}
+      onDiffState={setDiffView}
+      onBriefHead={setBriefHead}
+      headCheckKey={headCheckKey}
       rejectNote={rejectNote}
       setRejectNote={setRejectNote}
       onReject={handleReject}
@@ -1000,6 +1032,8 @@ export default function TaskDetailPage() {
             verificationRefreshKey={verificationKey}
             showBrief={showBrief}
             briefRefreshKey={briefKey}
+            onDiffState={setDiffView}
+            headCheckKey={headCheckKey}
           />
         )}
       </div>
@@ -1060,6 +1094,19 @@ export default function TaskDetailPage() {
             setToast(`Lesson saved for ${rememberRepoName ?? 'this repo'}`)
           }}
         />
+      )}
+      {approveAnywayOpen && (
+        <ConfirmDialog
+          title="Approve anyway?"
+          confirmLabel="Approve anyway"
+          onCancel={() => setApproveAnywayOpen(false)}
+          onConfirm={async () => {
+            setApproveAnywayOpen(false)
+            await performApprove(undefined)
+          }}
+        >
+          <p>The changes could not be loaded. Approve anyway?</p>
+        </ConfirmDialog>
       )}
       {stopConfirmOpen && (
         <ConfirmDialog
