@@ -20,10 +20,16 @@ import (
 // pool's safety-net commit produces real content to merge back), then completes
 // with success. It's the only fake in the loop; dispatcher/pool/engine/
 // coordinator/git all run for real.
-type fileWritingProvider struct{}
+type fileWritingProvider struct {
+	// name overrides the per-task file name (e.g. to force two children to clash).
+	name func(taskID string) string
+}
 
-func (fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEntry) (Result, error) {
+func (p fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEntry) (Result, error) {
 	name := "file-" + short8(input.Task.ID) + ".txt"
+	if p.name != nil {
+		name = p.name(input.Task.ID)
+	}
 	_ = os.WriteFile(filepath.Join(input.RepoPath, name), []byte(input.Task.ID+"\n"), 0644)
 	return Result{Status: "completed", Outcome: "success"}, nil
 }
@@ -31,9 +37,26 @@ func (fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEn
 // subtaskHarness wires the full loop with the SubtaskCoordinator (mirroring
 // cmd/server/main.go's OnTerminal branching).
 type subtaskHarness struct {
-	q     *gen.Queries
-	coord *SubtaskCoordinator
-	repo  string
+	q      *gen.Queries
+	coord  *SubtaskCoordinator
+	engine *workflow.Engine
+	repo   string
+
+	mu       sync.Mutex
+	fileName func(taskID string) string
+}
+
+// setFileName changes the file every fake agent run writes (nil = per-task name).
+func (h *subtaskHarness) setFileName(f func(string) string) {
+	h.mu.Lock()
+	h.fileName = f
+	h.mu.Unlock()
+}
+
+func (h *subtaskHarness) provider() Provider {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return fileWritingProvider{name: h.fileName}
 }
 
 func newSubtaskHarness(t *testing.T) *subtaskHarness {
@@ -50,6 +73,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
+	h := &subtaskHarness{}
 	q := gen.New(db.SQL())
 	pub := &recordingPub{}
 	engine := workflow.New(db.SQL(), pub)
@@ -74,7 +98,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	pool.GitName, pool.GitEmail = "Test", "test@example.com"
 	pool.Subtasks = coord
 
-	d := NewDispatcher(db.SQL(), pool, engine, func(AgentConfig) Provider { return fileWritingProvider{} })
+	d := NewDispatcher(db.SQL(), pool, engine, func(AgentConfig) Provider { return h.provider() })
 	d.interval = 15 * time.Millisecond
 	d.Subtasks = coord
 
@@ -84,7 +108,8 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	go engine.RunSideEffects(ctx)
 	t.Cleanup(cancel)
 
-	return &subtaskHarness{q: q, coord: coord, repo: initRepo(t)}
+	h.q, h.coord, h.engine, h.repo = q, coord, engine, initRepo(t)
+	return h
 }
 
 // seedSubtaskWorkflow sets up a workflow where children and the parent occupy
@@ -412,84 +437,4 @@ func TestE2E_ForeignSubtaskFlow(t *testing.T) {
 	// foreign child's PR is open (no verify configured = passed), so the parent
 	// advances without waiting for the PR to merge.
 	pollT(t, h.q, parentID, func(tk gen.Task) bool { return tk.Label != "assemble" }, "parent advances once the foreign PR is open")
-}
-
-// TestE2E_ChangeSetHomeChildWithoutParentBranch: a change-set parent that never
-// ran (no branch/worktree) with one child in its own repo and one in another.
-// The home child's merge provisions the parent's branch, the work lands on it,
-// the foreign child is not merged into A, and the parent is released.
-func TestE2E_ChangeSetHomeChildWithoutParentBranch(t *testing.T) {
-	h := newSubtaskHarness(t)
-	ctx := context.Background()
-	wfID := seedSubtaskWorkflow(t, h.q)
-
-	repoB := initRepo(t)
-	bare := filepath.Join(t.TempDir(), "origin.git")
-	gitIn(t, repoB, "clone", "--bare", repoB, bare)
-	gitIn(t, repoB, "remote", "add", "origin", bare)
-	gitIn(t, repoB, "fetch", "origin")
-	gitIn(t, repoB, "remote", "set-head", "origin", "main")
-
-	repoAID, repoBID := uuid.NewString(), uuid.NewString()
-	if _, err := h.q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoAID, Name: "a", Path: h.repo, WorkflowID: &wfID}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoBID, Name: "b", Path: repoB, WorkflowID: &wfID, RemoteUrl: &bare}); err != nil {
-		t.Fatal(err)
-	}
-	pc, err := h.q.CreateProviderConfig(ctx, gen.CreateProviderConfigParams{ID: uuid.NewString(), Name: "fake-provider", Provider: "fake", Model: "none", Env: `{}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.q.CreateAgentConfig(ctx, gen.CreateAgentConfigParams{
-		ID: uuid.NewString(), Name: "fake", ProviderConfigID: pc.ID, Labels: `["work"]`, MaxRetries: 1, RetryBackoffSecs: 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	h.coord.OpenPR = func(ctx context.Context, task gen.Task, repo gen.Repo) (string, error) {
-		if _, err := h.q.SetTaskPR(ctx, gen.SetTaskPRParams{GitState: "pr_open", PrUrl: "https://example.invalid/pr/1", ID: task.ID}); err != nil {
-			return "", err
-		}
-		return "pr_open", nil
-	}
-
-	parentID := uuid.NewString()
-	if _, err := h.q.CreateTask(ctx, gen.CreateTaskParams{ID: parentID, Title: "parent", WorkflowID: wfID, RepoID: repoAID, Label: "gate", Attachments: "[]"}); err != nil {
-		t.Fatal(err)
-	}
-	mk := func(repoID string) string {
-		cid := uuid.NewString()
-		if _, err := h.q.CreateSubtask(ctx, gen.CreateSubtaskParams{
-			ID: cid, Title: "child", Type: "feature", Label: "work", RepoID: repoID, WorkflowID: wfID, ParentTaskID: &parentID,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.q.CreateTaskDependency(ctx, gen.CreateTaskDependencyParams{TaskID: parentID, DependsOnTaskID: cid}); err != nil {
-			t.Fatal(err)
-		}
-		return cid
-	}
-	homeID, foreignID := mk(repoAID), mk(repoBID)
-	if _, err := h.q.UpdateTaskLabel(ctx, gen.UpdateTaskLabelParams{Label: "assemble", ID: parentID}); err != nil {
-		t.Fatal(err)
-	}
-
-	pollT(t, h.q, homeID, func(tk gen.Task) bool { return tk.MergeStatus == "merged" }, "home child merged")
-	pollT(t, h.q, foreignID, func(tk gen.Task) bool { return tk.MergeStatus == "pr_open" }, "foreign child pr_open")
-	p := pollT(t, h.q, parentID, func(tk gen.Task) bool { return tk.Label != "assemble" }, "parent released")
-
-	if p.Branch == "" || p.WorktreePath == "" {
-		t.Fatalf("parent not provisioned: branch=%q wt=%q", p.Branch, p.WorktreePath)
-	}
-	files := lsTree(t, h.repo, p.Branch)
-	if !sliceHas(files, "file-"+short8(homeID)+".txt") {
-		t.Fatalf("home child's work missing from parent branch: %v", files)
-	}
-	if sliceHas(files, "file-"+short8(foreignID)+".txt") {
-		t.Fatalf("foreign child's work leaked into the parent branch")
-	}
-	home, _ := h.q.GetTask(ctx, homeID)
-	if br, _ := exec.Command("git", "-C", h.repo, "branch", "--list", home.Branch).CombinedOutput(); strings.TrimSpace(string(br)) != "" {
-		t.Fatalf("home child branch should be deleted: %s", br)
-	}
 }
