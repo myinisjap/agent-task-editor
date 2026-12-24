@@ -332,6 +332,7 @@ func (r *ClaudeRunner) runAttempt(ctx context.Context, input agent.RunInput, sid
 	if err != nil {
 		return agent.Result{Status: "failed"}, info, err
 	}
+	env = withGitIdentityEnv(ctx, env, input)
 	// Force-disabled: the CLI self-updating mid-run inside a container we
 	// version and rebuild ourselves (CLAUDE_CLI_VERSION in backend/Dockerfile)
 	// would silently drift the running binary away from what's pinned, and

@@ -308,6 +308,7 @@ func (r *QwenRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh
 	env := mergeEnv(providerBaseEnv(qwenEnvAllowlist), input.AgentConfig.Env)
 	env = withDesignEnv(env, input)
 	env, _ = CredentialEnv("qwen_code", env, input.AgentConfig.Env, CLIEnvOptions{})
+	env = withGitIdentityEnv(ctx, env, input)
 	env = append(env, "QWEN_CODE_SUPPRESS_YOLO_WARNING=1")
 
 	// Per-run system settings (override user/project settings). Appended last

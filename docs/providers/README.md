@@ -61,7 +61,7 @@ withhold the server's key). Terminal vars, auto-update opt-outs, runtime paths
 and board tools are applied after the config env, so it cannot undo them. A
 running chat keeps the env it started with; a chat started again (idle reap,
 Stop, server restart) uses the current config. If the config's credentials
-cannot be used the chat fails with a message (WebSocket close code 4001) instead
+cannot be used the chat fails with a message (WebSocket close code 4001; 4002 means the CLI exited and 4003 that another device took over the chat) instead
 of using the server account.
 
 ## Monthly credit limits

@@ -256,22 +256,26 @@ func (h *ChatHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.term.Attach(r.Context(), id, workDir, pc.Provider, pc.Model, cfgEnv, resume, repo.ID, pins, conn); err != nil {
+		slog.Warn("chat: could not start", "session_id", id, "provider", pc.Provider, "err", err)
+		// Tell the user why (never credential values), then close with an app
+		// code the UI treats as "do not auto-reconnect".
+		reason := err.Error()
 		var se *agent.ChatStartError
-		if errors.As(err, &se) {
-			// Tell the user why (never credential values), then close with an
-			// app code the UI treats as "do not auto-reconnect".
-			_ = conn.Write(r.Context(), websocket.MessageText, []byte("\r\n\x1b[31mChat could not start: "+se.Reason+"\x1b[0m\r\n"))
-			_ = conn.Close(ChatStartFailedCode, truncateCloseReason(se.Reason))
-			return
+		switch {
+		case errors.As(err, &se):
+			reason = se.Reason
+		case errors.Is(err, agent.ErrTooManySessions):
+			reason = "too many chats running (CHAT_MAX_SESSIONS); stop one and retry"
 		}
-		_ = conn.Close(websocket.StatusInternalError, truncateCloseReason(err.Error()))
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte("\r\n\x1b[31mChat could not start: "+reason+"\x1b[0m\r\n"))
+		_ = conn.Close(ChatStartFailedCode, truncateCloseReason(reason))
 	}
 }
 
 // ChatStartFailedCode is the WebSocket close code used when the chat CLI could
 // not be started for an actionable reason (see agent.ChatStartError). The
 // frontend does not auto-reconnect on it.
-const ChatStartFailedCode websocket.StatusCode = 4001
+const ChatStartFailedCode = agent.ChatStartFailedCode
 
 // truncateCloseReason fits s into the 123-byte WebSocket close-reason limit on a
 // UTF-8 boundary.

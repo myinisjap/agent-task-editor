@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -183,5 +184,12 @@ func TestDesignPromptExampleRepo(t *testing.T) {
 	p := buildPrompt(designInput())
 	if !strings.Contains(p, "repo: main ") || strings.Contains(p, "agent-task-editor") {
 		t.Errorf("example repo not taken from checkouts")
+	}
+}
+
+func TestWithGitIdentityEnv_EmptyIdentityAddsNothing(t *testing.T) {
+	got := withGitIdentityEnv(context.Background(), []string{"A=1"}, agent.RunInput{RepoPath: t.TempDir()})
+	if len(got) != 1 {
+		t.Fatalf("got %v", got)
 	}
 }

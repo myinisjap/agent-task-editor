@@ -116,3 +116,22 @@ func TestChatTerminal_MalformedProviderEnvFailsWith4001(t *testing.T) {
 		t.Fatal("Attach must not be called with an unreadable env")
 	}
 }
+
+func TestChatTerminal_OtherStartErrorsAlsoCloseWith4001(t *testing.T) {
+	term := &envTerminal{err: agent.ErrTooManySessions}
+	srv := chatTerminalFixture(t, term)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = conn.Read(ctx) // red text frame
+	_, _, err = conn.Read(ctx)
+	if got := websocket.CloseStatus(err); got != 4001 {
+		t.Fatalf("close status = %d (%v), want 4001", got, err)
+	}
+	if !strings.Contains(err.Error(), "CHAT_MAX_SESSIONS") {
+		t.Fatalf("reason = %v", err)
+	}
+}

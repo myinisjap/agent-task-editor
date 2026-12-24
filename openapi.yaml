@@ -9040,8 +9040,17 @@ paths:
         model variables), built like a task run's; a running process keeps the
         env it started with. If the CLI cannot be started (e.g. the config's
         credentials are unusable) the server writes a message as a text frame
-        and closes with code 4001 (no credential values are included); clients
-        should not auto-reconnect on 4001.
+        and closes with code 4001 (no credential values are included); this
+        covers every start failure, including too many chats running. Other
+        application close codes: 4002 means the CLI exited (the close reason is
+        the exit status, e.g. "exit status 1", or "stopped" when it was stopped
+        or reaped); 4003 means another connection took over this chat (reason
+        "opened on another device"). Only one connection views a chat at a time:
+        a new one closes the previous with 4003 and the previous connection's
+        input no longer reaches the CLI. Clients should not auto-reconnect on
+        4001, 4002 or 4003; any other close is a lost connection and may be
+        retried. A chat that ended is not restarted by the server; connecting
+        again starts a fresh CLI.
       responses:
         "101":
           description: Switching Protocols — WebSocket established

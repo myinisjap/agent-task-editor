@@ -1010,6 +1010,12 @@ func (p *Pool) executeProvider(ctx context.Context, job Job) (Result, error) {
 	for _, n := range job.Input.SkillNotes {
 		logCh <- LogEntry{Type: LogSystem, Content: n, At: time.Now()}
 	}
+	if job.Input.GitName == "" {
+		job.Input.GitName = p.GitName
+	}
+	if job.Input.GitEmail == "" {
+		job.Input.GitEmail = p.GitEmail
+	}
 	result, err := job.Provider.Run(ctx, job.Input, logCh)
 	close(logCh)
 	<-done

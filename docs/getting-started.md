@@ -205,6 +205,18 @@ Each Chat-tab session keeps a live interactive CLI subprocess (plus a scrollback
 | `CHAT_MAX_SESSIONS` | `0` (unlimited) | Maximum number of concurrent chat terminal subprocesses. Only refuses *new* sessions once at the cap (`ErrTooManySessions`, surfaced as the WebSocket closing with an error) — reattaching to an already-running session is never blocked by the cap. |
 | `CHAT_IDLE_TIMEOUT` | `0` (disabled) | If set, how long a chat terminal session may go without an attached WebSocket connection before it's reaped (subprocess killed, scrollback released). Accepts Go duration strings (e.g. `2h`, `30m`). |
 
+**Connection states and close codes.** The Chat page shows Connecting, Reconnecting (after a lost connection, retried every 2 seconds), Chat ended, Could not start, or Opened on another device. The message box keeps unsent text and Send is disabled until the page is connected. The server closes the terminal WebSocket with one of these codes, and the page reconnects by itself only after a close that is none of them:
+
+| Code | Meaning | Page shows |
+|---|---|---|
+| `4001` | The CLI could not start (reason in the close reason, e.g. unusable credentials or too many chats running). | "Could not start: …" |
+| `4002` | The CLI exited. The reason is the exit status (`exit status 1`), or `stopped` when it was stopped or reaped. | "Chat ended (…)" with a **Restart** button. An ended chat is not restarted by itself. |
+| `4003` | Another connection took over this chat. | "Opened on another device" with a **Take back** button. |
+
+Only one page views a chat at a time. Opening a chat on a second device closes it on the first, and typing from the first no longer reaches the CLI. "Take back" reconnects the first page and displaces the second. Idle time (`CHAT_IDLE_TIMEOUT`) counts from the last viewer leaving.
+
+**Git identity.** Chats and task runs get `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL` from the server's resolved git identity, so `git commit` works in Docker. Each field is set only when git has no value for it in that folder (repo config or the agent user's global config); an identity you configured is kept.
+
 **Deleting a chat.** The Chat page always asks before deleting. If the chat's worktree holds uncommitted or untracked changes (ignored files and files ate writes itself don't count), or commits found on no other branch or remote, `DELETE /api/v1/chat/sessions/{id}` returns `409` with a summary (counts, some file names, branch) and changes nothing; the terminal keeps running. A failed git check is treated the same way. `?force=true` deletes anyway. A worktree folder that no longer exists counts as clean. The chat's `ate-<title>-<id>` branch is never deleted, so committed work stays in the repo. Stopping or deleting a chat kills the CLI's whole process group, including dev servers it started (daemons that start their own session escape).
 
 ### Backup

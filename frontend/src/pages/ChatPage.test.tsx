@@ -1,4 +1,4 @@
-import { render, waitFor, screen, fireEvent, within } from '@testing-library/react'
+import { render, waitFor, screen, fireEvent, within, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { test, expect, vi, beforeEach } from 'vitest'
 import ChatPage from './ChatPage'
@@ -104,32 +104,112 @@ test('a delete error is shown and the chat stays', async () => {
 })
 
 // ---- terminal start failure ----
+type CloseEv = { code: number; reason?: string }
+type FakeSocket = {
+  readyState: number
+  sent: unknown[]
+  onopen?: () => void
+  onclose?: (ev: CloseEv) => void
+}
 function stubWebSocket() {
-  const made: { onclose?: (ev: { code: number }) => void }[] = []
+  const made: FakeSocket[] = []
   class FakeWS {
     static OPEN = 1
     readyState = 0
     binaryType = ''
-    onclose?: (ev: { code: number }) => void
+    sent: unknown[] = []
+    onopen?: () => void
+    onclose?: (ev: CloseEv) => void
     constructor() { made.push(this) }
-    send() {}
+    send(d: unknown) { this.sent.push(d) }
     close() {}
   }
   vi.stubGlobal('WebSocket', FakeWS)
   return made
 }
-
-test('a 4001 close (chat could not start) does not auto-reconnect; other closes do', async () => {
+function open(ws: FakeSocket) {
+  act(() => { ws.readyState = 1; ws.onopen?.() })
+}
+function close(ws: FakeSocket, ev: CloseEv) {
+  act(() => { ws.readyState = 3; ws.onclose?.(ev) })
+}
+async function mountChat() {
   const made = stubWebSocket()
   sessions = demo
   render(<MemoryRouter><ChatPage /></MemoryRouter>)
   fireEvent.click(await screen.findByText('demo'))
   await waitFor(() => expect(made.length).toBe(1))
+  return made
+}
+const status = () => screen.getByTestId('chat-connection-status')
+
+test('shows Connecting, then hides the status once open', async () => {
+  const made = await mountChat()
+  expect(status().textContent).toContain('Connecting')
+  open(made[0])
+  expect(screen.queryByTestId('chat-connection-status')).toBeNull()
+  vi.unstubAllGlobals()
+})
+
+test('a lost connection shows Reconnecting and retries after 2s', async () => {
+  const made = await mountChat()
+  open(made[0])
   const spy = vi.spyOn(globalThis, 'setTimeout')
-  made[0].onclose?.({ code: 4001 })
-  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(false)
-  made[0].onclose?.({ code: 1006 })
+  close(made[0], { code: 1006 })
+  expect(status().textContent).toContain('Reconnecting')
   expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(true)
   spy.mockRestore()
+  vi.unstubAllGlobals()
+})
+
+test('4002 shows Ended with the exit status, does not reconnect, and Restart reconnects', async () => {
+  const made = await mountChat()
+  open(made[0])
+  const spy = vi.spyOn(globalThis, 'setTimeout')
+  close(made[0], { code: 4002, reason: 'exit status 1' })
+  expect(status().textContent).toContain('Chat ended (exit status 1)')
+  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(false)
+  spy.mockRestore()
+  fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
+  await waitFor(() => expect(made.length).toBe(2))
+  vi.unstubAllGlobals()
+})
+
+test('4001 shows Could not start with the reason and does not reconnect', async () => {
+  const made = await mountChat()
+  const spy = vi.spyOn(globalThis, 'setTimeout')
+  close(made[0], { code: 4001, reason: 'bad key' })
+  expect(status().textContent).toContain('Could not start: bad key')
+  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(false)
+  spy.mockRestore()
+  vi.unstubAllGlobals()
+})
+
+test('4003 shows Opened on another device, does not reconnect, and Take back reconnects', async () => {
+  const made = await mountChat()
+  open(made[0])
+  const spy = vi.spyOn(globalThis, 'setTimeout')
+  close(made[0], { code: 4003, reason: 'opened on another device' })
+  expect(status().textContent).toContain('Opened on another device')
+  expect(spy.mock.calls.some((c) => c[1] === 2000)).toBe(false)
+  spy.mockRestore()
+  fireEvent.click(screen.getByRole('button', { name: 'Take back' }))
+  await waitFor(() => expect(made.length).toBe(2))
+  vi.unstubAllGlobals()
+})
+
+test('the message box keeps its text while disconnected and sends once open', async () => {
+  const made = await mountChat()
+  const ta = screen.getByLabelText('Message') as HTMLTextAreaElement
+  const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+  fireEvent.change(ta, { target: { value: 'hello' } })
+  expect(send.disabled).toBe(true)
+  fireEvent.click(send)
+  expect(ta.value).toBe('hello')
+  open(made[0])
+  expect(send.disabled).toBe(false)
+  fireEvent.click(send)
+  expect(ta.value).toBe('')
+  expect(made[0].sent.length).toBeGreaterThan(0)
   vi.unstubAllGlobals()
 })

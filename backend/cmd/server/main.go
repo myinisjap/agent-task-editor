@@ -587,6 +587,7 @@ func main() {
 	login.CredStat = health.CredStat
 	defer login.StopAll()
 	terminal := agent.NewTerminalManager()
+	terminal.GitName, terminal.GitEmail = pool.GitName, pool.GitEmail
 	// Scope each chat session's CLI subprocess env to that provider's
 	// allowlist instead of the backend's full environment — the interactive
 	// terminal launches the same claude/codex/qwen/opencode binaries (with
