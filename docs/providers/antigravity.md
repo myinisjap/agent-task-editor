@@ -130,6 +130,8 @@ tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE t
 
 When no model is configured, the model agy reports in `init.model` prices the run.
 
+A **mid-run cost watchdog** projects cost from the per-step `agent_response` usage (agy emits no running total), priced by the configured model or, if none, the `init.model` agy reports. Past the budget it cancels the run (the conversation id is kept) and escalates to waiting_human. With no price for the model it cannot enforce the limit and logs that once.
+
 agy reports token counts (input, output, `cache_read_tokens`) but no USD. Tokens are priced against the pricing
 table, billed input = `input_tokens` (full rate) + `cache_read_tokens` (cached rate), output = `output_tokens` (includes thinking). **No Gemini prices
 ship by default**: add a row for your model under *Settings → Pricing*, otherwise runs are flagged "cost unknown".

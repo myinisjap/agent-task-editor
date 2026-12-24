@@ -40,7 +40,8 @@ type AntigravityRunner struct {
 	UploadDir string
 	// BackendURL lets create_subtask post to the backend REST API.
 	BackendURL string
-	// PriceResolver prices the result event's tokens (agy reports no USD).
+	// PriceResolver prices the run's tokens (agy reports no USD) and the mid-run
+	// cost watchdog's projection.
 	PriceResolver PriceResolver
 	// SignedIn overrides the agy sign-in token check (tests); nil uses
 	// agent.AntigravitySignedIn.
@@ -419,25 +420,33 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 	logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("started agy pid=%d", cmd.Process.Pid), At: time.Now()}
 
 	var (
-		wg              sync.WaitGroup
-		mu              sync.Mutex
-		outcome         string
-		sessionID       string
-		model           string
-		rateLimited     bool
-		transient       bool
-		agyErrored      bool
-		resultStatus    string
-		finishedReason  string
-		usage           *runUsage
-		stepUsage       agyStepUsage
-		toolSteps       int64
-		seenSteps       = map[string]bool{}
-		maxTurnsHit     bool
-		stdoutTruncated bool
-		stderrTruncated bool
+		wg                sync.WaitGroup
+		mu                sync.Mutex
+		outcome           string
+		sessionID         string
+		model             string
+		rateLimited       bool
+		transient         bool
+		agyErrored        bool
+		resultStatus      string
+		finishedReason    string
+		usage             *runUsage
+		stepUsage         agyStepUsage
+		toolSteps         int64
+		seenSteps         = map[string]bool{}
+		maxTurnsHit       bool
+		stdoutTruncated   bool
+		stderrTruncated   bool
+		costWarned        bool
+		costExceeded      *agent.ErrCostBudgetExceeded
+		costExceededUsage *runUsage
 	)
 	wg.Add(2)
+
+	// Mid-run cost watchdog (see cost_watchdog.go): projects from the per-step
+	// agent_response usage and prices by the model agy reports in init.model
+	// when none is configured. Inert when no budget is set.
+	watchdog := newCostWatchdog(input.CostBudgetUSD, input.CostSpentUSD, input.CostWarnRatio, r.PriceResolver, input.AgentConfig.Model)
 
 	go func() {
 		defer wg.Done()
@@ -451,7 +460,6 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			ev := classifyAgyJSON(line)
 			logCh <- ev.Entry
 			mu.Lock()
-			defer mu.Unlock()
 			if antigravityResumeMissing(line) {
 				resumeMissing = true
 			}
@@ -503,6 +511,42 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			case agent.ClassTransient:
 				transient = true
 			}
+			stepSum := stepUsage.sum
+			haveStep := ev.StepUsage != nil
+			mu.Unlock()
+			if ev.Model != "" {
+				if watchdog.observeReportedModel(context.Background(), ev.Model) {
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+				}
+			}
+			if haveStep && watchdog.active() {
+				if watchdog.checkPriced(context.Background()) {
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: watchdog.unpricedMessage(), At: time.Now()}
+				}
+				// agyUsage folds cache reads into InputTokens; observe expects
+				// them additional to input.
+				projected, warn, exceeded := watchdog.observe(context.Background(), stepSum.InputTokens-stepSum.CachedInputTokens, stepSum.CachedInputTokens, 0, stepSum.OutputTokens)
+				if warn {
+					mu.Lock()
+					costWarned = true
+					mu.Unlock()
+					logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("cost watchdog: projected run cost ($%.2f) has crossed the warning threshold (budget $%.2f)", projected, input.CostBudgetUSD), At: time.Now()}
+				}
+				if exceeded {
+					mu.Lock()
+					first := costExceeded == nil
+					if first {
+						costExceeded = &agent.ErrCostBudgetExceeded{SpentUSD: projected, BudgetUSD: input.CostBudgetUSD}
+						// This run's own cost excludes prior spend (CostSpentUSD).
+						costExceededUsage = &runUsage{InputTokens: stepSum.InputTokens, OutputTokens: stepSum.OutputTokens, CachedInputTokens: stepSum.CachedInputTokens, CostUSD: projected - input.CostSpentUSD}
+					}
+					mu.Unlock()
+					if first {
+						logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("cost watchdog: projected run cost ($%.2f) has crossed the budget ($%.2f) - cancelling run", projected, input.CostBudgetUSD), At: time.Now()}
+						stopProc()
+					}
+				}
+			}
 		})
 		if scanErr != nil {
 			mu.Lock()
@@ -552,6 +596,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		finalUsage = &stepUsage.sum
 	}
 	finalSession := sessionID
+	finalCostWarned, finalCostExceeded, finalCostExceededUsage := costWarned, costExceeded, costExceededUsage
 	usedModel := model
 	rl, tr := rateLimited, transient
 	failedRun := err != nil || agyErrored || resultStatus == "ERROR"
@@ -571,11 +616,20 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		res.TurnsUsed = steps
 	}
 	fail := func() agent.Result {
-		res := agent.Result{Status: "failed", SessionID: finalSession}
+		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
 		priceRun(&res)
 		return res
 	}
 
+	if finalCostExceeded != nil {
+		// The watchdog cancelled the subprocess; escalate rather than
+		// classify the resulting kill as transient/failed.
+		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: "agy run stopped: mid-run cost budget exceeded", At: time.Now()}
+		res := agent.Result{Status: "failed", SessionID: finalSession, CostWarned: finalCostWarned}
+		finalUsage = finalCostExceededUsage
+		priceRun(&res)
+		return res, missing, finalCostExceeded
+	}
 	if hitCap {
 		logCh <- agent.LogEntry{Type: agent.LogSystem, Content: fmt.Sprintf("agy reached max_turns (%d tool steps); stopping the run", maxTurns), At: time.Now()}
 		return fail(), missing, &agent.ErrMaxTurns{MaxTurns: int(maxTurns)}
@@ -626,9 +680,10 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		}
 		priceRun(&res)
 		res.SessionID = finalSession
+		res.CostWarned = finalCostWarned
 		return res, missing, nil
 	}
-	res := agent.Result{Status: "completed", Outcome: finalOutcome, SessionID: finalSession}
+	res := agent.Result{Status: "completed", Outcome: finalOutcome, SessionID: finalSession, CostWarned: finalCostWarned}
 	priceRun(&res)
 	return res, missing, nil
 }

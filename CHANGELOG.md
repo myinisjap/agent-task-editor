@@ -22,6 +22,7 @@ triggers the "Release" workflow the same way.
 ### Added
 
 - **Antigravity prices runs by the model agy reports** (`init.model`, agy 1.6.3) when no model is configured.
+- **Antigravity gets a mid-run cost watchdog**: projected from per-step usage, it cancels a run that crosses the budget and escalates it to waiting_human, keeping the conversation id.
 
 - **Antigravity (agy) task runs get the task-editor MCP tools** (`signal_complete`, `request_human`, `update_task_notes`, `resolve_comment`, `create_subtask`, ...) via a per-run, git-excluded workspace `.agents/mcp_config.json`. The `OUTCOME:` marker is kept as a fallback, and a repo-tracked `.agents/mcp_config.json` is left untouched.
 
