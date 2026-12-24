@@ -15,6 +15,8 @@ import {
   serializeDraft,
   validateDraft,
   addTransition,
+  missingApproveRoutes,
+  repairApproveRoute,
   type WorkflowDraft,
 } from '../lib/workflowEdit'
 import { validateWorkflow } from '../lib/validateWorkflow'
@@ -75,6 +77,11 @@ export default function PipelineOverviewPage() {
     [workflow, agents],
   )
   const label = workflow?.labels.find((l) => l.name === selectedLabel)
+  // Agents are assigned by stage name, so assigning here also staffs same-named stages elsewhere.
+  const sharedWith = useMemo(
+    () => (label ? workflows.filter((w) => w.id !== workflow?.id && (w.labels ?? []).some((l) => l.name === label.name)).map((w) => w.name) : []),
+    [workflows, workflow?.id, label],
+  )
   const isMobile = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
   const gateParam = searchParams.get('gate')
@@ -120,11 +127,20 @@ export default function PipelineOverviewPage() {
   }, [tasks, workflow?.id])
   const savedLabelNames = useMemo(() => new Set((baseWf?.labels ?? []).map((l) => l.name)), [baseWf])
 
-  const startEdit = () => {
+  // Gates saved without an approve route (human + path success): tasks there cannot be approved.
+  const savedMissing = useMemo(() => (workflow && !editing ? missingApproveRoutes(draftFromWorkflow(workflow)) : []), [workflow, editing])
+  const draftMissing = useMemo(() => (draft ? missingApproveRoutes(draft) : []), [draft])
+
+  const startEdit = (repair?: { label: string; index?: number }) => {
     if (!workflow) return
-    const d = draftFromWorkflow(workflow)
+    const saved = draftFromWorkflow(workflow)
+    let d = saved
+    if (repair) {
+      if (repair.index !== undefined) d = repairApproveRoute(saved, repair.label, repair.index)
+      setSelectedLabel(repair.label)
+    }
     setDraft(d)
-    setBaseline(d)
+    setBaseline(saved)
     setBaseWf(workflow)
     setEditing(true)
     setSaveError(null)
@@ -241,7 +257,7 @@ export default function PipelineOverviewPage() {
           {savedNote && !editing && <span role="status" className="text-xs text-success">Saved</span>}
           {editing && dirty && <span data-testid="dirty-indicator" className="text-xs text-warning">Unsaved changes</span>}
           {!editing && workflow && (
-            <Button size="sm" onClick={startEdit}>Edit workflow</Button>
+            <Button size="sm" onClick={() => startEdit()}>Edit workflow</Button>
           )}
           {editing && (
             <>
@@ -256,6 +272,18 @@ export default function PipelineOverviewPage() {
       }
     >
       <div className="flex flex-col flex-1 min-h-0 gap-3">
+      {!editing && savedMissing.length > 0 && (
+        <ul aria-label="Gate warnings" className="text-xs text-warning space-y-1">
+          {savedMissing.map((m) => (
+            <li key={m.label} className="flex flex-wrap items-center gap-2">
+              <span>{m.label} is a gate with no approve route, so tasks can't be approved.</span>
+              <Button size="sm" onClick={() => startEdit({ label: m.label, index: m.candidates.length === 1 ? m.candidates[0] : undefined })}>
+                {m.candidates.length === 1 ? 'Repair' : 'Choose route'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {editing && (
         <div className="space-y-1">
           {staleRevision !== null && (
@@ -271,6 +299,13 @@ export default function PipelineOverviewPage() {
           {warnings.length > 0 && (
             <ul aria-label="Warnings" className="text-xs text-warning list-disc pl-5">
               {warnings.map((w, i) => <li key={i}>{w.message}</li>)}
+            </ul>
+          )}
+          {draftMissing.length > 0 && (
+            <ul aria-label="Gate warnings" className="text-xs text-warning list-disc pl-5">
+              {draftMissing.map((m) => (
+                <li key={m.label}>{m.label} is a gate with no approve route, so tasks can't be approved. Select the stage to repair it.</li>
+              ))}
             </ul>
           )}
           {draft?.transitions.some((t) => t.agent_config_id) && (
@@ -354,6 +389,9 @@ export default function PipelineOverviewPage() {
                   <Icon icon={X} size="md" />
                 </button>
               </div>
+              {sharedWith.length > 0 && (
+                <p className="text-xs text-fg-muted">Also applies to {labelDisplayName(label)} in: {sharedWith.join(', ')}</p>
+              )}
               {staffing?.get(label.name)?.kind === 'human' && (
                 <p className="text-xs text-fg-muted">
                   Only a human moves tasks out of this stage. Assigning an agent only matters once the stage

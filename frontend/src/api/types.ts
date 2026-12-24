@@ -5799,7 +5799,7 @@ export interface paths {
                         "application/json": components["schemas"]["Workflow"];
                     };
                 };
-                /** @description Invalid YAML */
+                /** @description Invalid YAML (the message carries the parser's line number), missing name, a document with no labels (send the whole document), duplicate name, or invalid label color or autonomy block */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5944,7 +5944,7 @@ export interface paths {
                         "application/json": components["schemas"]["Workflow"];
                     };
                 };
-                /** @description Duplicate workflow name or invalid label color or autonomy block or invalid If-Match */
+                /** @description Duplicate workflow name, invalid label color or autonomy block, invalid If-Match, or a missing or empty labels list (an update replaces every label, so send them all) */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -6049,7 +6049,7 @@ export interface paths {
         get?: never;
         /**
          * Replace a workflow's labels and transitions from a YAML body
-         * @description Same YAML shape as GET /workflows/{id}/export.yaml. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate). Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent. Stage renames: a label may carry `renamed_from: <old name>` (input only, never returned or exported) meaning it replaces that stored label. In the same transaction its tasks (archived too), agents' label lists, ask rules and rule proposals, PR feedback labels, design targets of other workflows and the repo, schedule and intake settings that resolve to this workflow follow the new name; history rows keep the old name. Agent labels are shared names: if another workflow still has the old name the agent keeps it and gains the new one. `renamed_from` must be a current stage, must not also be a label name in the request, and may be used once, else 400. A stage removed without a rename is refused with 409 while any task (archived included) is on it (`stage_has_tasks`), and with 409 `stage_has_references` while agents, ask rules, rule proposals or settings still point at it, unless `confirm_remove=true` (they are then left unchanged). A running agent on a renamed or removed stage gives 409 `stage_has_live_run`; an enabled agent that would end up sharing a label gives 409 `agent_label_conflict`. A refused or failed save changes nothing, including the name and description.
+         * @description Same YAML shape as GET /workflows/{id}/export.yaml. A human transition with `path: success` is the approve route of its gate and `path: failure` the reject route; a gate without a `success` human transition cannot be approved. Replaces the workflow's name/description and fully replaces its labels and transitions (delete-then-recreate). Design settings you leave out of the document keep their stored values: `kind` (absent keeps it; `kind: build` turns design off and clears the target, save path and gate), `design_target_workflow` / `design_target_label` (absent keeps; `null` or empty clears), `design_save_path` (absent keeps; empty uses the default) and label `design_gate` (absent keeps the flag of the label with the same name; `false` removes it). A stored gate label that is renamed or removed without a `design_gate: true` on another label gives 400. `agent_config` on a transition is persisted (an unknown id gives 400); a transition without it has no agent. Stage renames: a label may carry `renamed_from: <old name>` (input only, never returned or exported) meaning it replaces that stored label. In the same transaction its tasks (archived too), agents' label lists, ask rules and rule proposals, PR feedback labels, design targets of other workflows and the repo, schedule and intake settings that resolve to this workflow follow the new name; history rows keep the old name. Agent labels are shared names: if another workflow still has the old name the agent keeps it and gains the new one. `renamed_from` must be a current stage, must not also be a label name in the request, and may be used once, else 400. A stage removed without a rename is refused with 409 while any task (archived included) is on it (`stage_has_tasks`), and with 409 `stage_has_references` while agents, ask rules, rule proposals or settings still point at it, unless `confirm_remove=true` (they are then left unchanged). A running agent on a renamed or removed stage gives 409 `stage_has_live_run`; an enabled agent that would end up sharing a label gives 409 `agent_label_conflict`. A refused or failed save changes nothing, including the name and description.
          */
         put: {
             parameters: {
@@ -6080,7 +6080,7 @@ export interface paths {
                         "application/json": components["schemas"]["Workflow"];
                     };
                 };
-                /** @description Invalid YAML */
+                /** @description Invalid YAML (the message carries the parser's line number), missing name, a document with no labels (an update replaces every label, so send the whole document, e.g. from GET /workflows/{id}/export.yaml), duplicate name, invalid label color or autonomy block, invalid design settings, a renamed or removed design gate, or an unknown agent_config */
                 400: {
                     headers: {
                         [name: string]: unknown;

@@ -242,3 +242,25 @@ func TestTryVerifyCommandTool(t *testing.T) {
 		}
 	}
 }
+
+// A document without labels is refused by the server; the tool must hand the
+// server's explanation to the caller rather than a bare failure.
+func TestWorkflowToolsRelayNoLabelsRefusal(t *testing.T) {
+	const msg = "workflow must have at least one label; send the whole document (start from GET /workflows/{id}/export.yaml or get_workflow)"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"` + msg + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	tools := Select(AdminRemoteTools)
+	for _, tc := range []struct{ tool, args string }{
+		{"update_workflow", `{"workflow_id":"w2","yaml":"name: Lean\n"}`},
+		{"create_workflow", `{"yaml":"name: Lean\n"}`},
+	} {
+		text, isErr := c.Call(tools, tc.tool, json.RawMessage(tc.args))
+		if !isErr || !strings.Contains(text, "(400)") || !strings.Contains(text, "at least one label") {
+			t.Errorf("%s: %q (isErr=%v)", tc.tool, text, isErr)
+		}
+	}
+}

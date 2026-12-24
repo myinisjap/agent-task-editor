@@ -250,6 +250,43 @@ describe('stage conflicts from the server', () => {
   })
 })
 
+describe('YAML save: the server is the judge', () => {
+  const EXPORTED = `name: Gated\nlabels:\n  - name: review\n    color: '#222222'\n    sort_order: 0\n    verify_mode: custom\n    verify_command: |\n      make lint\n      make test\n    autonomy:\n      mode: on_flags\n      ask_on:\n        - migration\n        - dependencies\n  - name: done\n    color: '#444444'\n    sort_order: 1\n    is_terminal: true\ntransitions:\n  - from: review\n    to: done\n    trigger: human\n    path: success\n`
+  const WF = workflow({ id: 'wf-g', name: 'Gated' })
+
+  beforeEach(() => {
+    workflowsListMock.mockReset().mockResolvedValue([WF])
+    workflowsGetMock.mockReset().mockResolvedValue(WF)
+    workflowsUpdateYamlMock.mockReset().mockResolvedValue(WF)
+    useWorkflowStore.setState({ workflows: [], loading: false, selectedId: null })
+  })
+
+  const open = async (text: string) => {
+    authedRawFetchMock.mockReset().mockResolvedValue({ ok: true, text: () => Promise.resolve(text) })
+    renderWithDataRouter(<WorkflowPage />)
+    await screen.findByText('Gated')
+    await waitFor(() => expect((screen.getByPlaceholderText('Enter YAML…') as HTMLTextAreaElement).value).toBe(text))
+  }
+
+  it('saves exported YAML with Ask on flags lists and a multi-line verify command byte for byte', async () => {
+    await open(EXPORTED)
+    await userEvent.click(await screen.findByText('Save'))
+    await waitFor(() => expect(workflowsUpdateYamlMock).toHaveBeenCalled())
+    expect(workflowsUpdateYamlMock.mock.calls[0][1]).toBe(EXPORTED)
+    expect(screen.queryByText(/Could not parse YAML/)).not.toBeInTheDocument()
+  })
+
+  it('sends text the client cannot parse and shows the server error with its line', async () => {
+    const bad = 'name: [unclosed\nlabels: x\n'
+    workflowsUpdateYamlMock.mockRejectedValue(new Error('invalid yaml: yaml: line 2: did not find expected key'))
+    await open(bad)
+    await userEvent.click(await screen.findByText('Save'))
+    await waitFor(() => expect(workflowsUpdateYamlMock).toHaveBeenCalled())
+    expect(workflowsUpdateYamlMock.mock.calls[0][1]).toBe(bad)
+    expect(await screen.findByText(/^Line 2: invalid yaml/)).toBeInTheDocument()
+  })
+})
+
 describe('unsaved-changes guard', () => {
   const WF_A = workflow({ id: 'wf-a', name: 'Workflow A' })
   const WF_B = workflow({ id: 'wf-b', name: 'Workflow B' })

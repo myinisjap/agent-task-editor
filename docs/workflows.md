@@ -50,9 +50,12 @@ The Pipeline Overview graph has an **Edit workflow** button. Edits are staged lo
 Supported edits:
 
 - **Add a label** (name and color) from the side panel; **rename** or **delete** the selected label. Renaming rewrites its transitions and moves everything that points at the stage (see [Renaming and removing stages](#renaming-and-removing-stages)); deleting also removes the transitions touching it. A label that currently has tasks cannot be deleted in the editor (the server refuses it too), but it can be renamed: the tasks move with it.
-- **Connect two labels**: drag from a stage's right dot to another stage's left dot (bottom to top on phones) (creates an agent-on-success transition), or use the **Connect labels** form (from, to, type) for keyboard use. Each transition in the **Transitions** list has a type selector (agent on success, agent on failure, agent either outcome, human, agent or human) and a delete button.
+- **Connect two labels**: drag from a stage's right dot to another stage's left dot (bottom to top on phones) (creates an agent-on-success transition), or use the **Connect labels** form (from, to, type) for keyboard use. Each transition in the **Transitions** list has a type selector (agent on success, agent on failure, agent either outcome, **Human: approve**, **Human: reject**, **Human: move**, agent or human) and a delete button.
 - **Per-label settings** (select a stage): whether agents work it (`agent_ignore`), **terminal**, **open a PR on entry** (`create_pr`, at most one label), **WIP limit** (and hard limit), and **verify mode** (inherit / custom with a command / disabled).
-- **Human approval gate**: the checkbox shows the gate's autonomy mode read-only with a link to the Pipeline gate panel; unticking it on a label with autonomy resets autonomy to Always ask. The checkbox makes every non-failure transition out of the label human-triggered (and turns them back into agent-on-success when unticked).
+- **Human approval gate**: the checkbox shows the gate's autonomy mode read-only with a link to the Pipeline gate panel; unticking it on a label with autonomy resets autonomy to Always ask. The checkbox makes every non-failure transition out of the label human-triggered and marks one of them as the **approve route** (human, `path: success`), because that is the transition the Approve button follows (reject follows a human `path: failure`). With one forward exit it becomes the approve route; with several, the editor asks which exit approves rather than choosing. Unticking turns the exits back into agent-on-success. **Human: move** is a human transition with no path (a manual move such as a reopen); it cannot be approved.
+- **Gate without an approve route**: a gate whose human exits have no `success` path (saved that way by older versions of the editor) shows a warning, in the label panel and above the graph, with a one-click repair (**Repair**, or a choice of exit when there are several). The repair is staged like any other edit; save it.
+
+The stage panel on the Overview page (view mode) says "Also applies to <stage> in: <workflows>" when other workflows have a stage of the same name: agents are assigned to stages by name, so ticking an agent staffs every workflow with that stage name.
 
 Validation mirrors the server: unique non-empty names, hex colors, positive WIP limits, one `create_pr` label, a command for custom verify, transitions that reference existing labels, and no `agent` or `both` transitions out of terminal labels (`human` reopen transitions are allowed). Errors block Save; unreachable labels only warn. Server errors show inline.
 
@@ -379,6 +382,8 @@ A stage that is removed without a rename is refused with `409`:
 A rename or removal of a stage with a running agent is refused (`stage_has_live_run`): wait for the run or cancel it. A refused or failed save changes nothing, including the workflow's name and description. See [ADR 0042](adr/0042-stage-renames-carry-references.md).
 
 ### Import / Export
+
+The server is the judge of the YAML. The Workflow tab parses the text with a real YAML parser only to run its reachability check; text it cannot read is still sent, and the server's error is shown with its line ("Line 5: ..."). Whatever `export.yaml` returns saves again unchanged (Ask on flags and Auto gates, multi-line `verify_command`); comments in an uploaded document are dropped on save. An update or import without any labels is refused with 400 on every route (YAML, import, `PUT /workflows/{id}`, and the MCP `update_workflow` / `create_workflow` tools) because an update replaces the whole workflow; start from the export and send all of it.
 
 Workflows can be exported as YAML for version control and imported into another instance:
 
