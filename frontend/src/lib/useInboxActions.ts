@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api, type Workflow } from '../api/client'
+import { api, headConflictOf, type Workflow } from '../api/client'
 import { useNeedsMeStore } from '../stores/needsMe'
 import { useInboxStore } from '../stores/inbox'
 import { useHealthStore } from '../stores/health'
@@ -23,6 +23,10 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const { notes, noteOpen, replies } = useReviewDrafts()
   const drafts = useReviewDrafts.getState
   const replyKeyOf = (e: InboxEntry) => (e.kind === 'needs_me' ? replyKey(e.item.task_id, e.item.run_id) : '')
+  // Head commit of the brief shown per task, so Approve only approves what was seen.
+  const [briefHeads, setBriefHeads] = useState<Record<string, string>>({})
+  // Bumped to make a task's brief card reload after the branch moved under it.
+  const [briefNonce, setBriefNonce] = useState<Record<string, number>>({})
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const replyRef = useRef<HTMLTextAreaElement>(null)
 
@@ -54,7 +58,15 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const labelOf = (e: InboxEntry) => (e.kind === 'needs_me' ? e.item.label : undefined)
   const approve = (e: InboxEntry, adv?: string) => {
     const label = labelOf(e)
-    return run(ek(e), () => api.tasks.approve(idOf(e), undefined, label), refreshAll, adv, true)
+    const id = idOf(e)
+    return run(ek(e), async () => {
+      try {
+        await api.tasks.approve(id, undefined, label, briefHeads[id] || undefined)
+      } catch (err) {
+        if (headConflictOf(err)) setBriefNonce((m) => ({ ...m, [id]: (m[id] ?? 0) + 1 }))
+        throw err
+      }
+    }, refreshAll, adv, true)
   }
   const sendChanges = (e: InboxEntry, adv?: string) => {
     const id = idOf(e)
@@ -155,6 +167,8 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
       noteRef,
       replyRef,
       busy: !!busy[key],
+      briefNonce: briefNonce[id] ?? 0,
+      onBriefHead: (head) => setBriefHeads((m) => (m[id] === (head ?? '') ? m : { ...m, [id]: head ?? '' })),
       error: errors[key],
       noteOpen: !!noteOpen[id],
       note: notes[id] ?? '',

@@ -48,8 +48,26 @@ describe('useInboxActions', () => {
     const onSuccess = vi.fn()
     const { result } = renderHook(() => useInboxActions({ onSuccess }))
     await act(() => result.current.approve(gate, 'next'))
-    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
+    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review', undefined)
     expect(onSuccess).toHaveBeenCalledWith('next')
+  })
+
+  it('approve carries the head of the brief that was shown', async () => {
+    const { result } = renderHook(() => useInboxActions())
+    act(() => result.current.previewProps(gate, undefined, undefined).onBriefHead?.('abc1234'))
+    await act(() => result.current.approve(gate))
+    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review', 'abc1234')
+  })
+
+  it('a 409 head_moved shows the message and reloads the brief', async () => {
+    const { ApiError } = await import('../api/client')
+    m.approve.mockRejectedValue(new ApiError('The branch has new commits since you looked.', 409, { code: 'head_moved' }))
+    const { result } = renderHook(() => useInboxActions())
+    act(() => result.current.previewProps(gate, undefined, undefined).onBriefHead?.('abc1234'))
+    expect(result.current.previewProps(gate, undefined, undefined).briefNonce).toBe(0)
+    await act(() => result.current.approve(gate))
+    expect(result.current.errorFor(gate)).toMatch(/new commits/)
+    expect(result.current.previewProps(gate, undefined, undefined).briefNonce).toBe(1)
   })
 
   it('request changes sends the trimmed note and closes it', async () => {

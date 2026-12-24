@@ -115,3 +115,27 @@ func TestEngineMoveBack_NoForcedPrefix(t *testing.T) {
 		t.Fatalf("history = %+v", h)
 	}
 }
+
+func TestEngineApprove_CheckHead(t *testing.T) {
+	db := setupTestDB(t)
+	wfID := defaultWorkflowID(t, db)
+	engine := workflow.New(db.SQL(), &noopPublisher{})
+	q := gen.New(db.SQL())
+	ctx := context.Background()
+	task := createTestTask(t, db, "review", wfID)
+	before, _ := q.ListTaskLabelHistory(ctx, task.ID)
+
+	boom := errors.New("moved")
+	if _, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{CheckHead: func(context.Context, gen.Task) error { return boom }}); !errors.Is(err, boom) {
+		t.Fatalf("want boom, got %v", err)
+	}
+	after, _ := q.GetTask(ctx, task.ID)
+	hist, _ := q.ListTaskLabelHistory(ctx, task.ID)
+	if after.Label != "review" || len(hist) != len(before) {
+		t.Fatalf("transition happened: %s, %d rows", after.Label, len(hist))
+	}
+	called := false
+	if _, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{CheckHead: func(context.Context, gen.Task) error { called = true; return nil }}); err != nil || !called {
+		t.Fatalf("ok path: %v called=%v", err, called)
+	}
+}

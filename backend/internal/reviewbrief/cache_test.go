@@ -39,6 +39,9 @@ func TestCache_Diff(t *testing.T) {
 	if err != nil || !r.Available || r.Changed.Files != 1 || len(r.Flags) != 1 || r.Flags[0].Code != FlagMigration {
 		t.Fatalf("first = %+v err=%v", r, err)
 	}
+	if len(r.HeadSHA) != 40 {
+		t.Fatalf("HeadSHA = %q", r.HeadSHA)
+	}
 	// New commit within the fresh window is not seen (no git call at all).
 	must(t, os.WriteFile(dir+"/a_test.go", []byte("package a\n"), 0o644))
 	git("add", ".")

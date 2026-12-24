@@ -33,6 +33,10 @@ const KBD = 'ml-1.5 px-1 rounded border border-current/40 text-[10px] font-mono 
 const FIELD = `${controlClasses} text-xs`
 
 export type InboxPreviewProps = {
+  /** Changes when the brief must reload (the branch moved under a rejected approve). */
+  briefNonce?: number
+  /** Head commit of the loaded brief. */
+  onBriefHead?: (head: string | undefined) => void
   entry: InboxEntry | undefined
   workflow: Workflow | undefined
   busy: boolean
@@ -123,7 +127,7 @@ export default function InboxPreview(p: InboxPreviewProps) {
         body = (
           <>
             {item.design ? designBlock : <DecisionContext item={item} />}
-            {item.design ? <p className="text-xs text-fg-subtle">Approve from the Design tab.</p> : <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />}
+            {item.design ? <p className="text-xs text-fg-subtle">Approve from the Design tab.</p> : <ReviewBriefCard taskId={item.task_id} refreshKey={`${item.since}:${p.briefNonce ?? 0}`} filesOpen onLoaded={(b) => p.onBriefHead?.(b?.head_sha || undefined)} />}
             <div className="flex flex-wrap gap-2">
               {approveBtn}
               {a.requestChanges && (
@@ -167,7 +171,7 @@ export default function InboxPreview(p: InboxPreviewProps) {
             </p>
             <AutonomyReasons item={item} labels={p.workflow?.labels} />
             {item.design ? designBlock : <DecisionContext item={item} />}
-            {!item.design && <ReviewBriefCard taskId={item.task_id} refreshKey={item.since} filesOpen />}
+            {!item.design && <ReviewBriefCard taskId={item.task_id} refreshKey={`${item.since}:${p.briefNonce ?? 0}`} filesOpen onLoaded={(b) => p.onBriefHead?.(b?.head_sha || undefined)} />}
             <div className="flex flex-wrap gap-2">
               <Button aria-label="Hold" title="Hold (H)" size="sm" variant="primary" disabled={busy} onClick={p.onHold}>
                 Hold<kbd className={KBD}>h</kbd>

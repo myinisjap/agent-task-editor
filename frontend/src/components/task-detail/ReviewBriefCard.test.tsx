@@ -16,6 +16,7 @@ const base: ReviewBrief = {
   runs: { total: 3, failed: 1, rework_loops: 2, cost_usd: 1.234, cost_unknown: true },
   agent_summary: { source: 'stored_info', run_id: 'r1', agent_name: 'Reviewer', text: 'Changed: stuff', truncated: false },
   diff_available: true,
+  head_sha: 'abc1234',
   truncated: false,
   computed_at: '2026-01-01T00:00:00Z',
 }

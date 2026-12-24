@@ -149,6 +149,9 @@ func TestReviewBrief_RealDiffFlags(t *testing.T) {
 	if status != http.StatusOK || b["diff_available"] != true {
 		t.Fatalf("status %d brief %v", status, b)
 	}
+	if h, _ := b["head_sha"].(string); len(h) != 40 {
+		t.Fatalf("head_sha = %v", b["head_sha"])
+	}
 	got := map[string]bool{}
 	for _, f := range b["risk_flags"].([]any) {
 		got[f.(map[string]any)["code"].(string)] = true

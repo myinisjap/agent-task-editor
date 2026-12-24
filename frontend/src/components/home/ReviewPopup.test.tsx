@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import ReviewPopup from './ReviewPopup'
+import { ApiError } from '../../api/client'
 import { useNeedsMeStore } from '../../stores/needsMe'
 import { useInboxStore, useInboxSections } from '../../stores/inbox'
 import { useHealthStore } from '../../stores/health'
@@ -12,6 +13,7 @@ import { entryKey, flattenInbox, type InboxEntry } from '../../lib/inbox'
 import { __resetInboxKeyGuards, SELECTION_GRACE_MS, TYPING_GRACE_MS } from '../../lib/inboxKeys'
 
 const m = { previews: vi.fn(), suggestions: vi.fn(), hold: vi.fn(), undo: vi.fn(), needsMe: vi.fn(), approve: vi.fn(), reject: vi.fn(), list: vi.fn(), health: vi.fn(), reply: vi.fn() }
+const popupBriefHead: { value: string | undefined } = { value: undefined }
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
   return {
@@ -25,7 +27,16 @@ vi.mock('../../api/client', async () => {
         approve: (...a: unknown[]) => m.approve(...a),
         reject: (...a: unknown[]) => m.reject(...a),
         replyRun: (...a: unknown[]) => m.reply(...a),
-        reviewBrief: () => Promise.resolve({ human_gate: false }),
+        reviewBrief: () =>
+        Promise.resolve(
+          popupBriefHead.value
+            ? {
+                human_gate: true, changed: { files: 1, additions: 2, deletions: 1, top_files: [] }, risk_flags: [], verification: null,
+                runs: { total: 1, failed: 0, rework_loops: 0, cost_usd: 0.5, cost_unknown: false }, agent_summary: null,
+                diff_available: true, head_sha: popupBriefHead.value, truncated: false, computed_at: '2026-01-01T00:00:00Z',
+              }
+            : { human_gate: false },
+        ),
         previews: (...a: unknown[]) => m.previews(...a),
         autonomyDecision: () => Promise.resolve(null),
       },
@@ -138,7 +149,7 @@ describe('ReviewPopup', () => {
     renderPopup()
     m.needsMe.mockResolvedValue([gate('t2', 'Second')])
     await userEvent.keyboard('a')
-    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
+    expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review', undefined)
     await waitFor(() => expect(title()).toBe('Second'))
   })
 
@@ -271,7 +282,7 @@ describe('ReviewPopup', () => {
       expect(m.approve).not.toHaveBeenCalled()
       await sleep(SELECTION_GRACE_MS + 50)
       await userEvent.keyboard('a')
-      expect(m.approve).toHaveBeenCalledWith('t2', undefined, 'review')
+      expect(m.approve).toHaveBeenCalledWith('t2', undefined, 'review', undefined)
     })
 
     it('ignores "a" shortly after typing in a text field', async () => {
@@ -291,7 +302,23 @@ describe('ReviewPopup', () => {
       renderPopup()
       await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
       expect(await screen.findByRole('alert')).toHaveTextContent('nothing was approved')
-      expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review')
+      expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review', undefined)
+    })
+
+    it('approves only the commit whose brief was shown, and shows a 409 head_moved', async () => {
+      popupBriefHead.value = 'abc1234'
+      try {
+        await load()
+        m.approve.mockRejectedValue(new ApiError('The branch has new commits since you looked.', 409, { code: 'head_moved' }))
+        renderPopup()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled())
+        await screen.findByTestId('review-brief')
+        await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent('new commits')
+        expect(m.approve).toHaveBeenCalledWith('t1', undefined, 'review', 'abc1234')
+      } finally {
+        popupBriefHead.value = undefined
+      }
     })
 
     it('a reply typed on a vanished question is kept and never sent to another task', async () => {

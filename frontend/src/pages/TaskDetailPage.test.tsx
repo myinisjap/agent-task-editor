@@ -23,7 +23,8 @@ vi.mock('../api/client', async () => {
         subtasks: vi.fn().mockResolvedValue([]),
         dependencies: vi.fn().mockResolvedValue({ blocked_by: [], blocking: [], blocked_by_count: 0, blocking_count: 0 }),
         reviewComments: vi.fn().mockResolvedValue([]),
-        diff: vi.fn().mockResolvedValue({ branch: 'main', diff: '' }),
+        diff: vi.fn().mockResolvedValue({ branch: 'main', diff: '', head_sha: '' }),
+        diffHead: vi.fn().mockResolvedValue({ branch: 'main', head_sha: '', branch_gone: false }),
         verifications: vi.fn().mockResolvedValue([]),
         reviewBrief: vi.fn().mockResolvedValue({ human_gate: false }),
         autonomyDecision: vi.fn().mockRejectedValue(new Error('404')),
@@ -162,7 +163,7 @@ describe('TaskDetailPage tab switching', () => {
     vi.mocked(api.tasks.subtasks).mockResolvedValue([])
     vi.mocked(api.tasks.dependencies).mockResolvedValue({ blocked_by: [], blocking: [], blocked_by_count: 0, blocking_count: 0 })
     vi.mocked(api.tasks.reviewComments).mockResolvedValue([])
-    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '' })
+    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '', head_sha: '' })
     vi.mocked(api.tasks.runLogs).mockResolvedValue({ items: [], hasMore: false, prevCursor: null })
     vi.mocked(api.repos.list).mockResolvedValue([])
     vi.mocked(api.agents.list).mockResolvedValue([])
@@ -280,7 +281,7 @@ describe('TaskDetailPage WS-driven state updates', () => {
     vi.mocked(api.tasks.subtasks).mockResolvedValue([])
     vi.mocked(api.tasks.dependencies).mockResolvedValue({ blocked_by: [], blocking: [], blocked_by_count: 0, blocking_count: 0 })
     vi.mocked(api.tasks.reviewComments).mockResolvedValue([])
-    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '' })
+    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '', head_sha: '' })
     vi.mocked(api.tasks.runLogs).mockResolvedValue({ items: [], hasMore: false, prevCursor: null })
     vi.mocked(api.repos.list).mockResolvedValue([])
     vi.mocked(api.agents.list).mockResolvedValue([])
@@ -395,7 +396,7 @@ describe('TaskDetailPage navigation races', () => {
     vi.mocked(api.tasks.subtasks).mockResolvedValue([])
     vi.mocked(api.tasks.dependencies).mockResolvedValue({ blocked_by: [], blocking: [], blocked_by_count: 0, blocking_count: 0 })
     vi.mocked(api.tasks.reviewComments).mockResolvedValue([])
-    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '' })
+    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '', head_sha: '' })
     vi.mocked(api.tasks.runLogs).mockResolvedValue({ items: [], hasMore: false, prevCursor: null })
     vi.mocked(api.repos.list).mockResolvedValue([])
     vi.mocked(api.agents.list).mockResolvedValue([])
@@ -609,6 +610,7 @@ const gateBrief = {
   runs: { total: 1, failed: 0, rework_loops: 0, cost_usd: 0.5, cost_unknown: false },
   agent_summary: null,
   diff_available: true,
+  head_sha: 'h1',
   truncated: false,
   computed_at: '2026-01-01T00:00:00Z',
 }
@@ -634,7 +636,7 @@ describe('TaskDetailPage review layout', () => {
     vi.mocked(api.tasks.subtasks).mockResolvedValue([])
     vi.mocked(api.tasks.dependencies).mockResolvedValue({ blocked_by: [], blocking: [], blocked_by_count: 0, blocking_count: 0 })
     vi.mocked(api.tasks.reviewComments).mockResolvedValue([])
-    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '' })
+    vi.mocked(api.tasks.diff).mockResolvedValue({ branch: 'main', diff: '', head_sha: 'h1' })
     vi.mocked(api.tasks.runLogs).mockResolvedValue({ items: [], hasMore: false, prevCursor: null })
     vi.mocked(api.tasks.previews).mockResolvedValue({ capture: null } as never)
     vi.mocked(api.tasks.reviewBrief).mockResolvedValue(gateBrief as never)
@@ -674,7 +676,36 @@ describe('TaskDetailPage review layout', () => {
     vi.mocked(api.tasks.approve).mockResolvedValue(task({ label: 'done' }))
     renderGate(task({ label: 'review' }), reviewWorkflow())
     await user.click(await screen.findByRole('button', { name: 'Approve and open PR' }))
-    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String)))
+    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String), 'h1'))
+  })
+
+  it('Approve asks first when the changes could not be loaded', async () => {
+    restore = stubWide()
+    const user = userEvent.setup()
+    vi.mocked(api.tasks.diff).mockRejectedValue(new Error('boom'))
+    vi.mocked(api.tasks.approve).mockResolvedValue(task({ label: 'done' }))
+    renderGate(task({ label: 'review' }), reviewWorkflow())
+    expect(await screen.findByTestId('diff-load-error')).toBeInTheDocument()
+    expect(screen.queryByText('No changes')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Approve and open PR' }))
+    expect(await screen.findByText('The changes could not be loaded. Approve anyway?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(api.tasks.approve).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Approve and open PR' }))
+    await user.click(await screen.findByRole('button', { name: 'Approve anyway' }))
+    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String), undefined))
+  })
+
+  it('shows the server message when the branch moved since the diff was shown', async () => {
+    restore = stubWide()
+    const user = userEvent.setup()
+    vi.mocked(api.tasks.approve).mockRejectedValue(
+      new ApiError('The branch has new commits since you looked (h1 → h2). Reload the changes before approving.', 409, { code: 'head_moved', expected_head: 'h1', current_head: 'h2' }),
+    )
+    renderGate(task({ label: 'review' }), reviewWorkflow())
+    await user.click(await screen.findByRole('button', { name: 'Approve and open PR' }))
+    expect(await screen.findByText(/The branch has new commits since you looked/)).toBeInTheDocument()
+    await waitFor(() => expect(api.tasks.diffHead).toHaveBeenCalled())
   })
 
   it('Request changes needs a note, then calls the reject endpoint', async () => {
@@ -770,7 +801,7 @@ describe('TaskDetailPage review layout', () => {
     renderGate(task({ label: 'review' }), reviewWorkflow())
     const bar = await screen.findByTestId('review-action-bar')
     await user.click(within(bar).getByRole('button', { name: 'Approve and open PR' }))
-    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String)))
+    await waitFor(() => expect(api.tasks.approve).toHaveBeenCalledWith('task-1', undefined, expect.any(String), 'h1'))
   })
 
   it('phone: waiting_human still uses the tabbed layout with task actions', async () => {

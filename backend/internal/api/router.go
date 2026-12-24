@@ -354,6 +354,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Patch("/tasks/{id}/notes", tasksH.UpdateNotes)
 			r.Post("/tasks/{id}/rerun", tasksH.Rerun)
 			r.Get("/tasks/{id}/diff", tasksH.Diff)
+			r.Get("/tasks/{id}/diff/head", tasksH.DiffHead)
 			r.Get("/tasks/{id}/design", tasksH.GetDesign)
 			r.Get("/tasks/{id}/design/revisions", tasksH.ListDesignRevisions)
 			r.Get("/tasks/{id}/design/revisions/{n}", tasksH.GetDesignRevision)

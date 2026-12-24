@@ -292,6 +292,26 @@ export function staleRevisionOf(e: unknown): StaleRevision | undefined {
   return undefined
 }
 
+/** Body of the 409 approve returns when the branch is no longer at the commit the reviewer saw. */
+export type HeadConflict = { code: 'head_moved' | 'branch_gone'; error?: string; expected_head?: string; current_head?: string }
+
+export function headConflictOf(e: unknown): HeadConflict | undefined {
+  if (e instanceof ApiError && e.status === 409) {
+    const b = e.body as Partial<HeadConflict> | null
+    if (b && (b.code === 'head_moved' || b.code === 'branch_gone')) return b as HeadConflict
+  }
+  return undefined
+}
+
+/** The 410 the diff endpoint returns once the branch was deleted (usually after a merge). */
+export function branchGoneOf(e: unknown): { pr_url?: string | null } | undefined {
+  if (e instanceof ApiError && e.status === 410) {
+    const b = e.body as { code?: string; pr_url?: string | null } | null
+    if (b && b.code === 'branch_gone') return { pr_url: b.pr_url }
+  }
+  return undefined
+}
+
 /** `revision` is the record revision the caller loaded; the server refuses the save when it moved on. */
 export type WriteOpts = { revision?: number }
 
@@ -399,14 +419,19 @@ export const api = {
     // history as a "Forced move".
     forceMoveLabel: (id: string, to_label: string, note?: string) =>
       request<Task>(`/tasks/${id}/label`, { method: 'PATCH', body: JSON.stringify({ to_label, note, force: true }) }),
-    approve: (id: string, note?: string, expectedLabel?: string) =>
-      request<Task>(`/tasks/${id}/approve`, { method: 'POST', body: JSON.stringify({ note, expected_label: expectedLabel }) }),
+    approve: (id: string, note?: string, expectedLabel?: string, expectedHead?: string) =>
+      request<Task>(`/tasks/${id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ note, expected_label: expectedLabel, expected_head: expectedHead || undefined }),
+      }),
    reject: (id: string, note: string, to_label?: string, expectedLabel?: string) =>
        request<Task>(`/tasks/${id}/reject`, { method: 'POST', body: JSON.stringify({ note, to_label, expected_label: expectedLabel }) }),
      updateNotes: (id: string, notes: string, append = false) =>
        request<Task>(`/tasks/${id}/notes`, { method: 'PATCH', body: JSON.stringify({ notes, append }) }),
      rerun: (id: string) => request<void>(`/tasks/${id}/rerun`, { method: 'POST' }),
-    diff: (id: string) => request<{ branch: string; diff: string }>(`/tasks/${id}/diff`),
+    diff: (id: string) => request<{ branch: string; diff: string; head_sha: string }>(`/tasks/${id}/diff`),
+    diffHead: (id: string) =>
+      request<{ branch: string; head_sha: string; branch_gone: boolean }>(`/tasks/${id}/diff/head`),
     prUrl: (id: string) => request<{ url: string }>(`/tasks/${id}/pr-url`),
     createPR: (id: string) =>
       request<{ pr_url: string; git_state: Task['git_state'] }>(`/tasks/${id}/pr`, { method: 'POST' }),
