@@ -252,8 +252,14 @@ func chatGitAdminDir(workDir string) string {
 // worktree's git admin dir (invisible to git status, removed with the worktree).
 func agyChatMarkerPath(workDir, chatID string) string {
 	d := chatGitAdminDir(workDir)
-	if d == "" || chatID == "" || strings.ContainsAny(chatID, `/\`) {
+	if d == "" || chatID == "" || len(chatID) > 128 {
 		return ""
+	}
+	for _, r := range chatID {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !ok {
+			return ""
+		}
 	}
 	return filepath.Join(d, "ate-chat-agy-used-"+chatID)
 }
