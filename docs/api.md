@@ -1892,12 +1892,6 @@ ordered by model. `PUT` replaces the *entire* table with the submitted array
 in a single transaction — add/remove/edit a model are all expressed
 client-side as a new full list. Rejects an empty or duplicate `model`, or a
 negative `input_per_1m`/`output_per_1m`, with `400`. A `null`/missing body is always refused with `400`, and so is an empty array unless the request has `?confirm_empty=true` (so a client that failed to load the table cannot wipe it). `GET` and `PUT` responses carry an `ETag` fingerprint of the table; an optional `If-Match` header on `PUT` with a stale value is refused with `409` (the table changed since it was loaded). Omitting `If-Match` skips the check. Takes effect on the very
-
-#### Stale saves: record revisions and `If-Match`
-
-Agents, workflows and repos carry an integer `revision` (starts at 1) that every config write bumps by at least one (a request can move it by more than one). `GET /agents/{id}`, `GET /workflows/{id}`, `GET /repos/{id}` and `GET /workflows/{id}/export.yaml` also return it as a quoted `ETag`. Saves that replace a whole record accept `If-Match: "<revision>"`: `PUT /agents/{id}`, `PUT /workflows/{id}`, `PUT /workflows/{id}/yaml` and `PATCH /repos/{id}` (and, optionally, `PATCH /agents/{id}`). If the stored revision differs, nothing is saved and the answer is `409` with `{"error": "...", "code": "stale_revision", "current_revision": N}` (no `stages` array, so it is not mistaken for a stage conflict). The check and the write are one transaction. A missing header or `*` skips the check, so MCP tools and scripts work as before; an unreadable value gives `400`. Never compute `revision + 1` on the client; read the revision from the response.
-
-`PATCH /agents/{id}` changes only what the body says: `enabled`, `add_labels`, `remove_labels` (an empty body is `400`). The Active switch, bulk enable and the stage checkboxes use it, so they never send a draft. Enabling sets `X-Label-Conflict` like `PUT`. Restore, promote and the auto-disable after a label conflict at create also bump the revision. Clone-status updates do not (they are not editable settings).
 next run completion without a restart. A model not listed
 here falls back to a small hardcoded table; a model matching neither has
 that run's `cost_unknown` flag set to `1` instead of a silent `$0` (see the
@@ -1915,6 +1909,12 @@ curl -X PUT -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/
 
 The frontend's **Settings → Pricing** page provides an editable table
 UI (add/remove rows, Save) for this endpoint.
+
+#### Stale saves: record revisions and `If-Match`
+
+Agents, workflows and repos carry an integer `revision` (starts at 1) that every config write bumps by at least one (a request can move it by more than one). `GET /agents/{id}`, `GET /workflows/{id}`, `GET /repos/{id}` and `GET /workflows/{id}/export.yaml` also return it as a quoted `ETag`. Saves that replace a whole record accept `If-Match: "<revision>"`: `PUT /agents/{id}`, `PUT /workflows/{id}`, `PUT /workflows/{id}/yaml` and `PATCH /repos/{id}` (and, optionally, `PATCH /agents/{id}`). If the stored revision differs, nothing is saved and the answer is `409` with `{"error": "...", "code": "stale_revision", "current_revision": N}` (no `stages` array, so it is not mistaken for a stage conflict). The check and the write are one transaction. A missing header or `*` skips the check, so MCP tools and scripts work as before; an unreadable value gives `400`. Never compute `revision + 1` on the client; read the revision from the response.
+
+`PATCH /agents/{id}` changes only what the body says: `enabled`, `add_labels`, `remove_labels` (an empty body is `400`). The Active switch, bulk enable and the stage checkboxes use it, so they never send a draft. Enabling sets `X-Label-Conflict` like `PUT`. Restore, promote and the auto-disable after a label conflict at create also bump the revision. Clone-status updates do not (they are not editable settings).
 
 ### `GET /settings/cost-warning` / `PUT /settings/cost-warning`
 Reads/replaces the single global **cost early-warning threshold**: the
