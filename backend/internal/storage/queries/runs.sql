@@ -94,9 +94,10 @@ LIMIT 1;
 -- name: SetAgentRunCompleted :one
 -- session_cost_usd is the provider's cumulative session cost (migration 071);
 -- a NULL argument keeps the value already stored, so it is never wiped.
+-- cache_read_tokens and cache_write_tokens (migration 120) work the same way.
 UPDATE agent_runs
 SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?,
-    session_cost_usd = COALESCE(?, session_cost_usd), completed_at = CURRENT_TIMESTAMP
+    session_cost_usd = COALESCE(?, session_cost_usd), cache_read_tokens = COALESCE(?, cache_read_tokens), cache_write_tokens = COALESCE(?, cache_write_tokens), completed_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 
@@ -486,3 +487,32 @@ WHERE id = ? AND status IN ('pending','running');
 
 -- name: ClearAgentRunFinalizing :exec
 UPDATE agent_runs SET finalizing_since = NULL WHERE id = ?;
+
+-- name: ListCostUnknownRunsForReprice :many
+-- Runs flagged cost_unknown that recorded the model they were priced by, so
+-- they can be priced once that model has a price. An empty task_id means all
+-- tasks. The cache columns are NULL for runs recorded before migration 120.
+-- Reads agent_runs (not spend_runs) because the cache columns are not in the
+-- view. NOTE: keep this comment ASCII-only (see CountTaskCostUnknownRuns).
+SELECT id, cost_model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
+FROM agent_runs
+WHERE cost_unknown != 0 AND cost_model != ''
+  AND (CAST(sqlc.arg(task_id) AS TEXT) = '' OR task_id = CAST(sqlc.arg(task_id) AS TEXT));
+
+-- name: RepriceAgentRun :exec
+-- Record a late price for a run that was flagged cost_unknown.
+UPDATE agent_runs SET cost_usd = ?, cost_unknown = 0
+WHERE id = ? AND cost_unknown != 0;
+
+-- name: CountTaskCostUnknownRunsNoModel :one
+-- Of a task's cost_unknown runs, those with no recorded model: they can never
+-- be priced later. ASCII-only comment, see CountTaskCostUnknownRuns.
+SELECT CAST(COUNT(*) AS INTEGER) AS unknown_count
+FROM spend_runs WHERE task_id = ? AND cost_unknown != 0 AND cost_model = '';
+
+-- name: ListTaskUnpricedRunModels :many
+-- Distinct models of a task's cost_unknown runs that have a recorded model.
+-- ASCII-only comment, see CountTaskCostUnknownRuns.
+SELECT DISTINCT cost_model AS model
+FROM spend_runs WHERE task_id = ? AND cost_unknown != 0 AND cost_model != ''
+ORDER BY cost_model;

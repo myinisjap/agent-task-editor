@@ -41,6 +41,11 @@ type Dispatcher struct {
 	designRejectedDir string
 	// skillsDir is the skills library root (see internal/skills).
 	skillsDir string
+	// RepriceUnknownRuns, when set, prices a task's cost-unknown runs whose
+	// model has a price by now; checkCostBudget calls it before totalling spend
+	// so adding a price unblocks the task. Wired in cmd/server (agent cannot
+	// import providers).
+	RepriceUnknownRuns func(ctx context.Context, taskID string) (int, error)
 	// ProviderFactory builds a Provider for a given AgentConfig.
 	ProviderFactory func(cfg AgentConfig) Provider
 	// RateLimits is the shared rate-limit registry (optional — no-op when nil).
@@ -562,6 +567,16 @@ func (d *Dispatcher) checkCostBudget(ctx context.Context, t gen.Task, matched ge
 		return false, nil
 	}
 
+	// Price runs that were flagged cost-unknown but whose model has a price
+	// by now (an operator added one, or a release shipped one) before totalling.
+	if d.RepriceUnknownRuns != nil {
+		if n, rerr := d.RepriceUnknownRuns(ctx, t.ID); rerr != nil {
+			slog.Warn("dispatcher: reprice cost-unknown runs", "task_id", t.ID, "err", rerr)
+		} else if n > 0 {
+			slog.Info("dispatcher: repriced cost-unknown runs", "task_id", t.ID, "runs", n)
+		}
+	}
+
 	spent, err := d.q.SumTaskCost(ctx, t.ID)
 	if err != nil {
 		return false, fmt.Errorf("sum task cost: %w", err)
@@ -575,7 +590,11 @@ func (d *Dispatcher) checkCostBudget(ctx context.Context, t gen.Task, matched ge
 			return false, fmt.Errorf("count task cost-unknown runs: %w", err)
 		}
 		if unknownRuns > 0 {
-			msg := fmt.Sprintf("cost budget cannot be enforced: %d run(s) have unknown cost - add pricing for the model at Configuration -> Pricing", unknownRuns)
+			withModel, noModel, models, derr := costUnknownDetail(ctx, d.q, t.ID, unknownRuns)
+			if derr != nil {
+				return false, fmt.Errorf("count task cost-unknown runs without model: %w", derr)
+			}
+			msg := costUnknownMessage(withModel, noModel, models)
 			log.Warn("dispatcher: skipping dispatch, task has cost-unknown runs under an active budget", "spent", spent, "budget", budget, "unknown_runs", unknownRuns)
 			return d.escalateCostBudget(ctx, t, matched, arm, ReasonCostUnknown, msg, "cost-unknown")
 		}

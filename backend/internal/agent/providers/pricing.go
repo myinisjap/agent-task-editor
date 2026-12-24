@@ -2,7 +2,7 @@ package providers
 
 import (
 	"context"
-	"database/sql"
+	"regexp"
 	"strings"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/storage/gen"
@@ -45,9 +45,15 @@ func usd(v float64) *float64 { return &v }
 // cross-checked against Anthropic's published pricing page as of this
 // change; cache reads are consistently ~10% of the base input price and
 // cache writes ~125% of it. Update this table as new model IDs ship or
-// prices change. Unknown models fall back to a prefix match (see
-// estimateCostUSD) and finally to $0 if no match is found — we deliberately
-// do not guess at unknown pricing or unverified model IDs.
+// prices change. Lookup is an exact match, then an exact match on the id with
+// a trailing date or "[1m]" suffix removed (see lookupModelPrice); a new
+// version never inherits an older model row. Unknown models are unpriced
+// ($0, flagged unknown) - we deliberately do not guess at unverified model
+// IDs. The short aliases the claude CLI accepts (sonnet, opus, haiku) are
+// deliberately NOT rows: the CLI reports the real model id in its init event
+// and the watchdog prices by that (see cost_watchdog.go). Rows added in
+// migration 119_claude_pricing_refresh mirror this map; keep them in sync.
+// Cache-write prices are the 5-minute write price (1.25x base input).
 var modelPricing = map[string]modelPrice{
 	// Anthropic Claude models, cross-checked against Anthropic's published
 	// pricing page (anthropic.com/pricing) as of this change. Retired
@@ -63,7 +69,26 @@ var modelPricing = map[string]modelPrice{
 	"claude-opus-4-5":   {InputPer1M: 5, OutputPer1M: 25, CachedInputPer1M: usd(0.50), CacheWriteInputPer1M: usd(6.25)},
 	"claude-sonnet-4":   {InputPer1M: 3, OutputPer1M: 15, CachedInputPer1M: usd(0.30), CacheWriteInputPer1M: usd(3.75)},
 	"claude-sonnet-4-5": {InputPer1M: 3, OutputPer1M: 15, CachedInputPer1M: usd(0.30), CacheWriteInputPer1M: usd(3.75)},
-	"claude-sonnet-5":   {InputPer1M: 3, OutputPer1M: 15, CachedInputPer1M: usd(0.30), CacheWriteInputPer1M: usd(3.75)},
+	"claude-sonnet-4-6": {InputPer1M: 3, OutputPer1M: 15, CachedInputPer1M: usd(0.30), CacheWriteInputPer1M: usd(3.75)},
+	"claude-opus-4-6":   {InputPer1M: 5, OutputPer1M: 25, CachedInputPer1M: usd(0.50), CacheWriteInputPer1M: usd(6.25)},
+	"claude-opus-4-7":   {InputPer1M: 5, OutputPer1M: 25, CachedInputPer1M: usd(0.50), CacheWriteInputPer1M: usd(6.25)},
+	"claude-opus-4-8":   {InputPer1M: 5, OutputPer1M: 25, CachedInputPer1M: usd(0.50), CacheWriteInputPer1M: usd(6.25)},
+	"claude-sonnet-5":   {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.20), CacheWriteInputPer1M: usd(2.50)},
+	"claude-sonnet-5-5": {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.10), CacheWriteInputPer1M: usd(2.50)},
+	"claude-sonnet-5-6": {InputPer1M: 2, OutputPer1M: 10, CachedInputPer1M: usd(0.10), CacheWriteInputPer1M: usd(2.50)},
+	"claude-opus-5":     {InputPer1M: 5, OutputPer1M: 25, CachedInputPer1M: usd(0.50), CacheWriteInputPer1M: usd(6.25)},
+	"claude-opus-5-5":   {InputPer1M: 4, OutputPer1M: 20, CachedInputPer1M: usd(0.20), CacheWriteInputPer1M: usd(5)},
+	"claude-opus-5-6":   {InputPer1M: 4, OutputPer1M: 20, CachedInputPer1M: usd(0.20), CacheWriteInputPer1M: usd(5)},
+	"claude-fable-5":    {InputPer1M: 10, OutputPer1M: 50, CachedInputPer1M: usd(1), CacheWriteInputPer1M: usd(12.50)},
+	"claude-fable-5-1":  {InputPer1M: 10, OutputPer1M: 50, CachedInputPer1M: usd(0.25), CacheWriteInputPer1M: usd(12.50)},
+	"claude-fable-5-2":  {InputPer1M: 8, OutputPer1M: 40, CachedInputPer1M: usd(0.20), CacheWriteInputPer1M: usd(10)},
+	// Haiku 5.5 is two-tier (0.10/0.50/0.01 up to 100K prompt tokens,
+	// 0.50/2.50/0.05 above). The table has one tier, so this row uses the
+	// higher tier, which keeps a cost limit conservative.
+	"claude-haiku-5-5": {InputPer1M: 0.50, OutputPer1M: 2.50, CachedInputPer1M: usd(0.05), CacheWriteInputPer1M: usd(0.625)},
+	// The rows above come from the 2026-12-22 pricing review given in the
+	// task (the pricing page was not reachable when they were added); cache
+	// write is 1.25x base input.
 	"claude-haiku-4-5":  {InputPer1M: 1, OutputPer1M: 5, CachedInputPer1M: usd(0.10), CacheWriteInputPer1M: usd(1.25)},
 	"claude-3-5-sonnet": {InputPer1M: 3, OutputPer1M: 15, CachedInputPer1M: usd(0.30), CacheWriteInputPer1M: usd(3.75)},
 	"claude-3-5-haiku":  {InputPer1M: 0.8, OutputPer1M: 4, CachedInputPer1M: usd(0.08), CacheWriteInputPer1M: usd(1)},
@@ -100,26 +125,57 @@ var modelPricing = map[string]modelPrice{
 	"gpt-5.6-luna":  {InputPer1M: 0.2, OutputPer1M: 1.2, CachedInputPer1M: usd(0.02)},
 }
 
-// lookupModelPrice looks up model in the given price table (exact match
-// first, then longest-prefix match against known model families for forward
-// compatibility with new dated model-ID suffixes) and reports whether a
-// match was found.
+var dateSuffixRe = regexp.MustCompile(`(-\d{8}|-\d{4}-\d{2}-\d{2}|@\d{8})$`)
+
+// normalizeModelID strips a trailing "[1m]" (case-insensitive) context
+// marker and then one trailing date suffix (-YYYYMMDD, -YYYY-MM-DD or
+// @YYYYMMDD) from a model id.
+func normalizeModelID(model string) string {
+	if n := len(model); n > 4 && strings.EqualFold(model[n-4:], "[1m]") {
+		model = model[:n-4]
+	}
+	return dateSuffixRe.ReplaceAllString(model, "")
+}
+
+// lookupModelPrice looks up model in the given price table: exact match
+// first, then an exact match on normalizeModelID(model). There is
+// deliberately no arbitrary prefix matching, so a new version (e.g.
+// claude-opus-4-9) never silently inherits an older model's price.
 func lookupModelPrice(table map[string]modelPrice, model string) (modelPrice, bool) {
 	if model == "" {
 		return modelPrice{}, false
 	}
-	price, ok := table[model]
-	if !ok {
-		var bestLen int
-		for prefix, p := range table {
-			if strings.HasPrefix(model, prefix) && len(prefix) > bestLen {
-				price = p
-				ok = true
-				bestLen = len(prefix)
-			}
+	if price, ok := table[model]; ok {
+		return price, true
+	}
+	if n := normalizeModelID(model); n != model {
+		price, ok := table[n]
+		return price, ok
+	}
+	return modelPrice{}, false
+}
+
+// pickPricedModel chooses the model a run should be priced by: the model the
+// CLI reported if it has a price, else the configured one if priced, else
+// whichever is non-empty (reported first) so the real id is recorded.
+func pickPricedModel(ctx context.Context, resolver PriceResolver, reported, configured string) string {
+	if resolver == nil {
+		resolver = defaultPriceResolver{}
+	}
+	if reported != "" {
+		if _, _, ok := resolver.Price(ctx, reported); ok {
+			return reported
 		}
 	}
-	return price, ok
+	if configured != "" {
+		if _, _, ok := resolver.Price(ctx, configured); ok {
+			return configured
+		}
+	}
+	if reported != "" {
+		return reported
+	}
+	return configured
 }
 
 // estimateCostUSD looks up model in the hardcoded pricing table above and
@@ -269,10 +325,10 @@ func estimateClaudeCostUSD(ctx context.Context, resolver PriceResolver, model st
 }
 
 // DBPriceResolver resolves pricing from the user-editable model_pricing
-// table (see 042_model_pricing / GET/PUT /api/v1/settings/pricing) — exact
-// match first, then the same longest-prefix match the hardcoded fallback
-// table uses (see lookupModelPrice) — falling back to the hardcoded
-// modelPricing map entirely when no DB row matches either way. It reads the
+// table (see 042_model_pricing / GET/PUT /api/v1/settings/pricing). Order: DB exact,
+// built-in exact, DB exact on the date/[1m]-normalized id, built-in exact on
+// the normalized id (so an exact built-in row beats a DB row that only matches
+// by suffix). It reads the
 // DB fresh on every call rather than caching at construction time, so an
 // edit made through the settings UI takes effect on the very next run
 // without a process restart. Constructed once in cmd/server/main.go's
@@ -311,28 +367,31 @@ func (r DBPriceResolver) lookup(ctx context.Context, model string) (modelPrice, 
 	if model == "" {
 		return modelPrice{}, false
 	}
-	if r.Q != nil {
-		// Exact match first (single-row lookup, cheapest common case).
-		if row, err := r.Q.GetModelPricing(ctx, model); err == nil {
-			return modelPrice{InputPer1M: row.InputPer1m, OutputPer1M: row.OutputPer1m, CachedInputPer1M: row.CachedInputPer1m, CacheWriteInputPer1M: row.CacheWriteInputPer1m}, true
-		} else if err != sql.ErrNoRows {
-			// DB error other than "not found" — fall through to the hardcoded
-			// map rather than silently treating this as an unpriced model.
-			_ = err
-		} else if rows, lerr := r.Q.ListModelPricing(ctx); lerr == nil {
-			// No exact match — try the same longest-prefix match the hardcoded
-			// fallback table uses, so a user-added row (e.g. "claude-sonnet-4-5")
-			// also prices dated/suffixed model IDs (e.g.
-			// "claude-sonnet-4-5-20260101") the same way the fallback does,
-			// instead of only ever matching exact model strings.
-			table := make(map[string]modelPrice, len(rows))
-			for _, row := range rows {
-				table[row.Model] = modelPrice{InputPer1M: row.InputPer1m, OutputPer1M: row.OutputPer1m, CachedInputPer1M: row.CachedInputPer1m, CacheWriteInputPer1M: row.CacheWriteInputPer1m}
-			}
-			if price, ok := lookupModelPrice(table, model); ok {
-				return price, true
-			}
+	fromDB := func(id string) (modelPrice, bool) {
+		if r.Q == nil {
+			return modelPrice{}, false
+		}
+		row, err := r.Q.GetModelPricing(ctx, id)
+		if err != nil {
+			// Not found, or a DB error: fall through to the built-in map
+			// rather than treating the model as unpriced.
+			return modelPrice{}, false
+		}
+		return modelPrice{InputPer1M: row.InputPer1m, OutputPer1M: row.OutputPer1m, CachedInputPer1M: row.CachedInputPer1m, CacheWriteInputPer1M: row.CacheWriteInputPer1m}, true
+	}
+	if p, ok := fromDB(model); ok {
+		return p, true
+	}
+	if p, ok := modelPricing[model]; ok {
+		return p, true
+	}
+	if n := normalizeModelID(model); n != model {
+		if p, ok := fromDB(n); ok {
+			return p, true
+		}
+		if p, ok := modelPricing[n]; ok {
+			return p, true
 		}
 	}
-	return lookupModelPrice(modelPricing, model)
+	return modelPrice{}, false
 }

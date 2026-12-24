@@ -691,3 +691,43 @@ func TestBlockReasonResolver_RepoNotReady_HeldThenReleased(t *testing.T) {
 		t.Fatalf("still blocked after the clone succeeded: %+v", reason)
 	}
 }
+
+// The unenforceable-budget preview uses the same two messages as the
+// dispatcher: one naming the unpriced model, one for runs with no model.
+func TestBlockReasonResolver_CostBudgetUnenforceableMessages(t *testing.T) {
+	for _, tc := range []struct {
+		model, want string
+		noModel     int64
+	}{
+		{"claude-x", "add a price for claude-x at Configuration -> Pricing, then Retry", 0},
+		{"", "have unknown cost and no recorded model", 1},
+	} {
+		ctx := context.Background()
+		f := newBlockReasonFixture(t)
+		cfgID := f.createEnabledConfig(t, "ready")
+		task := f.newTask(t, "ready")
+		if _, err := f.q.UpdateTask(ctx, gen.UpdateTaskParams{
+			Title: task.Title, Description: task.Description, Type: task.Type, RepoID: task.RepoID,
+			MaxCostUsd: 10.0, ID: task.ID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		runID := uuid.NewString()
+		if _, err := f.q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: runID, TaskID: task.ID, AgentConfigID: &cfgID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{
+			Status: "completed", CostUnknown: 1, CostModel: tc.model, InputTokens: 10, ID: runID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		task, _ = f.q.GetTask(ctx, task.ID)
+		reason := resolveOne(t, NewBlockReasonResolver(f.q, nil, nil, nil), task)
+		if reason == nil || !strings.Contains(reason.Message, tc.want) {
+			t.Fatalf("model %q: got %+v, want message containing %q", tc.model, reason, tc.want)
+		}
+		if d := reason.Detail.(map[string]any); d["unknown_runs_no_model"] != tc.noModel {
+			t.Errorf("unknown_runs_no_model = %v, want %d", d["unknown_runs_no_model"], tc.noModel)
+		}
+	}
+}

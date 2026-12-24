@@ -577,10 +577,16 @@ func (r *BlockReasonResolver) checkCostBudget(ctx context.Context, t gen.Task, m
 		if uerr != nil || unknownRuns == 0 {
 			return nil
 		}
+		withModel, noModel, models, derr := costUnknownDetail(ctx, r.q, t.ID, unknownRuns)
+		if derr != nil {
+			return nil
+		}
+		// Read-only preview: it does not reprice, so a run whose model just
+		// got a price still shows here until the next dispatch reprices it.
 		return &BlockReason{
 			Code:    BlockCostBudget,
-			Message: fmt.Sprintf("cost budget cannot be enforced: %d run(s) have unknown cost", unknownRuns),
-			Detail:  map[string]any{"spent_usd": spent, "budget_usd": budget, "unknown_runs": unknownRuns},
+			Message: costUnknownMessage(withModel, noModel, models),
+			Detail:  map[string]any{"spent_usd": spent, "budget_usd": budget, "unknown_runs": unknownRuns, "unknown_runs_no_model": noModel, "models": models},
 		}
 	}
 	return &BlockReason{
@@ -628,4 +634,35 @@ func (r *BlockReasonResolver) checkWIPLimit(ctx context.Context, t gen.Task, sta
 		Message: fmt.Sprintf("WIP limit reached for %q (%d of %d)", target, count, limit),
 		Detail:  map[string]any{"target_label": target, "count": count, "limit": limit},
 	}
+}
+
+// costUnknownMessage is the one message the dispatcher's escalation and the
+// read-only block-reason preview both use when a task's cost budget can't be
+// enforced because some runs have unknown cost. noModel counts flagged runs
+// with no recorded model (they can never be priced later); withModel counts
+// those that have one, and models lists their distinct model ids.
+func costUnknownMessage(withModel, noModel int64, models []string) string {
+	if withModel == 0 && noModel > 0 {
+		return fmt.Sprintf("cost budget cannot be enforced: %d run(s) have unknown cost and no recorded model, so they can't be priced - remove or change the cost budget on the task or agent to continue", noModel)
+	}
+	msg := fmt.Sprintf("cost budget cannot be enforced: %d run(s) have unknown cost - add a price", withModel+noModel)
+	if len(models) > 0 {
+		msg += " for " + strings.Join(models, ", ")
+	}
+	msg += " at Configuration -> Pricing, then Retry"
+	if noModel > 0 {
+		msg += fmt.Sprintf(" (%d run(s) have no recorded model and can't be priced: remove or change the cost budget to continue)", noModel)
+	}
+	return msg
+}
+
+// costUnknownDetail loads what costUnknownMessage needs for a task. A failure
+// to list the models only drops the model names from the message.
+func costUnknownDetail(ctx context.Context, q *gen.Queries, taskID string, total int64) (withModel, noModel int64, models []string, err error) {
+	noModel, err = q.CountTaskCostUnknownRunsNoModel(ctx, taskID)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	models, _ = q.ListTaskUnpricedRunModels(ctx, taskID)
+	return total - noModel, noModel, models, nil
 }

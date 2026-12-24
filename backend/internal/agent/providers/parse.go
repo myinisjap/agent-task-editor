@@ -54,6 +54,8 @@ func applyUsage(res *agent.Result, u *runUsage) {
 	res.InputTokens = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 	res.OutputTokens = u.OutputTokens
 	res.CostUSD = u.CostUSD
+	res.CacheReadTokens = u.CacheReadInputTokens
+	res.CacheWriteTokens = u.CacheCreationInputTokens
 	res.TurnsUsed = u.Turns
 }
 

@@ -80,6 +80,20 @@ func (q *Queries) CountTaskCostUnknownRuns(ctx context.Context, taskID string) (
 	return unknown_count, err
 }
 
+const countTaskCostUnknownRunsNoModel = `-- name: CountTaskCostUnknownRunsNoModel :one
+SELECT CAST(COUNT(*) AS INTEGER) AS unknown_count
+FROM spend_runs WHERE task_id = ? AND cost_unknown != 0 AND cost_model = ''
+`
+
+// Of a task's cost_unknown runs, those with no recorded model: they can never
+// be priced later. ASCII-only comment, see CountTaskCostUnknownRuns.
+func (q *Queries) CountTaskCostUnknownRunsNoModel(ctx context.Context, taskID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTaskCostUnknownRunsNoModel, taskID)
+	var unknown_count int64
+	err := row.Scan(&unknown_count)
+	return unknown_count, err
+}
+
 const createAgentLog = `-- name: CreateAgentLog :exec
 INSERT INTO agent_logs (id, agent_run_id, timestamp, type, content, seq)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -109,7 +123,7 @@ func (q *Queries) CreateAgentLog(ctx context.Context, arg CreateAgentLogParams) 
 const createAgentRun = `-- name: CreateAgentRun :one
 INSERT INTO agent_runs (id, task_id, agent_config_id, status, feedback)
 VALUES (?, ?, ?, 'pending', ?)
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens
 `
 
 type CreateAgentRunParams struct {
@@ -156,6 +170,8 @@ func (q *Queries) CreateAgentRun(ctx context.Context, arg CreateAgentRunParams) 
 		&i.CostModel,
 		&i.FinalizingSince,
 		&i.Provider,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
 	)
 	return i, err
 }
@@ -227,7 +243,7 @@ func (q *Queries) DeleteOldAgentLogs(ctx context.Context, completedAt *time.Time
 }
 
 const getAgentRun = `-- name: GetAgentRun :one
-SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider FROM agent_runs WHERE id = ?
+SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens FROM agent_runs WHERE id = ?
 `
 
 func (q *Queries) GetAgentRun(ctx context.Context, id string) (AgentRun, error) {
@@ -262,6 +278,8 @@ func (q *Queries) GetAgentRun(ctx context.Context, id string) (AgentRun, error) 
 		&i.CostModel,
 		&i.FinalizingSince,
 		&i.Provider,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
 	)
 	return i, err
 }
@@ -339,7 +357,7 @@ func (q *Queries) GetSessionCostBaseline(ctx context.Context, arg GetSessionCost
 }
 
 const listActiveAgentRuns = `-- name: ListActiveAgentRuns :many
-SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, ar.cost_model, ar.finalizing_since, ar.provider, t.title as task_title, ac.name as agent_name
+SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, ar.cost_model, ar.finalizing_since, ar.provider, ar.cache_read_tokens, ar.cache_write_tokens, t.title as task_title, ac.name as agent_name
 FROM agent_runs ar
 JOIN tasks t ON t.id = ar.task_id
 JOIN agent_configs ac ON ac.id = ar.agent_config_id
@@ -376,6 +394,8 @@ type ListActiveAgentRunsRow struct {
 	CostModel          string     `json:"cost_model"`
 	FinalizingSince    *time.Time `json:"finalizing_since"`
 	Provider           *string    `json:"provider"`
+	CacheReadTokens    *int64     `json:"cache_read_tokens"`
+	CacheWriteTokens   *int64     `json:"cache_write_tokens"`
 	TaskTitle          string     `json:"task_title"`
 	AgentName          string     `json:"agent_name"`
 }
@@ -418,6 +438,8 @@ func (q *Queries) ListActiveAgentRuns(ctx context.Context) ([]ListActiveAgentRun
 			&i.CostModel,
 			&i.FinalizingSince,
 			&i.Provider,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
 			&i.TaskTitle,
 			&i.AgentName,
 		); err != nil {
@@ -588,7 +610,7 @@ func (q *Queries) ListAgentLogsPage(ctx context.Context, arg ListAgentLogsPagePa
 }
 
 const listAgentRuns = `-- name: ListAgentRuns :many
-SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC
+SELECT id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun, error) {
@@ -629,6 +651,8 @@ func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun,
 			&i.CostModel,
 			&i.FinalizingSince,
 			&i.Provider,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
 		); err != nil {
 			return nil, err
 		}
@@ -644,7 +668,7 @@ func (q *Queries) ListAgentRuns(ctx context.Context, taskID string) ([]AgentRun,
 }
 
 const listAgentRunsPage = `-- name: ListAgentRunsPage :many
-SELECT r.id, r.task_id, r.agent_config_id, r.status, r.feedback, r.stored_info, r.started_at, r.completed_at, r.created_at, r.notes, r.input_tokens, r.output_tokens, r.cost_usd, r.session_id, r.cost_unknown, r.turns_used, r.escalation_reason, r.provider_config_id, r.session_cost_usd, r.ladder_rung, r.agent_config_version, r.experiment_id, r.experiment_arm, r.logs_archived_at, r.logs_archive_path, r.cost_model, r.finalizing_since, r.provider FROM agent_runs r
+SELECT r.id, r.task_id, r.agent_config_id, r.status, r.feedback, r.stored_info, r.started_at, r.completed_at, r.created_at, r.notes, r.input_tokens, r.output_tokens, r.cost_usd, r.session_id, r.cost_unknown, r.turns_used, r.escalation_reason, r.provider_config_id, r.session_cost_usd, r.ladder_rung, r.agent_config_version, r.experiment_id, r.experiment_arm, r.logs_archived_at, r.logs_archive_path, r.cost_model, r.finalizing_since, r.provider, r.cache_read_tokens, r.cache_write_tokens FROM agent_runs r
 WHERE r.task_id = ?1
   AND (
     ?2 = ''
@@ -704,6 +728,8 @@ func (q *Queries) ListAgentRunsPage(ctx context.Context, arg ListAgentRunsPagePa
 			&i.CostModel,
 			&i.FinalizingSince,
 			&i.Provider,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
 		); err != nil {
 			return nil, err
 		}
@@ -754,6 +780,57 @@ func (q *Queries) ListArchivableRuns(ctx context.Context, arg ListArchivableRuns
 	for rows.Next() {
 		var i ListArchivableRunsRow
 		if err := rows.Scan(&i.ID, &i.CompletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCostUnknownRunsForReprice = `-- name: ListCostUnknownRunsForReprice :many
+SELECT id, cost_model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
+FROM agent_runs
+WHERE cost_unknown != 0 AND cost_model != ''
+  AND (CAST(?1 AS TEXT) = '' OR task_id = CAST(?1 AS TEXT))
+`
+
+type ListCostUnknownRunsForRepriceRow struct {
+	ID               string `json:"id"`
+	CostModel        string `json:"cost_model"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  *int64 `json:"cache_read_tokens"`
+	CacheWriteTokens *int64 `json:"cache_write_tokens"`
+}
+
+// Runs flagged cost_unknown that recorded the model they were priced by, so
+// they can be priced once that model has a price. An empty task_id means all
+// tasks. The cache columns are NULL for runs recorded before migration 120.
+// Reads agent_runs (not spend_runs) because the cache columns are not in the
+// view. NOTE: keep this comment ASCII-only (see CountTaskCostUnknownRuns).
+func (q *Queries) ListCostUnknownRunsForReprice(ctx context.Context, taskID string) ([]ListCostUnknownRunsForRepriceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCostUnknownRunsForReprice, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCostUnknownRunsForRepriceRow
+	for rows.Next() {
+		var i ListCostUnknownRunsForRepriceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CostModel,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1028,6 +1105,37 @@ func (q *Queries) ListTaskRunCountsByAgentConfig(ctx context.Context) ([]ListTas
 	return items, nil
 }
 
+const listTaskUnpricedRunModels = `-- name: ListTaskUnpricedRunModels :many
+SELECT DISTINCT cost_model AS model
+FROM spend_runs WHERE task_id = ? AND cost_unknown != 0 AND cost_model != ''
+ORDER BY cost_model
+`
+
+// Distinct models of a task's cost_unknown runs that have a recorded model.
+// ASCII-only comment, see CountTaskCostUnknownRuns.
+func (q *Queries) ListTaskUnpricedRunModels(ctx context.Context, taskID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskUnpricedRunModels, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			return nil, err
+		}
+		items = append(items, model)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnpricedRunModels = `-- name: ListUnpricedRunModels :many
 SELECT cost_model AS model, CAST(COUNT(*) AS INTEGER) AS run_count, CAST(MAX(created_at) AS TEXT) AS last_seen
 FROM spend_runs
@@ -1068,7 +1176,7 @@ func (q *Queries) ListUnpricedRunModels(ctx context.Context) ([]ListUnpricedRunM
 }
 
 const listWaitingHumanRuns = `-- name: ListWaitingHumanRuns :many
-SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, ar.cost_model, ar.finalizing_since, ar.provider, t.title as task_title, t.label as task_label, t.workflow_id as task_workflow_id
+SELECT ar.id, ar.task_id, ar.agent_config_id, ar.status, ar.feedback, ar.stored_info, ar.started_at, ar.completed_at, ar.created_at, ar.notes, ar.input_tokens, ar.output_tokens, ar.cost_usd, ar.session_id, ar.cost_unknown, ar.turns_used, ar.escalation_reason, ar.provider_config_id, ar.session_cost_usd, ar.ladder_rung, ar.agent_config_version, ar.experiment_id, ar.experiment_arm, ar.logs_archived_at, ar.logs_archive_path, ar.cost_model, ar.finalizing_since, ar.provider, ar.cache_read_tokens, ar.cache_write_tokens, t.title as task_title, t.label as task_label, t.workflow_id as task_workflow_id
 FROM agent_runs ar
 JOIN tasks t ON t.id = ar.task_id
 WHERE ar.status = 'waiting_human'
@@ -1105,6 +1213,8 @@ type ListWaitingHumanRunsRow struct {
 	CostModel          string     `json:"cost_model"`
 	FinalizingSince    *time.Time `json:"finalizing_since"`
 	Provider           *string    `json:"provider"`
+	CacheReadTokens    *int64     `json:"cache_read_tokens"`
+	CacheWriteTokens   *int64     `json:"cache_write_tokens"`
 	TaskTitle          string     `json:"task_title"`
 	TaskLabel          string     `json:"task_label"`
 	TaskWorkflowID     string     `json:"task_workflow_id"`
@@ -1155,6 +1265,8 @@ func (q *Queries) ListWaitingHumanRuns(ctx context.Context) ([]ListWaitingHumanR
 			&i.CostModel,
 			&i.FinalizingSince,
 			&i.Provider,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
 			&i.TaskTitle,
 			&i.TaskLabel,
 			&i.TaskWorkflowID,
@@ -1191,6 +1303,22 @@ func (q *Queries) ReplaceAgentRunFeedbackIfUnchanged(ctx context.Context, arg Re
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const repriceAgentRun = `-- name: RepriceAgentRun :exec
+UPDATE agent_runs SET cost_usd = ?, cost_unknown = 0
+WHERE id = ? AND cost_unknown != 0
+`
+
+type RepriceAgentRunParams struct {
+	CostUsd float64 `json:"cost_usd"`
+	ID      string  `json:"id"`
+}
+
+// Record a late price for a run that was flagged cost_unknown.
+func (q *Queries) RepriceAgentRun(ctx context.Context, arg RepriceAgentRunParams) error {
+	_, err := q.db.ExecContext(ctx, repriceAgentRun, arg.CostUsd, arg.ID)
+	return err
 }
 
 const runStatsByAgentConfig = `-- name: RunStatsByAgentConfig :many
@@ -1288,9 +1416,9 @@ func (q *Queries) RunStatsByAgentConfig(ctx context.Context) ([]RunStatsByAgentC
 const setAgentRunCompleted = `-- name: SetAgentRunCompleted :one
 UPDATE agent_runs
 SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?,
-    session_cost_usd = COALESCE(?, session_cost_usd), completed_at = CURRENT_TIMESTAMP
+    session_cost_usd = COALESCE(?, session_cost_usd), cache_read_tokens = COALESCE(?, cache_read_tokens), cache_write_tokens = COALESCE(?, cache_write_tokens), completed_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens
 `
 
 type SetAgentRunCompletedParams struct {
@@ -1305,11 +1433,14 @@ type SetAgentRunCompletedParams struct {
 	TurnsUsed        int64    `json:"turns_used"`
 	EscalationReason *string  `json:"escalation_reason"`
 	SessionCostUsd   *float64 `json:"session_cost_usd"`
+	CacheReadTokens  *int64   `json:"cache_read_tokens"`
+	CacheWriteTokens *int64   `json:"cache_write_tokens"`
 	ID               string   `json:"id"`
 }
 
 // session_cost_usd is the provider's cumulative session cost (migration 071);
 // a NULL argument keeps the value already stored, so it is never wiped.
+// cache_read_tokens and cache_write_tokens (migration 120) work the same way.
 func (q *Queries) SetAgentRunCompleted(ctx context.Context, arg SetAgentRunCompletedParams) (AgentRun, error) {
 	row := q.db.QueryRowContext(ctx, setAgentRunCompleted,
 		arg.Status,
@@ -1323,6 +1454,8 @@ func (q *Queries) SetAgentRunCompleted(ctx context.Context, arg SetAgentRunCompl
 		arg.TurnsUsed,
 		arg.EscalationReason,
 		arg.SessionCostUsd,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
 		arg.ID,
 	)
 	var i AgentRun
@@ -1355,6 +1488,8 @@ func (q *Queries) SetAgentRunCompleted(ctx context.Context, arg SetAgentRunCompl
 		&i.CostModel,
 		&i.FinalizingSince,
 		&i.Provider,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
 	)
 	return i, err
 }
@@ -1477,7 +1612,7 @@ const setAgentRunStarted = `-- name: SetAgentRunStarted :one
 UPDATE agent_runs
 SET status = 'running', started_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens
 `
 
 func (q *Queries) SetAgentRunStarted(ctx context.Context, id string) (AgentRun, error) {
@@ -1512,6 +1647,8 @@ func (q *Queries) SetAgentRunStarted(ctx context.Context, id string) (AgentRun, 
 		&i.CostModel,
 		&i.FinalizingSince,
 		&i.Provider,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
 	)
 	return i, err
 }
@@ -1914,7 +2051,7 @@ const updateAgentRunStatus = `-- name: UpdateAgentRunStatus :one
 UPDATE agent_runs
 SET status = ?
 WHERE id = ?
-RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider
+RETURNING id, task_id, agent_config_id, status, feedback, stored_info, started_at, completed_at, created_at, notes, input_tokens, output_tokens, cost_usd, session_id, cost_unknown, turns_used, escalation_reason, provider_config_id, session_cost_usd, ladder_rung, agent_config_version, experiment_id, experiment_arm, logs_archived_at, logs_archive_path, cost_model, finalizing_since, provider, cache_read_tokens, cache_write_tokens
 `
 
 type UpdateAgentRunStatusParams struct {
@@ -1954,6 +2091,8 @@ func (q *Queries) UpdateAgentRunStatus(ctx context.Context, arg UpdateAgentRunSt
 		&i.CostModel,
 		&i.FinalizingSince,
 		&i.Provider,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
 	)
 	return i, err
 }

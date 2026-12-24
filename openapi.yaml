@@ -2887,6 +2887,19 @@ components:
             from the pricing table; empty for runs whose provider reported
             its own cost and for runs recorded before this field existed.
             Used to list unpriced models at /settings/pricing.
+        cache_read_tokens:
+          type: integer
+          nullable: true
+          description: >-
+            Prompt-cache read tokens, already included in input_tokens (claude
+            only). Null when no split was recorded; used to reprice a run
+            flagged cost_unknown.
+        cache_write_tokens:
+          type: integer
+          nullable: true
+          description: >-
+            Prompt-cache write tokens, already included in input_tokens (claude
+            only). Null when no split was recorded.
         session_id:
           type: string
           description: >-

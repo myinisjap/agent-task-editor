@@ -318,3 +318,46 @@ func TestModelPricingHandler_ETagIfMatch(t *testing.T) {
 		t.Fatalf("PUT without If-Match should succeed, got %d", w3.Code)
 	}
 }
+
+// Saving a price reprices the runs that were flagged cost unknown for lack of
+// it, from their stored tokens.
+func TestModelPricingHandler_UpdateRepricesFlaggedRuns(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	h := handlers.NewModelPricingHandler(q, db.SQL())
+	ctx := context.Background()
+
+	wfs, err := q.ListWorkflows(ctx)
+	if err != nil || len(wfs) == 0 {
+		t.Fatalf("list workflows: %v", err)
+	}
+	wfID := wfs[0].ID
+	repoID := uuid.NewString()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "repo", Path: t.TempDir(), WorkflowID: &wfID}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := q.CreateTask(ctx, gen.CreateTaskParams{ID: uuid.NewString(), Title: "t", WorkflowID: wfID, RepoID: repoID, Label: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := q.CreateAgentRun(ctx, gen.CreateAgentRunParams{ID: uuid.NewString(), TaskID: task.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.SetAgentRunCompleted(ctx, gen.SetAgentRunCompletedParams{
+		Status: "completed", InputTokens: 1_000_000, OutputTokens: 1_000_000, CostUnknown: 1, CostModel: "sonnet", ID: run.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := putPricing(h, "/settings/pricing", `[{"model":"sonnet","input_per_1m":3,"output_per_1m":15}]`, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", w.Code, w.Body.String())
+	}
+	got, err := q.GetAgentRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CostUnknown != 0 || got.CostUsd != 18 {
+		t.Errorf("cost=%v unknown=%d, want 18/0", got.CostUsd, got.CostUnknown)
+	}
+}

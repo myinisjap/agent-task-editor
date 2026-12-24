@@ -75,6 +75,12 @@ type Result struct {
 	InputTokens int64
 	// OutputTokens is the total output/completion tokens for the run.
 	OutputTokens int64
+	// CacheReadTokens and CacheWriteTokens are the prompt-cache read and write
+	// token counts that are already INCLUDED in InputTokens (claude only; zero
+	// when not reported). Persisted so a run flagged cost unknown can be
+	// repriced per bucket once its model has a price.
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 	// CostUSD is the (estimated, unless otherwise noted) USD cost of the
 	// run. For the `claude` CLI provider this is the CLI's own authoritative
 	// total_cost_usd figure; for providers without their own figure (codex_cli) it is computed

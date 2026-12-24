@@ -128,6 +128,8 @@ type AgentRun struct {
 	CostModel          string     `json:"cost_model"`
 	FinalizingSince    *time.Time `json:"finalizing_since"`
 	Provider           *string    `json:"provider"`
+	CacheReadTokens    *int64     `json:"cache_read_tokens"`
+	CacheWriteTokens   *int64     `json:"cache_write_tokens"`
 }
 
 type AutonomyAskRule struct {
