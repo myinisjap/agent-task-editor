@@ -1720,9 +1720,10 @@ func (d *Dispatcher) isForeignChild(ctx context.Context, t gen.Task) bool {
 
 // parentBranchBase returns the branch a subtask should fork from: its parent's
 // branch. Returns "" for a top-level task, or when the parent has no branch yet
-// (falls back to the repo base). The parent's branch always exists by the time a
-// child is dispatched — the planning run that created the child provisioned the
-// parent's worktree at dispatch.
+// (falls back to the repo base). A parent that planned its children has a branch
+// by then; a change set made in New Task has none while its children run, so its
+// home children fork from the repo base and the parent branch is created when the
+// first of them merges back (SubtaskCoordinator.mergeChild).
 func (d *Dispatcher) parentBranchBase(ctx context.Context, t gen.Task) string {
 	if t.ParentTaskID == nil || *t.ParentTaskID == "" {
 		return ""

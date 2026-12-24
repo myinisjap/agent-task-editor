@@ -20,10 +20,16 @@ import (
 // pool's safety-net commit produces real content to merge back), then completes
 // with success. It's the only fake in the loop; dispatcher/pool/engine/
 // coordinator/git all run for real.
-type fileWritingProvider struct{}
+type fileWritingProvider struct {
+	// name overrides the per-task file name (e.g. to force two children to clash).
+	name func(taskID string) string
+}
 
-func (fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEntry) (Result, error) {
+func (p fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEntry) (Result, error) {
 	name := "file-" + short8(input.Task.ID) + ".txt"
+	if p.name != nil {
+		name = p.name(input.Task.ID)
+	}
 	_ = os.WriteFile(filepath.Join(input.RepoPath, name), []byte(input.Task.ID+"\n"), 0644)
 	return Result{Status: "completed", Outcome: "success"}, nil
 }
@@ -31,9 +37,26 @@ func (fileWritingProvider) Run(_ context.Context, input RunInput, _ chan<- LogEn
 // subtaskHarness wires the full loop with the SubtaskCoordinator (mirroring
 // cmd/server/main.go's OnTerminal branching).
 type subtaskHarness struct {
-	q     *gen.Queries
-	coord *SubtaskCoordinator
-	repo  string
+	q      *gen.Queries
+	coord  *SubtaskCoordinator
+	engine *workflow.Engine
+	repo   string
+
+	mu       sync.Mutex
+	fileName func(taskID string) string
+}
+
+// setFileName changes the file every fake agent run writes (nil = per-task name).
+func (h *subtaskHarness) setFileName(f func(string) string) {
+	h.mu.Lock()
+	h.fileName = f
+	h.mu.Unlock()
+}
+
+func (h *subtaskHarness) provider() Provider {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return fileWritingProvider{name: h.fileName}
 }
 
 func newSubtaskHarness(t *testing.T) *subtaskHarness {
@@ -50,6 +73,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
+	h := &subtaskHarness{}
 	q := gen.New(db.SQL())
 	pub := &recordingPub{}
 	engine := workflow.New(db.SQL(), pub)
@@ -62,8 +86,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 			return err
 		}
 		if IsSubtask(task) {
-			_ = coord.OnChildTerminal(ctx, task, repo)
-			return nil
+			return coord.OnChildTerminal(ctx, task, repo)
 		}
 		if task.WorktreePath != "" {
 			_ = RemoveWorktree(ctx, repo.Path, task.WorktreePath)
@@ -75,7 +98,7 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	pool.GitName, pool.GitEmail = "Test", "test@example.com"
 	pool.Subtasks = coord
 
-	d := NewDispatcher(db.SQL(), pool, engine, func(AgentConfig) Provider { return fileWritingProvider{} })
+	d := NewDispatcher(db.SQL(), pool, engine, func(AgentConfig) Provider { return h.provider() })
 	d.interval = 15 * time.Millisecond
 	d.Subtasks = coord
 
@@ -85,7 +108,8 @@ func newSubtaskHarness(t *testing.T) *subtaskHarness {
 	go engine.RunSideEffects(ctx)
 	t.Cleanup(cancel)
 
-	return &subtaskHarness{q: q, coord: coord, repo: initRepo(t)}
+	h.q, h.coord, h.engine, h.repo = q, coord, engine, initRepo(t)
+	return h
 }
 
 // seedSubtaskWorkflow sets up a workflow where children and the parent occupy

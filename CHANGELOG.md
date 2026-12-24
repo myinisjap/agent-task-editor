@@ -29,6 +29,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **A change set with a child in the parent's own repo no longer blocks itself.** The parent's branch is created when that child merges back, the parent then runs from it, merge failures other than conflicts show in Needs you, and parents already stuck recover on server start.
+
 - **Gates in the workflow editor can be approved.** Ticking "Human approval gate" (or drawing a Human connection) wrote a human transition with no path, so the gate had no Approve button. It now sets the `success` path, offers **Human: approve** and **Human: reject** connections, and asks which exit approves when a stage has several. A gate saved without an approve route shows a warning with a one-click repair, on the Pipeline page too.
 - **The Pipeline graph no longer goes blank after Save.** Cause: on Save the controlled node array is replaced, React Flow rebuilds its internal nodes without their measured size and handle bounds, and relies on a ResizeObserver callback to measure them again; if that callback lands in the same batch as the rebuild, the nodes stay `visibility: hidden` (found by reading @xyflow/react 13.1; not reproduced in a browser here). Nodes now carry their fixed size (`width`, `height`, `measured`), so they are never hidden and keep their handles. A browser test saves Default and Design three times each.
 - **The Workflow YAML tab no longer refuses valid YAML.** The hand-written parser failed on Ask on flags lists and multi-line verify commands. A real YAML parser now does the client-side reachability check, text it cannot read is sent to the server anyway, and the server's error is shown with its line.

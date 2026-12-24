@@ -453,6 +453,25 @@ WHERE merge_cleanup_pending = 1 AND git_state = 'pr_merged';
 UPDATE tasks SET agent_notes = sqlc.arg(new_notes), updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id) AND agent_notes = sqlc.arg(old_notes);
 
+-- name: ListStuckHomeSubtaskMerges :many
+-- Home children (same repo as the parent) that sit on a terminal label but never
+-- merged back: merge_status is unset or pending, the parent has no run in flight
+-- (a deferred merge waits for that run) and no terminal side effect is queued or
+-- parked as failed (a failed one is retried by a human from Needs you).
+SELECT c.id FROM tasks c
+JOIN tasks p ON p.id = c.parent_task_id
+JOIN workflow_labels wl ON wl.workflow_id = c.workflow_id AND wl.name = c.label
+WHERE wl.is_terminal != 0
+  AND c.archived = 0
+  AND p.archived = 0
+  AND (c.repo_id = p.repo_id OR c.repo_id = '')
+  AND c.merge_status IN ('', 'pending')
+  AND p.active_agent_run_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM task_side_effects se
+      WHERE se.task_id = c.id AND se.kind = 'terminal' AND se.status IN ('pending', 'running', 'failed')
+  );
+
 -- name: CountInboundActiveRunsByLabel :many
 -- Tasks outside the target column with a pending/running run, grouped by the
 -- label they currently sit at; the caller keeps the groups whose success

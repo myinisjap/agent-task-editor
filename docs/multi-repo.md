@@ -12,6 +12,8 @@ A change that spans several repos is modelled as a **change set**: one parent ta
 
 Each child (a *foreign child* when its repo differs from the parent's) works on its own branch, is verified like any task, and lands through its own PR instead of merging back into the parent. PRs of a change set cross-link each other. Children use the parent's workflow. Task-source write-back is described in [task-sources.md](task-sources.md).
 
+A child in the **parent's own repo** merges back into the parent's branch instead of opening its own PR. If the parent has not run yet (a change set from New Task), its branch and worktree are created when that child first merges, and the parent then runs from that branch and opens the PR. A merge conflict takes the usual conflict route (the parent's integration run resolves it). Any other merge failure appears in Needs you as a failed side effect on the child, with Retry. Parents stuck this way by earlier versions recover on server start.
+
 ## Merge order and auto-merge
 
 Dependency edges between children define the merge order. With auto-merge on, a PR waits (`change_set_order`) until the PRs it depends on merged, and holds when a sibling PR is closed or failing (`change_set_sibling_failed`). If part of a change set merges and another PR is closed or cannot be opened, the parent raises the needs-you reason `change_set_partial`. ATE never reverts merged work: rerun the failed child or archive it.

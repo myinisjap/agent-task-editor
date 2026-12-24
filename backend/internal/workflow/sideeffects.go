@@ -483,3 +483,20 @@ func (e *Engine) EnqueueChangeSetLinks(ctx context.Context, taskID string) error
 	e.nudgeWorker()
 	return nil
 }
+
+// EnqueueTerminal queues a terminal side effect (OnTerminal) for a task whose
+// terminal work did not finish, e.g. a subtask merge-back that never ran or
+// failed outside the outbox. Idempotent while one is pending. A no-op when no
+// OnTerminal handler is wired.
+func (e *Engine) EnqueueTerminal(ctx context.Context, taskID string) error {
+	if e.OnTerminal == nil {
+		return nil
+	}
+	if err := e.sq.EnqueueTaskSideEffect(ctx, gen.EnqueueTaskSideEffectParams{
+		ID: uuid.NewString(), TaskID: taskID, Kind: SideEffectTerminal,
+	}); err != nil {
+		return fmt.Errorf("enqueue %s side effect: %w", SideEffectTerminal, err)
+	}
+	e.nudgeWorker()
+	return nil
+}
