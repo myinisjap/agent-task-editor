@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import NavSidebar from './components/shared/NavSidebar'
 import BottomTabBar from './components/shared/BottomTabBar'
 import ApiTokenGate from './components/shared/ApiTokenGate'
@@ -90,31 +90,40 @@ function AppRoutes() {
   )
 }
 
+function RootLayout() {
+  const [menuOpen, setMenuOpen] = useState(false)
+  return (
+    <ApiTokenGate>
+      {/* h-dvh (dynamic viewport height) not h-screen/100vh: on mobile 100vh
+          includes the area behind the address bar and keyboard, which pushes
+          fixed-bottom UI (e.g. the chat composer) below the fold. dvh tracks
+          the actually-visible height. */}
+      <div className="flex h-dvh overflow-hidden">
+        <NavSidebar open={menuOpen} onOpenChange={setMenuOpen} />
+        <main className="flex-1 min-h-0 min-w-0 flex flex-col overflow-auto bg-slate-950 pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+          <ProviderPausedBanner />
+          <AppRoutes />
+        </main>
+        <BottomTabBar onMore={() => setMenuOpen(true)} />
+        <CommandHost />
+        <ToastHost />
+      </div>
+    </ApiTokenGate>
+  )
+}
+
+// A data router (not <BrowserRouter>) is required: useBlocker, used by the
+// unsaved-changes leave guard, throws outside one. The single splat route
+// renders the layout, which keeps the existing descendant <Routes>.
+let router: ReturnType<typeof createBrowserRouter> | null = null
+
 export default function App() {
   // Registered once at the app root (not per-page) so "human needed"
   // notifications fire for the whole session regardless of route.
   useHumanNeededNotifications()
   useHealthPolling()
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  return (
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <ApiTokenGate>
-        {/* h-dvh (dynamic viewport height) not h-screen/100vh: on mobile 100vh
-            includes the area behind the address bar and keyboard, which pushes
-            fixed-bottom UI (e.g. the chat composer) below the fold. dvh tracks
-            the actually-visible height. */}
-        <div className="flex h-dvh overflow-hidden">
-          <NavSidebar open={menuOpen} onOpenChange={setMenuOpen} />
-          <main className="flex-1 min-h-0 min-w-0 flex flex-col overflow-auto bg-slate-950 pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
-            <ProviderPausedBanner />
-            <AppRoutes />
-          </main>
-          <BottomTabBar onMore={() => setMenuOpen(true)} />
-          <CommandHost />
-          <ToastHost />
-        </div>
-      </ApiTokenGate>
-    </BrowserRouter>
-  )
+  router ??= createBrowserRouter([{ path: '*', element: <RootLayout /> }], {
+    basename: import.meta.env.BASE_URL,
+  })
+  return <RouterProvider router={router} />
 }
