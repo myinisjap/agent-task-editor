@@ -27,10 +27,13 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Antigravity chats resume their conversation when reopened.** After a restart or CLI exit the chat terminal starts agy with `--continue`, but only if that chat has received input before, so an unused chat never picks up a parent folder's conversation. Chats opened before this release start fresh once.
+
 - **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
 
 ### Changed
 
+- **Antigravity sign-in uses `agy login --no-browser`, and Health uses `agy login --status`.** The browser terminal finishes when agy exits 0 (the token-file watcher remains a backup), and Health now detects keyring-only logins, falling back to the credential-file check on timeout or an older agy.
 - **agy is pinned to 1.6.3** (Dockerfile URLs and checksums).
 - **An unsupported `--effort` no longer fails an Antigravity run.** When the model lacks the requested level, agy fails before any model call; the runner now retries once with the highest supported level at or below the requested one (or without `--effort` if the list cannot be parsed). It composes with the resume-missing retry and never loops.
 - **Antigravity capability notes updated with behaviour verified on agy 1.6.3:** deny rules under skip-permissions (prefix and regex, also in `cd x && cmd`), workspace skills discovery, image reading via `read_file`, conversation id and step states, and the ~192 KB prompt truncation limit (the early "prompt too large" failure stays).

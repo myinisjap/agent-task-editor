@@ -25,7 +25,7 @@ type ProviderLogin interface {
 	Attach(ctx context.Context, provider, actor string, conn *websocket.Conn) (exitCode int, exited bool, err error)
 	// Stop kills provider's login session, reporting whether one existed.
 	Stop(provider string) bool
-	// AlreadySignedIn reports whether a never-exiting login CLI is already signed in,
+	// AlreadySignedIn reports whether a login CLI is already signed in,
 	// so the session can be skipped (unless the caller asked to re-authenticate).
 	AlreadySignedIn(provider string) bool
 }

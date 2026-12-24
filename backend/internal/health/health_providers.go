@@ -91,10 +91,10 @@ func mcpCheck(in Input, d Deps) Check {
 }
 
 // antigravityCheck verifies the agy CLI is installed and appears
-// authenticated. Auth is detected from the API-key/ADC env vars or the files in
-// ProviderCredFiles (the token path ~/.gemini/antigravity-cli/antigravity-oauth-token
-// was verified on agy 1.5.21). A sign-in held only in the system keyring cannot be detected, so absence of both is a
-// warning, not an error.
+// authenticated. Auth is detected from the API-key/ADC env vars, then
+// `agy login --status` (which also detects keyring-only sign-ins), and finally,
+// when the status probe is unavailable (timeout, older agy), the files in
+// ProviderCredFiles. Absence of all is a warning, not an error.
 func antigravityCheck(d Deps) Check {
 	c := Check{ID: "antigravity", Name: "Antigravity CLI (agy)"}
 	if _, err := d.LookPath("agy"); err != nil {
@@ -103,24 +103,40 @@ func antigravityCheck(d Deps) Check {
 		c.Hint = "Install the Antigravity CLI (build with INSTALL_AGY_CLI=true) so the antigravity provider can run."
 		return c
 	}
-	if antigravityAuthenticated(d) {
+	if ok, via := antigravityAuth(d); ok {
 		c.Status = StatusOK
-		c.Detail = "agy CLI installed and credentials found"
+		if via == "status" {
+			c.Detail = "agy CLI installed and signed in"
+		} else {
+			c.Detail = "agy CLI installed and credentials found"
+		}
 		return c
 	}
 	c.Status = StatusWarn
 	c.Detail = "agy CLI installed but no credentials detected"
-	c.Hint = "Use the Sign in button on this row, or run `docker compose exec -u agent backend agy`, or set GEMINI_API_KEY / AGY_ADC_AUTH / GOOGLE_APPLICATION_CREDENTIALS."
+	c.Hint = "Use the Sign in button on this row, or run `docker compose exec -u agent backend agy login --no-browser`, or set GEMINI_API_KEY / AGY_ADC_AUTH / GOOGLE_APPLICATION_CREDENTIALS."
 	return c
 }
 
 func antigravityAuthenticated(d Deps) bool {
+	ok, _ := antigravityAuth(d)
+	return ok
+}
+
+// antigravityAuth returns whether agy is signed in and which signal decided
+// it ("env", "status" or "files").
+func antigravityAuth(d Deps) (bool, string) {
 	for _, k := range []string{"GEMINI_API_KEY", "AGY_ADC_AUTH", "GOOGLE_APPLICATION_CREDENTIALS"} {
 		if d.Getenv(k) != "" {
-			return true
+			return true, "env"
 		}
 	}
-	return credFilesExist(d, "antigravity")
+	if d.AgyLoginStatus != nil {
+		if signedIn, known := d.AgyLoginStatus(); known {
+			return signedIn, "status"
+		}
+	}
+	return credFilesExist(d, "antigravity"), "files"
 }
 
 // qwenCheck verifies the qwen CLI is installed and appears signed in

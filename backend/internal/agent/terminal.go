@@ -139,6 +139,8 @@ type ptySession struct {
 	startedAt      time.Time
 	exitReason     string // set before done is closed
 	stopped        bool   // Stop/reaper killed it
+	onSubmit       func() // optional; called once after the first submitted stdin line
+	submitOnce     sync.Once
 }
 
 // isAttached reports whether w is still the session's current viewer.
@@ -299,6 +301,9 @@ func (m *TerminalManager) Attach(ctx context.Context, sessionID, repoPath, provi
 		}
 		if _, werr := s.tty.Write(data); werr != nil {
 			return nil
+		}
+		if s.onSubmit != nil && strings.ContainsAny(string(data), "\r\n") {
+			s.submitOnce.Do(s.onSubmit)
 		}
 	}
 }
@@ -477,6 +482,9 @@ func (m *TerminalManager) ensure(sessionID, repoPath, provider, model string, re
 	}
 
 	s := &ptySession{cmd: cmd, tty: tty, done: make(chan struct{}), cleanup: cleanup, startedAt: time.Now()}
+	if provider == "antigravity" && !agyChatUsed(repoPath, sessionID) {
+		s.onSubmit = func() { markAgyChatUsed(repoPath, sessionID) }
+	}
 	m.sessions[sessionID] = s
 
 	// Output pump: PTY -> scrollback + attached WS. Runs for the process's life.
@@ -842,6 +850,7 @@ var buildTerminalCommand func(provider, model string, rs resumeSpec) (string, []
 //   - opencode: --session <id>; sessions are per git project and every worktree
 //     of a repo shares one, so --continue would cross chats and tasks.
 //   - codex: `resume --last` (subcommand; cwd-filtered unless --all)
+//   - antigravity: --continue, only when the chat has received input before
 //   - qwen: --continue (project = the target cwd, verified in its source)
 func terminalCommand(provider, model string, rs resumeSpec) (name string, args []string, err error) {
 	switch provider {
@@ -889,8 +898,12 @@ func terminalCommand(provider, model string, rs resumeSpec) (name string, args [
 		}
 	case "antigravity":
 		name = "agy"
-		// No confirmed "continue most recent in cwd" form (only --conversation
-		// <id>), so resume is ignored for the interactive terminal. UNVERIFIED.
+		// --continue is newest-in-cwd, but agy falls back to a parent's or
+		// child's conversation when cwd has none; resolveChatResume therefore
+		// only sets Resume once this chat has received input.
+		if rs.Resume {
+			args = append(args, "--continue")
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}

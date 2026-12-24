@@ -47,10 +47,11 @@ func LoginCommand(provider string) (name string, args []string, err error) {
 	case "opencode":
 		return "opencode", []string{"auth", "login"}, nil
 	case "antigravity":
-		// `agy` shows a sign-in link on first launch, then drops into the
-		// interactive agent TUI and never exits. The credential watcher ends the
-		// session once antigravity-oauth-token appears or changes.
-		return "agy", nil, nil
+		// `agy login --no-browser` prints the sign-in URL, waits for the pasted
+		// authorization code or callback URL, and exits 0 on success. That
+		// success path is unverified, so the credential watcher stays as a
+		// backup end signal.
+		return "agy", []string{"login", "--no-browser"}, nil
 	case "qwen_code":
 		return "", nil, ErrLoginQwenUnsupported
 	default:
@@ -83,6 +84,9 @@ type LoginManager struct {
 	// change token and existence. Both optional: unset disables the watcher.
 	CredFiles func(provider string) []string
 	CredStat  func(path string) (time.Time, bool)
+	// LoginStatus optionally reports a provider's sign-in state (known=false if
+	// the probe is unavailable); AlreadySignedIn prefers it over CredFiles.
+	LoginStatus func(provider string) (signedIn, known bool)
 	// WatchInterval / WatchFlush default to 1s / 2s; tests shorten them.
 	WatchInterval time.Duration
 	WatchFlush    time.Duration
@@ -381,15 +385,25 @@ func (m *LoginManager) Attach(ctx context.Context, provider, actor string, conn 
 	}
 }
 
-// loginNeverExits lists providers whose login command stays running after
-// sign-in (agy drops into its interactive agent).
-var loginNeverExits = map[string]bool{"antigravity": true}
+// skipIfSignedIn lists providers where starting login while already signed in
+// should be short-circuited ("Already signed in") unless the user asked to
+// re-authenticate.
+var skipIfSignedIn = map[string]bool{"antigravity": true}
 
-// AlreadySignedIn reports whether provider's login would just launch an agent
-// (the CLI never exits) and a credential file already exists. A running
-// session is never "already signed in": the caller should reattach.
+// AlreadySignedIn reports whether provider is already signed in, preferring
+// LoginStatus (which sees keyring-only logins) and falling back to credential
+// files. A running session is never "already signed in": the caller should
+// reattach.
 func (m *LoginManager) AlreadySignedIn(provider string) bool {
-	if !loginNeverExits[provider] || m.CredFiles == nil || m.CredStat == nil || m.Running(provider) {
+	if !skipIfSignedIn[provider] || m.Running(provider) {
+		return false
+	}
+	if m.LoginStatus != nil {
+		if signedIn, known := m.LoginStatus(provider); known {
+			return signedIn
+		}
+	}
+	if m.CredFiles == nil || m.CredStat == nil {
 		return false
 	}
 	for _, f := range m.CredFiles(provider) {

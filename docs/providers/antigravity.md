@@ -1,7 +1,7 @@
 # Antigravity (`antigravity`)
 
 
-  Health detects sign-in from `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
+  Health detects sign-in with `agy login --status`, falling back to `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
 > **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21), and re-checked on agy 1.6.3 against a mock Gemini endpoint. Tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR. `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
@@ -32,10 +32,10 @@ INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
   keyring. Use the Health page **Sign in** button, or log in inside the container:
 
   ```bash
-  docker compose exec -u agent backend agy
+  docker compose exec -u agent backend agy login --no-browser
   ```
 
-  agy prints a sign-in URL; open it in a browser and finish the flow. On **macOS** a login done on the host lands in
+  agy prints a sign-in URL; open it in a browser, sign in, then paste the authorization code (or the full callback URL) back into the terminal. On **macOS** a login done on the host lands in
   the Keychain and does **not** carry into the container — sign in inside the container.
   `~/.gemini/` persists in the `agent-home` named volume (keyring-only logins may not persist). Reset: `docker compose down`, then `docker volume rm <project>_agent-home`.
 - **Fallbacks** (add to the provider config's `env`, or the backend environment — all three are on the allowlist in
@@ -53,7 +53,7 @@ INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
   config only if you want it to win.
 
 The runner never overrides `HOME`, so the real `~/.gemini` login stays visible. The Health page always lists the Antigravity CLI row (even before an agent uses it, shown as "Not in use" when missing) and warns when `agy` is
-present but no credentials are detected (a keyring-only login cannot be detected).
+present but not signed in. Health runs `agy login --status` (as the agent user with the antigravity env allowlist and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, 3 s timeout, cached ~30 s), which also detects keyring-only logins; an API key or ADC env var still counts as configured. On timeout, an error or an older agy without the subcommand it falls back to the token-file check.
 
 ## What the runner executes
 
@@ -116,8 +116,9 @@ The parser also accepts the flat form and a nested `step_update` (`{"event":"ste
 
 `--conversation <id>`. The id is read from the `init` event, falling back to the `result` event (verified on agy 1.6.3; the
 parser tries `conversation_id`, `conversationId`, `session_id`, `id`). If agy exits with
-`conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`). The interactive terminal
-ignores resume (no confirmed "continue most recent" form).
+`conversation "<id>" not found`, the runner starts a fresh conversation once (like `claude`).
+
+The chat terminal uses `agy --continue`, but only after the chat has received input. The marker is a file in the worktree's git dir, so it does not show in `git status`. An unused chat starts fresh, because agy's `--continue` falls back to a parent or child directory's conversation when the folder has none (verified on agy 1.5.22 and 1.6.3). Chats opened before this change start fresh once. The marker is set on the first Enter, so if that Enter only answered a startup prompt, a later reopen can still hit the fallback.
 
 ## Turn cap
 
@@ -158,6 +159,6 @@ log line says the limit can't be enforced and only the pre-dispatch guard applie
 
 ## Sign in from the UI
 
-An admin can launch `agy` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)) to complete its interactive sign-in. `agy` shows a sign-in link on first launch; the window closes on its own once the token file `~/.gemini/antigravity-cli/antigravity-oauth-token` is written. If already signed in, the modal says "Already signed in" unless you chose **Re-authenticate** (which waits for the token to be rewritten). In the UI: Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.
+An admin can launch `agy login --no-browser` in a browser terminal via `GET /api/v1/providers/antigravity/login` (see [api.md](../api.md#provider-cli-login-terminal-admin-only)). It prints a sign-in URL; open it, sign in with Google, and paste the authorization code (or full callback URL) into the terminal. The window closes when agy exits 0, or, as a backup, once the token file `~/.gemini/antigravity-cli/antigravity-oauth-token` is written. The already-signed-in check uses `agy login --status` (falling back to the token file). If already signed in, the modal says "Already signed in" unless you chose **Re-authenticate**, which launches `agy login --no-browser` without logging out first, so a cancelled re-auth keeps the old login. **Unverified:** the successful paste-code path and whether `agy login` re-prompts when already signed in. In the UI: Settings → Health → the provider's CLI row → **Sign in** (or **Re-authenticate**) opens it; "not logged in" escalations and the paused banner link straight to it (`/settings/health?signin=<provider>`). **Use API key** on the same row is the alternative.
 
 **Chat:** the chat terminal gets this provider config's `env` too, built by the same code as task runs (snapshot at process start). See [providers/README.md](README.md#subprocess-environment).

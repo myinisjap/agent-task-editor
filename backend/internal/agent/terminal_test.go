@@ -58,7 +58,7 @@ func TestTerminalCommand(t *testing.T) {
 		{"opencode", resumeSpec{SessionID: "s"}, "opencode", []string{"--session", "s"}, false},
 		{"opencode", resumeSpec{}, "opencode", nil, false},
 		{"opencode", resumeSpec{Resume: true}, "opencode", nil, false}, // never --continue
-		{"antigravity", resumeSpec{Resume: true}, "agy", nil, false},   // resume ignored (unverified)
+		{"antigravity", resumeSpec{Resume: true}, "agy", []string{"--continue"}, false},
 		{"antigravity", resumeSpec{Resume: false}, "agy", nil, false},
 		{"anthropic", resumeSpec{Resume: false}, "", nil, true}, // API provider: no terminal
 		{"bogus", resumeSpec{Resume: false}, "", nil, true},
