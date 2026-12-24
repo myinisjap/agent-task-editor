@@ -13,7 +13,7 @@ import (
 // still unpriced, is left flagged.
 //
 // A run with a stored cache split (cache_read_tokens/cache_write_tokens, set
-// by claude since migration 120) is priced per bucket. For a legacy run, or
+// by claude since migration 121) is priced per bucket. For a legacy run, or
 // one from a provider that stores no split (e.g. codex, whose input_tokens
 // already include cached tokens), all input_tokens are priced at the full
 // input rate. That overestimates, which is the safe side for a cost limit.

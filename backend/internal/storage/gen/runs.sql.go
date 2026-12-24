@@ -811,7 +811,7 @@ type ListCostUnknownRunsForRepriceRow struct {
 
 // Runs flagged cost_unknown that recorded the model they were priced by, so
 // they can be priced once that model has a price. An empty task_id means all
-// tasks. The cache columns are NULL for runs recorded before migration 120.
+// tasks. The cache columns are NULL for runs recorded before migration 121.
 // Reads agent_runs (not spend_runs) because the cache columns are not in the
 // view. NOTE: keep this comment ASCII-only (see CountTaskCostUnknownRuns).
 func (q *Queries) ListCostUnknownRunsForReprice(ctx context.Context, taskID string) ([]ListCostUnknownRunsForRepriceRow, error) {
@@ -1440,7 +1440,7 @@ type SetAgentRunCompletedParams struct {
 
 // session_cost_usd is the provider's cumulative session cost (migration 071);
 // a NULL argument keeps the value already stored, so it is never wiped.
-// cache_read_tokens and cache_write_tokens (migration 120) work the same way.
+// cache_read_tokens and cache_write_tokens (migration 121) work the same way.
 func (q *Queries) SetAgentRunCompleted(ctx context.Context, arg SetAgentRunCompletedParams) (AgentRun, error) {
 	row := q.db.QueryRowContext(ctx, setAgentRunCompleted,
 		arg.Status,

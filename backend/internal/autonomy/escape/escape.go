@@ -146,6 +146,11 @@ func (r *Recorder) CheckStepDown(ctx context.Context, workflowID, label string) 
 	if rows == 0 {
 		return nil, nil
 	}
+	// The stage setting changed, so a workflow editor holding the old copy must
+	// get a conflict instead of overwriting the step-down.
+	if err := r.q.BumpWorkflowRevision(ctx, workflowID); err != nil {
+		return nil, err
+	}
 	reason := fmt.Sprintf("%d escapes in %d days", n, settings.StepDownWindowDays)
 	if len(sources) > 0 {
 		reason += " (" + strings.Join(sources, ", ") + ")"

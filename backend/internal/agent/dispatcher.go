@@ -386,7 +386,7 @@ candidates:
 				log.Info("dispatcher: skipping provider whose monthly credits are used up, trying next", "agent_config_id", cand.ID, "provider_config_id", pcID, "usage_pool", c.Pool, "spent_usd", c.SpentUSD, "limit_usd", c.LimitUSD, "resets_at", c.ResetsAt)
 				continue
 			}
-			if d.providerPaused(ctx, pcID) {
+			if d.providerPaused(pools.ofProvider(pcID)) {
 				log.Info("dispatcher: skipping provider that is paused, trying next", "agent_config_id", cand.ID, "provider_config_id", pcID)
 				continue
 			}
@@ -450,38 +450,59 @@ candidates:
 	inUse[repo.ID]++
 }
 
-// providerPaused reports whether the provider config's provider kind is
-// paused by the provider circuit breaker. The task is simply left queued (not
-// escalated). A failed provider-config lookup is treated as not paused:
-// startRun surfaces that error through its own path.
-func (d *Dispatcher) providerPaused(ctx context.Context, providerConfigID string) bool {
-	if d.ProviderPauses == nil {
-		return false
-	}
-	paused := d.ProviderPauses.List()
-	if len(paused) == 0 {
-		return false
-	}
-	pc, err := d.q.GetProviderConfig(ctx, providerConfigID)
-	if err != nil {
-		return false
-	}
-	for _, p := range paused {
-		if p.Provider == pc.Provider {
-			return true
-		}
-	}
-	return false
+// providerPaused reports whether the account (usage pool) is paused by the
+// provider circuit breaker. The task is simply left queued (not escalated)
+// and the next fallback is tried, which may live on another account.
+func (d *Dispatcher) providerPaused(pool string) bool {
+	return d.ProviderPauses.IsPaused(pool)
 }
 
-// PausedProviders returns the providers currently paused by the circuit
-// breaker (for GET /health/providers).
-func (d *Dispatcher) PausedProviders() []PausedProvider { return d.ProviderPauses.List() }
+// PausedProviders returns the accounts currently paused by the circuit
+// breaker (for GET /health/providers), labelled with their provider configs.
+func (d *Dispatcher) PausedProviders(ctx context.Context) []PausedProvider {
+	list := d.ProviderPauses.List()
+	if len(list) == 0 {
+		return list
+	}
+	pcs, err := d.q.ListProviderConfigs(ctx)
+	if err != nil {
+		return list
+	}
+	byPool := map[string][]gen.ProviderConfig{}
+	for _, pc := range pcs {
+		byPool[usagePoolOf(pc)] = append(byPool[usagePoolOf(pc)], pc)
+	}
+	for i := range list {
+		p := &list[i]
+		p.ProviderConfigIDs, p.ProviderConfigNames = []string{}, []string{}
+		for _, pc := range byPool[p.Account] {
+			p.ProviderConfigIDs = append(p.ProviderConfigIDs, pc.ID)
+			p.ProviderConfigNames = append(p.ProviderConfigNames, pc.Name)
+		}
+		if p.SharedLogin {
+			p.AccountLabel = "server login"
+		} else if len(p.ProviderConfigNames) > 0 {
+			p.AccountLabel = strings.Join(p.ProviderConfigNames, ", ")
+		} else {
+			p.AccountLabel = p.Account
+		}
+	}
+	return list
+}
 
-// ResumeProvider manually clears a provider's pause and reports whether it
-// was paused.
+// ResumeProvider manually clears every paused account of a provider kind and
+// reports whether any was paused.
 func (d *Dispatcher) ResumeProvider(provider string) bool {
-	was := d.ProviderPauses.Resume(provider)
+	was := d.ProviderPauses.ResumeKind(provider) > 0
+	if was {
+		d.Wake()
+	}
+	return was
+}
+
+// ResumeAccount manually clears one account's pause.
+func (d *Dispatcher) ResumeAccount(account string) bool {
+	was := d.ProviderPauses.Resume(account)
 	if was {
 		d.Wake()
 	}

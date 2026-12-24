@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ const (
 	BlockCreditLimit      = "credit_limit"
 	BlockCostBudget       = "cost_budget"
 	BlockCostBudgetGlobal = "cost_budget_global"
+	BlockProviderPaused   = "provider_paused"
 	BlockWIPLimit         = "wip_limit"
 )
 
@@ -292,7 +294,7 @@ func (r *BlockReasonResolver) resolveOne(ctx context.Context, t gen.Task, state 
 		return reason
 	}
 
-	matched, reason := r.checkRateLimited(matches, t.Label, state)
+	matched, reason := r.checkRateLimited(ctx, matches, t.Label, state)
 	if reason != nil {
 		return reason
 	}
@@ -461,8 +463,14 @@ func (r *BlockReasonResolver) repoLimit(repo gen.Repo) int {
 	return 0
 }
 
-func (r *BlockReasonResolver) checkRateLimited(matches []*gen.AgentConfig, label string, state *blockSharedState) (*gen.AgentConfig, *BlockReason) {
-	if r.rateLimits == nil && len(state.credits) == 0 {
+func (r *BlockReasonResolver) checkRateLimited(ctx context.Context, matches []*gen.AgentConfig, label string, state *blockSharedState) (*gen.AgentConfig, *BlockReason) {
+	var pauses *ProviderPauseRegistry
+	if r.dispatcher != nil {
+		pauses = r.dispatcher.ProviderPauses
+	}
+	// Precedence when every candidate is unavailable: rate limit, then credit
+	// limit, then provider pause (a pause is reported only when it is the sole cause).
+	if r.rateLimits == nil && len(state.credits) == 0 && pauses == nil {
 		return matches[0], nil
 	}
 	var blockedIDs []string
@@ -471,6 +479,7 @@ func (r *BlockReasonResolver) checkRateLimited(matches []*gen.AgentConfig, label
 	// provider is out of monthly credits rather than rate-limited.
 	var creditPool *PoolCredit
 	rateLimitedSeen := false
+	var pausedSeen *PausedProvider
 	note := func(until time.Time) {
 		if earliest.IsZero() || until.Before(earliest) {
 			earliest = until
@@ -479,6 +488,13 @@ func (r *BlockReasonResolver) checkRateLimited(matches []*gen.AgentConfig, label
 	for _, cand := range matches {
 		for _, pcID := range agentProviderIDs(cand) {
 			pool := state.pools.ofProvider(pcID)
+			if pauses.IsPaused(pool) {
+				if pausedSeen == nil {
+					p, _ := pauses.Get(pool)
+					pausedSeen = &p
+				}
+				continue
+			}
 			if r.rateLimits != nil {
 				if blocked, until := r.rateLimits.IsBlocked(pool); blocked {
 					rateLimitedSeen = true
@@ -496,6 +512,9 @@ func (r *BlockReasonResolver) checkRateLimited(matches []*gen.AgentConfig, label
 			return cand, nil
 		}
 		blockedIDs = append(blockedIDs, cand.ID)
+	}
+	if !rateLimitedSeen && creditPool == nil && pausedSeen != nil {
+		return nil, r.pausedReason(ctx, pausedSeen, blockedIDs, state)
 	}
 	if !rateLimitedSeen && creditPool != nil {
 		resetsAt := creditPool.ResetsAt
@@ -665,4 +684,35 @@ func costUnknownDetail(ctx context.Context, q *gen.Queries, taskID string, total
 	}
 	models, _ = q.ListTaskUnpricedRunModels(ctx, taskID)
 	return total - noModel, noModel, models, nil
+}
+
+// pausedReason builds the provider_paused block reason: every candidate is on
+// an account whose dispatch the provider circuit breaker paused.
+func (r *BlockReasonResolver) pausedReason(ctx context.Context, p *PausedProvider, agentIDs []string, state *blockSharedState) *BlockReason {
+	label := p.Provider + " server login"
+	pcIDs := []string{}
+	for id, pool := range state.pools {
+		if pool == p.Account {
+			pcIDs = append(pcIDs, id)
+		}
+	}
+	sort.Strings(pcIDs)
+	if !p.SharedLogin {
+		label = p.Provider + " account " + p.Account
+		if r.q != nil {
+			if pc, err := r.q.GetProviderConfig(ctx, p.Account); err == nil {
+				label = p.Provider + " provider config " + pc.Name
+			}
+		}
+	}
+	return &BlockReason{
+		Code:    BlockProviderPaused,
+		Message: fmt.Sprintf("%s is not logged in: %s", label, p.Hint),
+		Detail: map[string]any{
+			"account":             p.Account,
+			"provider":            p.Provider,
+			"provider_config_ids": pcIDs,
+			"agent_config_ids":    agentIDs,
+		},
+	}
 }

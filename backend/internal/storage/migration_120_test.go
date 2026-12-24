@@ -8,9 +8,9 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
-func migrate119(t *testing.T, edit func(exec func(q string, args ...any))) (price func(model string) (in, out float64, found bool)) {
+func migrate120(t *testing.T, edit func(exec func(q string, args ...any))) (price func(model string) (in, out float64, found bool)) {
 	t.Helper()
-	db, err := Open(t.TempDir() + "/m119.db")
+	db, err := Open(t.TempDir() + "/m120.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,8 +28,8 @@ func migrate119(t *testing.T, edit func(exec func(q string, args ...any))) (pric
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Migrate(118); err != nil {
-		t.Fatalf("down to 118: %v", err)
+	if err := m.Migrate(119); err != nil {
+		t.Fatalf("down to 119: %v", err)
 	}
 	edit(func(q string, args ...any) {
 		t.Helper()
@@ -37,8 +37,8 @@ func migrate119(t *testing.T, edit func(exec func(q string, args ...any))) (pric
 			t.Fatalf("%s: %v", q, err)
 		}
 	})
-	if err := m.Migrate(119); err != nil {
-		t.Fatalf("up to 119: %v", err)
+	if err := m.Migrate(120); err != nil {
+		t.Fatalf("up to 120: %v", err)
 	}
 	return func(model string) (float64, float64, bool) {
 		var in, out float64
@@ -48,8 +48,8 @@ func migrate119(t *testing.T, edit func(exec func(q string, args ...any))) (pric
 }
 
 // An unedited sonnet-5 row is corrected and the new rows are added.
-func TestMigration119_UpdatesShippedRowsAndAddsNew(t *testing.T) {
-	price := migrate119(t, func(func(string, ...any)) {})
+func TestMigration120_UpdatesShippedRowsAndAddsNew(t *testing.T) {
+	price := migrate120(t, func(func(string, ...any)) {})
 	if in, out, ok := price("claude-sonnet-5"); !ok || in != 2 || out != 10 {
 		t.Errorf("sonnet-5 = %v/%v (%v), want 2/10", in, out, ok)
 	}
@@ -61,8 +61,8 @@ func TestMigration119_UpdatesShippedRowsAndAddsNew(t *testing.T) {
 }
 
 // A price an operator changed, or a row they added themselves, is kept.
-func TestMigration119_KeepsEditedAndExistingRows(t *testing.T) {
-	price := migrate119(t, func(exec func(string, ...any)) {
+func TestMigration120_KeepsEditedAndExistingRows(t *testing.T) {
+	price := migrate120(t, func(exec func(string, ...any)) {
 		exec(`UPDATE model_pricing SET input_per_1m = 7, output_per_1m = 8 WHERE model = 'claude-sonnet-5'`)
 		exec(`INSERT INTO model_pricing (model, input_per_1m, output_per_1m) VALUES ('claude-opus-4-6', 99, 98)`)
 	})
@@ -75,8 +75,8 @@ func TestMigration119_KeepsEditedAndExistingRows(t *testing.T) {
 }
 
 // A sonnet-5 row an operator deleted is not added back by the UPDATE.
-func TestMigration119_DeletedSonnet5StaysDeleted(t *testing.T) {
-	price := migrate119(t, func(exec func(string, ...any)) {
+func TestMigration120_DeletedSonnet5StaysDeleted(t *testing.T) {
+	price := migrate120(t, func(exec func(string, ...any)) {
 		exec(`DELETE FROM model_pricing WHERE model = 'claude-sonnet-5'`)
 	})
 	if _, _, ok := price("claude-sonnet-5"); ok {

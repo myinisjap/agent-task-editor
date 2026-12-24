@@ -1,3 +1,4 @@
+import { pausedFx } from '../test/paused'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, renderHook, fireEvent, within, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -52,7 +53,7 @@ beforeEach(() => {
     refresh: async () => {},
   } as never)
   useHealthStore.setState({
-    paused: [{ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' }],
+    paused: [pausedFx({ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' })],
     loaded: true,
     fetch: async () => {},
   } as never)

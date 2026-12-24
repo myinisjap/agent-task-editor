@@ -52,7 +52,7 @@ func usd(v float64) *float64 { return &v }
 // IDs. The short aliases the claude CLI accepts (sonnet, opus, haiku) are
 // deliberately NOT rows: the CLI reports the real model id in its init event
 // and the watchdog prices by that (see cost_watchdog.go). Rows added in
-// migration 119_claude_pricing_refresh mirror this map; keep them in sync.
+// migration 120_claude_pricing_refresh mirror this map; keep them in sync.
 // Cache-write prices are the 5-minute write price (1.25x base input).
 var modelPricing = map[string]modelPrice{
 	// Anthropic Claude models, cross-checked against Anthropic's published

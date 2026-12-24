@@ -39,7 +39,7 @@ SELECT id, name FROM workflows
 WHERE design_target_workflow_id = ?1 AND design_target_label = ?2;
 
 -- name: RenameDesignTargetLabel :exec
-UPDATE workflows SET design_target_label = ?1, updated_at = CURRENT_TIMESTAMP
+UPDATE workflows SET design_target_label = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE design_target_workflow_id = ?2 AND design_target_label = ?3;
 
 -- name: LabelNameUsedByOtherWorkflow :one
@@ -50,10 +50,10 @@ SELECT id, name, workflow_id, pr_review_workflow_id, issue_sync_gone_label, pr_r
 FROM repos WHERE issue_sync_gone_label = ?1 OR pr_review_target_label = ?1;
 
 -- name: SetRepoGoneLabel :exec
-UPDATE repos SET issue_sync_gone_label = ?1 WHERE id = ?2;
+UPDATE repos SET issue_sync_gone_label = ?1, revision = revision + 1 WHERE id = ?2;
 
 -- name: SetRepoPRReviewTargetLabel :exec
-UPDATE repos SET pr_review_target_label = ?1 WHERE id = ?2;
+UPDATE repos SET pr_review_target_label = ?1, revision = revision + 1 WHERE id = ?2;
 
 -- name: ListSchedulesWithTargetLabel :many
 SELECT s.id, s.target_label, tp.name AS template_name, r.name AS repo_name,
@@ -87,4 +87,4 @@ WHERE e.target_label = ?1;
 UPDATE intake_endpoints SET target_label = ?1 WHERE id = ?2;
 
 -- name: SetAgentConfigLabels :exec
-UPDATE agent_configs SET labels = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2;
+UPDATE agent_configs SET labels = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2;

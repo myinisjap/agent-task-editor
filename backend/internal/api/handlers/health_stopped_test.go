@@ -2,7 +2,9 @@ package handlers_test
 
 import (
 	"context"
+
 	"encoding/json"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,10 +23,11 @@ type stoppedDispatcher struct {
 	cost   agent.GlobalCostStatus
 }
 
-func (stoppedDispatcher) LastSweep() time.Time                       { return time.Now() }
-func (d stoppedDispatcher) GlobalCostStatus() agent.GlobalCostStatus { return d.cost }
-func (d stoppedDispatcher) PausedProviders() []agent.PausedProvider  { return d.paused }
-func (d stoppedDispatcher) ResumeProvider(string) bool               { return true }
+func (stoppedDispatcher) LastSweep() time.Time                                     { return time.Now() }
+func (d stoppedDispatcher) GlobalCostStatus() agent.GlobalCostStatus               { return d.cost }
+func (d stoppedDispatcher) PausedProviders(context.Context) []agent.PausedProvider { return d.paused }
+func (d stoppedDispatcher) ResumeProvider(string) bool                             { return true }
+func (d stoppedDispatcher) ResumeAccount(string) bool                              { return true }
 func (d stoppedDispatcher) UsageLimitHolds(context.Context) ([]agent.UsageLimitHold, error) {
 	return d.holds, nil
 }
@@ -42,7 +45,7 @@ func TestProviders_StopReasons(t *testing.T) {
 	q := gen.New(db.SQL())
 	reset := time.Now().Add(time.Hour)
 	d := stoppedDispatcher{
-		paused: []agent.PausedProvider{{Provider: "claude", Reason: "Not signed in", PausedAt: time.Now()}},
+		paused: []agent.PausedProvider{{Provider: "claude", Account: "claude:login", SharedLogin: true, AccountLabel: "server login", Reason: "Not signed in", PausedAt: time.Now()}},
 		holds:  []agent.UsageLimitHold{{Pool: "p", Kind: agent.UsageLimitRate, ResetsAt: &reset, ProviderConfigNames: []string{"acct"}}},
 		cost:   agent.GlobalCostStatus{Tripped: true, TrippedReason: "daily"},
 	}
@@ -65,7 +68,7 @@ func TestProviders_StopReasons(t *testing.T) {
 	for _, c := range resp.Checks {
 		if c.ID == "claude_cli" {
 			found = true
-			if c.Status != "error" || !strings.Contains(c.Detail, "Paused: Not signed in") {
+			if c.Status != "error" || !strings.Contains(c.Detail, "Paused (server login): Not signed in") {
 				t.Errorf("claude row = %+v", c)
 			}
 		}
@@ -128,5 +131,59 @@ func TestBackupSettingsUpdate_NotifiesScheduler(t *testing.T) {
 	h.Update(w, httptest.NewRequest(http.MethodPut, "/backup/settings", strings.NewReader(`{"interval_seconds":1,"keep":3}`)))
 	if fb.notified != 1 {
 		t.Error("notified on rejected update")
+	}
+}
+
+type resumeRecorder struct {
+	stoppedDispatcher
+	kinds, accounts *[]string
+}
+
+func (d resumeRecorder) ResumeProvider(p string) bool { *d.kinds = append(*d.kinds, p); return true }
+func (d resumeRecorder) ResumeAccount(a string) bool {
+	*d.accounts = append(*d.accounts, a)
+	return true
+}
+
+func TestResumeProvider_AccountQuery(t *testing.T) {
+	db := openTestDB(t)
+	var kinds, accounts []string
+	d := resumeRecorder{kinds: &kinds, accounts: &accounts}
+	h := handlers.NewHealthHandler(gen.New(db.SQL()), db, "", "", "", 24*time.Hour, 7, "dev", false, d)
+	do := func(target string) {
+		req := httptest.NewRequest(http.MethodPost, target, nil)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("provider", "claude")
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+		w := httptest.NewRecorder()
+		h.ResumeProvider(w, req)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"resumed":true`) {
+			t.Fatalf("resume = %d %s", w.Code, w.Body.String())
+		}
+	}
+	do("/health/providers/claude/resume?account=pc-1")
+	if len(accounts) != 1 || accounts[0] != "pc-1" || len(kinds) != 0 {
+		t.Fatalf("?account= must resume only that account: kinds=%v accounts=%v", kinds, accounts)
+	}
+	do("/health/providers/claude/resume")
+	if len(kinds) != 1 || kinds[0] != "claude" {
+		t.Fatalf("without ?account= the whole kind resumes: kinds=%v", kinds)
+	}
+}
+
+func TestProviders_PausedPayloadHasAccountFields(t *testing.T) {
+	db := openTestDB(t)
+	d := stoppedDispatcher{paused: []agent.PausedProvider{{
+		Provider: "claude", Account: "pc-1", AccountLabel: "Work key", ProviderConfigIDs: []string{"pc-1"},
+		ProviderConfigNames: []string{"Work key"}, Reason: "Not logged in", Hint: "Update the API key", PausedAt: time.Now(), Failures: 2,
+	}}}
+	h := handlers.NewHealthHandler(gen.New(db.SQL()), db, "", "", "", 24*time.Hour, 7, "dev", false, d)
+	w := httptest.NewRecorder()
+	h.Providers(w, httptest.NewRequest(http.MethodGet, "/health/providers", nil))
+	body := w.Body.String()
+	for _, want := range []string{`"account":"pc-1"`, `"account_label":"Work key"`, `"shared_login":false`, `"hint":"Update the API key"`, `"failures":2`, `"next_check_at":null`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("payload missing %s", want)
+		}
 	}
 }

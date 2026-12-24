@@ -39,6 +39,7 @@ type AgentConfig struct {
 	ReviewFanoutEnabled       int64     `json:"review_fanout_enabled"`
 	ReviewFanoutMinLines      int64     `json:"review_fanout_min_lines"`
 	ReviewFanoutMinFiles      int64     `json:"review_fanout_min_files"`
+	Revision                  int64     `json:"revision"`
 }
 
 type AgentConfigSkill struct {
@@ -476,6 +477,7 @@ type Repo struct {
 	ReviewReplyResolveEnabled     int64     `json:"review_reply_resolve_enabled"`
 	DesignKitPaths                string    `json:"design_kit_paths"`
 	AutoMergeWithoutApproval      int64     `json:"auto_merge_without_approval"`
+	Revision                      int64     `json:"revision"`
 }
 
 type RepoLesson struct {
@@ -946,6 +948,7 @@ type Workflow struct {
 	DesignTargetWorkflowID *string   `json:"design_target_workflow_id"`
 	DesignTargetLabel      *string   `json:"design_target_label"`
 	DesignSavePath         string    `json:"design_save_path"`
+	Revision               int64     `json:"revision"`
 }
 
 type WorkflowLabel struct {

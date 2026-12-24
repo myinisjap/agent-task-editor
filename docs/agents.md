@@ -197,7 +197,7 @@ An agent config runs on `provider_config_id` first and then, in order, on each
 of `fallback_provider_config_ids`. The prompt, labels, budgets and tools stay
 in one agent config, so moving between providers doesn't need a copy of the
 config per provider. At dispatch the first provider whose account (usage pool)
-is not rate-limited and whose kind is not paused by the
+is not rate-limited and not paused by the
 [provider circuit breaker](#provider-circuit-breaker) is used, and the run
 records it in `agent_runs.provider_config_id`. Only when every provider in the
 list is unavailable does the dispatcher move on to the next matching agent
@@ -333,21 +333,38 @@ a question (Reply).
 
 ### Provider circuit breaker
 
-An `auth_required` escalation also trips a per-provider circuit breaker so one
-broken login doesn't escalate every queued task in turn. The breaker is keyed
-by provider **kind** (`claude`, `codex_cli`, ...), not by agent config, because
-the login is shared by every config of that kind and the Health checks are per
-kind too. While a kind is paused the dispatcher skips agent configs of that kind
-(falling over to a lower-priority config of another kind if one matches) and
-leaves the tasks queued, not escalated. Human replies are never gated.
+An `auth_required` escalation also trips a circuit breaker so one broken login
+doesn't escalate every queued task in turn. The breaker is keyed by **account**
+(usage pool), the same identity rate limits use: a provider config with its own
+key (`ANTHROPIC_API_KEY`, ...) is its own account, and credential-less configs
+of a kind share the server login (`claude:login`). One expired key pauses only
+that account; agents on other accounts, and fallbacks on another account, keep
+running. While an account is paused the dispatcher skips it (trying the next
+provider in the fallback list) and leaves tasks queued, not escalated. Waiting
+tasks show the block reason `provider_paused`. Human replies are never gated.
+Runs already in flight on the account may still fail on their own.
 
-The pause lifts when that provider's existing Health check (`internal/health`)
-passes, re-checked every 30s once the pause is at least 30s old, or when someone
-clicks **Resume** in the app-wide banner (`POST /health/providers/{provider}/resume`).
+A pause lifts only when that account's credentials changed since the failure,
+a real check succeeds, or someone resumes it. A file that merely exists is not
+enough:
+
+- the account's provider config was saved (own-key accounts), at once;
+- its login file changed (a new sign-in, or a token the CLI refreshed), once
+  the failure backoff has passed. The backoff is 1 minute after the first
+  failure and doubles with each consecutive failure up to 1 hour, so a CLI that
+  rewrites its token but still can't log in does not flap. A run that gets past
+  authentication resets the count;
+- a live check of the account (a tiny prompt, first after the backoff, then
+  every 5 minutes doubling up to 1 hour) completes without a login error;
+- someone clicks **Resume** for that account in the banner, Health or Needs you
+  (`POST /health/providers/{provider}/resume?account=<account>`; without
+  `account` every paused account of that kind resumes). A manual resume keeps
+  the failure count.
+
 The state is in memory only: a restart clears it, and the next auth failure
-re-trips it. Because Health checks are heuristic (credentials present, not a live
-token validation), an expired-but-present token can resume and re-trip; each
-cycle costs at most one escalated task. See `GET /health/providers`
+re-trips it (at most one escalated task per broken account). Only provider
+config save times and login-file mtime/size are compared; no key or hash of
+one is stored, logged or published. See `GET /health/providers`
 (`paused_providers`) and the `provider.pause_changed` WebSocket event.
 
 ## Log Entry Types
@@ -399,7 +416,7 @@ model id when it starts and runs are priced by it. Built-in Claude rows cover
 Opus 4/4.1/4.5/4.6/4.7/4.8, Sonnet 4/4.5/4.6/5/5.5/5.6, Opus 5/5.5/5.6, Fable
 5/5.1/5.2 and Haiku 5.5 (Haiku 5.5 is two-tier; the single-tier table uses the
 higher tier, so a limit stays conservative). Cache write is the 5-minute write
-price. Migration 119 corrects `claude-sonnet-5` and adds the new rows without
+price. Migration 120 corrects `claude-sonnet-5` and adds the new rows without
 overwriting a price you changed or a row you added.
 
 **Repricing.** A run flagged `cost_unknown` with a recorded `cost_model` is priced
@@ -1205,3 +1222,7 @@ still stored in cleartext in the SQLite database file, and `GET
 contains them in the clear by design (see [docs/backup.md](backup.md)). The
 DB file and any backups of it still need to be protected as if they held
 plaintext credentials, because they do.
+
+## Saving without overwriting newer changes
+
+The Active/Disabled switch and the bulk Enable/Disable buttons change only `enabled` (`PATCH /agents/{id}`); they neither save nor need the form draft, and an open form picks up the new state while keeping what you typed. Ticking an agent on a stage on the Pipeline page changes only that label. A full save sends the revision it loaded; if the agent changed somewhere else (another tab, MCP) the save is refused and the page offers **Load the newer version** or **Save anyway**.

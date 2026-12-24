@@ -5902,6 +5902,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The workflow revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -5920,7 +5922,10 @@ export interface paths {
                     /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
                     confirm_remove?: boolean;
                 };
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -5936,20 +5941,20 @@ export interface paths {
                         "application/json": components["schemas"]["Workflow"];
                     };
                 };
-                /** @description Duplicate workflow name or invalid label color or autonomy block or autonomy block */
+                /** @description Duplicate workflow name or invalid label color or autonomy block or invalid If-Match */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description A stage change was refused; nothing was saved */
+                /** @description A stale save (code stale_revision) or a refused stage change; nothing was saved */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                        "application/json": components["schemas"]["WorkflowStageConflict"] | components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6006,6 +6011,8 @@ export interface paths {
                 /** @description A YAML document describing the workflow */
                 200: {
                     headers: {
+                        /** @description The workflow revision this text was exported at; send it as If-Match when saving. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -6047,7 +6054,10 @@ export interface paths {
                     /** @description true confirms removing stages that only agents, ask rules, rule proposals or settings still point at. It never overrides the refusal for stages that hold tasks. */
                     confirm_remove?: boolean;
                 };
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -6081,13 +6091,13 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description A stage change was refused; nothing was saved */
+                /** @description A stale save (code stale_revision) or a refused stage change; nothing was saved */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WorkflowStageConflict"];
+                        "application/json": components["schemas"]["WorkflowStageConflict"] | components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6184,6 +6194,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The agent revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -6192,11 +6204,17 @@ export interface paths {
                 };
             };
         };
-        /** Update an agent config */
+        /**
+         * Update an agent config
+         * @description Replaces the editable settings. `enabled` keeps its stored value when omitted. With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
+         */
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -6210,6 +6228,22 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AgentConfig"];
+                    };
+                };
+                /** @description Agent config not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The agent changed since it was loaded; nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
                     };
                 };
             };
@@ -6238,7 +6272,67 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change only the enabled flag and/or add or remove labels
+         * @description Small actions that must not need the full record or save a draft: the Active switch, bulk enable and ticking an agent on a stage. Labels are added or removed one by one against the stored list. Enabling sets X-Label-Conflict when another enabled agent shares a label (informational). If-Match is optional.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        add_labels?: string[];
+                        remove_labels?: string[];
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        /** @description Name of an enabled agent sharing a label, when enabling. */
+                        "X-Label-Conflict"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentConfig"];
+                    };
+                };
+                /** @description Empty body or invalid If-Match */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Agent config not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description If-Match was sent and the agent changed since */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/agents/{id}/versions": {
@@ -7077,6 +7171,8 @@ export interface paths {
             responses: {
                 200: {
                     headers: {
+                        /** @description The repo revision, quoted. */
+                        ETag?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -7112,12 +7208,15 @@ export interface paths {
         head?: never;
         /**
          * Update a repo
-         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable). The path is only validated (inside REPO_BASE_DIR, a git repository) when it changes, so a repo whose clone failed can still be edited.
+         * @description Partial update — all fields are optional and merge with the repo's existing values. Setting remote_url or workflow_id to an empty string clears it (nullable). The path is only validated (inside REPO_BASE_DIR, a git repository) when it changes, so a repo whose clone failed can still be edited. With an If-Match revision that is no longer current the save is refused with 409 stale_revision.
          */
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Revision the client loaded (from the record JSON or ETag). A different current revision gives 409 stale_revision and nothing is saved. Omitted or * means no check. */
+                    "If-Match"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -7196,6 +7295,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description The repo changed since it was loaded (stale_revision); nothing was saved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaleRevision"];
+                    };
                 };
             };
         };
@@ -8583,7 +8691,7 @@ export interface paths {
         };
         /**
          * Provider / onboarding readiness checks
-         * @description Reports the readiness of each agent provider and supporting piece of infrastructure so first-run misconfiguration is visible at a glance instead of surfacing as a failed agent run. Checks the claude CLI (present + authenticated), qwen/opencode binaries (only for providers actually referenced by an enabled agent config or a chat session, via their Provider Config — an unused/disabled Provider Config produces no check), the MCP sidecar binary (MCP_SERVER_PATH), gh auth, REPO_BASE_DIR, auto_backup (whether the automatic local-snapshot scheduler is enabled via BACKUP_DIR — see docs/backup.md), and version (the running build's version — see /healthz). Also includes an opt-in update_check row (UPDATE_CHECK_ENABLED, default false) that compares the running version against the latest GitHub release tag; best-effort and never fails the response (degrades to warn when offline or gh is unavailable). Checks are cheap and side-effect free (PATH lookups, credential/config-file existence, env/config values) — no real agent invocation is performed, so a green result means "ready as far as we can tell", not a live token validation. Also lists paused_providers: provider kinds whose dispatch the provider circuit breaker paused after a run was classified as an auth failure (CLI not logged in). Queued tasks for a paused provider are left untouched; the pause lifts automatically once that provider's health check passes again, or manually via POST /health/providers/{provider}/resume. The pause state is held in memory and resets on restart. Changes are broadcast as the provider.pause_changed WebSocket event ({provider, paused}). A paused provider's row is reported as an error carrying the pause reason. The auto_backup row reports the scheduler's last backup, and is an error when the last attempt failed or a backup is overdue; a new install that has not reached its first backup yet is not an error. global_cost is the global spend-ceiling status (tripped = no new runs start); omitted when the server has no dispatcher.
+         * @description Reports the readiness of each agent provider and supporting piece of infrastructure so first-run misconfiguration is visible at a glance instead of surfacing as a failed agent run. Checks the claude CLI (present + authenticated), qwen/opencode binaries (only for providers actually referenced by an enabled agent config or a chat session, via their Provider Config — an unused/disabled Provider Config produces no check), the MCP sidecar binary (MCP_SERVER_PATH), gh auth, REPO_BASE_DIR, auto_backup (whether the automatic local-snapshot scheduler is enabled via BACKUP_DIR — see docs/backup.md), and version (the running build's version — see /healthz). Also includes an opt-in update_check row (UPDATE_CHECK_ENABLED, default false) that compares the running version against the latest GitHub release tag; best-effort and never fails the response (degrades to warn when offline or gh is unavailable). Checks are cheap and side-effect free (PATH lookups, credential/config-file existence, env/config values) — no real agent invocation is performed, so a green result means "ready as far as we can tell", not a live token validation. Also lists paused_providers: accounts (usage pools) whose dispatch the provider circuit breaker paused after a run was classified as an auth failure. Configs with their own key are separate accounts; configs sharing the server login share one. Queued tasks on a paused account are left untouched (their block_reason is provider_paused) and a fallback on another account is used. The pause lifts when that account's provider config is saved, its login file changes (after a backoff of 1 minute doubling to 1 hour on repeated failures), a live check succeeds, or manually via POST /health/providers/{provider}/resume. The pause state is held in memory and resets on restart. Changes are broadcast as the provider.pause_changed WebSocket event ({provider, account, paused}). A paused shared login marks the provider's row as an error; a paused own-key account adds a warning naming it. The auto_backup row reports the scheduler's last backup, and is an error when the last attempt failed or a backup is overdue; a new install that has not reached its first backup yet is not an error. global_cost is the global spend-ceiling status (tripped = no new runs start); omitted when the server has no dispatcher.
          */
         get: {
             parameters: {
@@ -8636,7 +8744,10 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Resume only this account (usage pool, from paused_providers[].account) instead of every paused account of the provider kind. */
+                    account?: string;
+                };
                 header?: never;
                 path: {
                     provider: string;
@@ -10581,10 +10692,10 @@ export interface components {
         /** @description Explains why a pickup-eligible task is not currently being dispatched. Mirrors the non-dispatch paths in the agent dispatcher (see docs/agents.md#dispatch): a task paused, the server's global daily/monthly spend ceiling tripped (halting ALL dispatch, not just this task), its repo at its concurrency limit, its repo not cloned yet (still cloning, or the clone failed), no enabled agent config matching its label, every matching config rate-limited, its own cost budget exhausted, the target label's WIP limit full, an unmet dependency, transient-retry backoff, or its label excluded via agent_ignore. */
         BlockReason: {
             /**
-             * @description Stable machine-readable reason code. See the "code" list above; evaluated in this exact order, so an earlier code always takes precedence over a later one when several apply simultaneously. cost_budget_global is checked second (right after paused) because — unlike every other code here, which is specific to this task — it applies identically to every dispatch-eligible task at once: see GET /dashboard's global_cost_budget for the underlying daily/monthly spend-ceiling status this mirrors.
+             * @description Stable machine-readable reason code. See the "code" list above; evaluated in this exact order, so an earlier code always takes precedence over a later one when several apply simultaneously. provider_paused means every matching agent config is on an account whose login failed (the provider circuit breaker); detail carries account, provider, provider_config_ids and agent_config_ids. cost_budget_global is checked second (right after paused) because — unlike every other code here, which is specific to this task — it applies identically to every dispatch-eligible task at once: see GET /dashboard's global_cost_budget for the underlying daily/monthly spend-ceiling status this mirrors.
              * @enum {string}
              */
-            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "repo_not_ready" | "rate_limited" | "credit_limit" | "cost_budget" | "wip_limit";
+            code: "paused" | "cost_budget_global" | "agent_ignore" | "dependency" | "retry_backoff" | "no_config" | "repo_concurrency" | "repo_not_ready" | "rate_limited" | "credit_limit" | "provider_paused" | "cost_budget" | "wip_limit";
             /** @description Human-readable, already-formatted explanation. */
             message: string;
             /**
@@ -11122,6 +11233,8 @@ export interface components {
             path?: "success" | "failure" | "either" | null;
         };
         Workflow: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             id: string;
             name: string;
             description: string;
@@ -11270,6 +11383,8 @@ export interface components {
             fallback_provider_config_ids?: string[];
         };
         AgentConfig: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             /** @description Latest version number in the config's version history (null when it has none yet). Create/update bodies accept an optional `note` recorded on the new version. */
             current_version?: number | null;
             /** @description Summary of the running A/B experiment; populated on GET /agents/{id} only (null otherwise). */
@@ -11356,6 +11471,8 @@ export interface components {
             mcp_servers: string[];
         };
         Repo: {
+            /** @description Bumped by every config write; send it back as If-Match on save (see StaleRevision). */
+            readonly revision?: number;
             id: string;
             name: string;
             path: string;
@@ -12060,10 +12177,27 @@ export interface components {
             /** @description How to fix it; present when status is not ok. */
             hint?: string;
         };
-        /** @description A provider kind whose dispatch is paused by the provider circuit breaker after an auth-classified run. */
+        /** @description An account (usage pool) whose dispatch is paused by the provider circuit breaker after an auth-classified run. Configs with their own key are separate accounts; configs sharing the server login share one. The pause lifts when the account's provider config is saved, its login file changes (after a backoff that grows with repeated failures), a live check succeeds, or someone resumes it. No key material is exposed. */
         PausedProvider: {
             /** @description Provider kind, matching provider_configs.provider (e.g. claude). */
             provider: string;
+            /** @description Usage pool key, a provider config id or <kind>:login[:<dir>]. */
+            account: string;
+            /** @description True when the account is the server CLI login. */
+            shared_login: boolean;
+            /** @description Provider config name(s), or "server login". */
+            account_label: string;
+            provider_config_ids: string[];
+            provider_config_names: string[];
+            /** @description What to do about it. */
+            hint: string;
+            /** @description Consecutive auth trips without a run that authenticated in between. */
+            failures: number;
+            /**
+             * Format: date-time
+             * @description Earliest time the pause may lift on its own.
+             */
+            next_check_at?: string | null;
             /** @description Human-readable cause. */
             reason: string;
             /** Format: date-time */
@@ -12120,6 +12254,13 @@ export interface components {
         };
         Error: {
             error: string;
+        };
+        /** @description The save was made against an older revision of the record; nothing was saved. */
+        StaleRevision: {
+            error: string;
+            /** @enum {string} */
+            code: "stale_revision";
+            current_revision: number;
         };
         /** @description Envelope of every message the server pushes on the /ws socket (and the locally synthesised `resync` after a reconnect). Discriminated by `type`. */
         WsEvent: components["schemas"]["WsTaskLabelChangedEvent"] | components["schemas"]["WsTaskUpdatedEvent"] | components["schemas"]["WsTaskSideEffectEvent"] | components["schemas"]["WsTaskAgentStartedEvent"] | components["schemas"]["WsTaskAgentDoneEvent"] | components["schemas"]["WsTaskNeedsHumanEvent"] | components["schemas"]["WsTaskCostWarningEvent"] | components["schemas"]["WsTaskDesignRevisionEvent"] | components["schemas"]["WsTaskDesignApprovedEvent"] | components["schemas"]["WsSystemCostBudgetTrippedEvent"] | components["schemas"]["WsTaskReviewCommentsChangedEvent"] | components["schemas"]["WsTaskVerificationEvent"] | components["schemas"]["WsTaskPreviewEvent"] | components["schemas"]["WsTaskRateLimitedEvent"] | components["schemas"]["WsProviderPauseChangedEvent"] | components["schemas"]["WsProviderCreditsChangedEvent"] | components["schemas"]["WsTaskGitStateChangedEvent"] | components["schemas"]["WsTaskPrMergeableChangedEvent"] | components["schemas"]["WsTaskReviewCommentAddedEvent"] | components["schemas"]["WsTaskSubtaskConflictEvent"] | components["schemas"]["WsTaskSourceCommentAddedEvent"] | components["schemas"]["WsTaskCreatedEvent"] | components["schemas"]["WsTaskCreatedBulkEvent"] | components["schemas"]["WsTaskDeletedEvent"] | components["schemas"]["WsRepoCloneDoneEvent"] | components["schemas"]["WsRepoCloneFailedEvent"] | components["schemas"]["WsAgentLogEvent"] | components["schemas"]["WsAgentLogReplayEvent"] | components["schemas"]["WsTaskAutonomyPendingEvent"] | components["schemas"]["WsTaskAutonomyHeldEvent"] | components["schemas"]["WsTaskAutonomyApprovedEvent"] | components["schemas"]["WsTaskAutonomyUndoneEvent"] | components["schemas"]["WsTaskAutonomyAskedEvent"] | components["schemas"]["WsAutonomySteppedDownEvent"] | components["schemas"]["WsResyncEvent"];
@@ -12560,6 +12701,8 @@ export interface components {
         /** @description The provider circuit breaker tripped (paused true) or lifted (paused false). */
         WsProviderPauseChangedPayload: {
             provider: string;
+            /** @description Usage pool: a provider config id, or <kind>:login[:<dir>] for the shared server login. */
+            account: string;
             paused: boolean;
         };
         WsTaskGitStateChangedEvent: {

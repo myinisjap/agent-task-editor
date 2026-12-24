@@ -1,3 +1,4 @@
+import { pausedFx } from '../test/paused'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useInboxActions } from './useInboxActions'
@@ -33,7 +34,7 @@ const gate = { kind: 'needs_me', item: { task_id: 't1', task_title: 'T', label: 
 const answer = { kind: 'needs_me', item: { task_id: 't3', reason: 'waiting_human', run_id: 'run1', since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
 const fx = { kind: 'side_effect', failed: { task: { id: 't2', title: 'P' }, effects: [], since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
 const src = { kind: 'source_edit', edit: { task: { id: 't4', title: 'E' }, since: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
-const prov = { kind: 'provider', provider: { provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' } } as unknown as InboxEntry
+const prov = { kind: 'provider', provider: pausedFx({ provider: 'claude', reason: 'x', paused_at: '2026-01-01T00:00:00Z' }) } as unknown as InboxEntry
 
 beforeEach(() => {
   Object.values(m).forEach((f) => { f.mockReset(); f.mockResolvedValue({}) })
@@ -77,7 +78,7 @@ describe('useInboxActions', () => {
     await act(() => result.current.discardSource(src))
     expect(m.discard).toHaveBeenCalledWith('t4')
     await act(() => result.current.resumeProvider(prov))
-    expect(m.resume).toHaveBeenCalledWith('claude')
+    expect(m.resume).toHaveBeenCalledWith('claude', 'claude:login')
     await act(() => result.current.retry(gate))
     expect(m.rerun).toHaveBeenCalledWith('t1')
   })

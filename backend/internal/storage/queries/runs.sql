@@ -94,7 +94,7 @@ LIMIT 1;
 -- name: SetAgentRunCompleted :one
 -- session_cost_usd is the provider's cumulative session cost (migration 071);
 -- a NULL argument keeps the value already stored, so it is never wiped.
--- cache_read_tokens and cache_write_tokens (migration 120) work the same way.
+-- cache_read_tokens and cache_write_tokens (migration 121) work the same way.
 UPDATE agent_runs
 SET status = ?, stored_info = ?, notes = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_unknown = ?, cost_model = ?, turns_used = ?, escalation_reason = ?,
     session_cost_usd = COALESCE(?, session_cost_usd), cache_read_tokens = COALESCE(?, cache_read_tokens), cache_write_tokens = COALESCE(?, cache_write_tokens), completed_at = CURRENT_TIMESTAMP
@@ -491,7 +491,7 @@ UPDATE agent_runs SET finalizing_since = NULL WHERE id = ?;
 -- name: ListCostUnknownRunsForReprice :many
 -- Runs flagged cost_unknown that recorded the model they were priced by, so
 -- they can be priced once that model has a price. An empty task_id means all
--- tasks. The cache columns are NULL for runs recorded before migration 120.
+-- tasks. The cache columns are NULL for runs recorded before migration 121.
 -- Reads agent_runs (not spend_runs) because the cache columns are not in the
 -- view. NOTE: keep this comment ASCII-only (see CountTaskCostUnknownRuns).
 SELECT id, cost_model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
