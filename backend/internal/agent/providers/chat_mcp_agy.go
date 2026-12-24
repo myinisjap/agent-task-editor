@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,10 +22,37 @@ type agyMCPServerEntry struct {
 	Env     map[string]string `json:"env"`
 }
 
-// writeAgyWorkspaceMCP writes <workDir>/.agents/mcp_config.json for agy. It
-// refuses (and revokes) if the repo tracks that file. The returned cleanup
-// revokes the token and removes the file (and the dir if we created it).
-func writeAgyWorkspaceMCP(workDir string, entry mcpServerEntry, revoke func()) (func(), error) {
+// errAgyRepoMCPConfig means the repo owns .agents/mcp_config.json, so it was
+// left untouched and no tools were wired.
+var errAgyRepoMCPConfig = errors.New("repo has its own .agents/mcp_config.json; task-editor tools not wired for agy")
+
+// agyStaleConfigIsOurs reports whether an existing untracked config only holds
+// servers ate writes (a crash leftover), so it can be overwritten.
+func agyStaleConfigIsOurs(file string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	var cfg struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if json.Unmarshal(data, &cfg) != nil || len(cfg.MCPServers) == 0 {
+		return false
+	}
+	for k := range cfg.MCPServers {
+		if k != boardMCPServerName && k != antigravityMCPServerName {
+			return false
+		}
+	}
+	return true
+}
+
+// writeAgyWorkspaceMCP writes <workDir>/.agents/mcp_config.json for agy; it is
+// shared by chat sessions and task runs. It refuses (and revokes) with
+// errAgyRepoMCPConfig if the repo tracks that file or an untracked non-ate file
+// is there. A stale ate-written file is replaced. The returned cleanup revokes
+// the token and removes the file (and the dir if it is left empty).
+func writeAgyWorkspaceMCP(workDir, serverName string, entry mcpServerEntry, revoke func()) (func(), error) {
 	dir := filepath.Join(workDir, ".agents")
 	file := filepath.Join(dir, "mcp_config.json")
 	ctx := context.Background()
@@ -34,11 +62,15 @@ func writeAgyWorkspaceMCP(workDir string, entry mcpServerEntry, revoke func()) (
 	// tracked path that `git add -A` stages.
 	if gitcmd.Run(ctx, workDir, "ls-files", "--error-unmatch", "--", ".agents/mcp_config.json") == nil {
 		revoke()
-		return nil, fmt.Errorf("repo has its own .agents/mcp_config.json; board tools not wired for agy")
+		return nil, errAgyRepoMCPConfig
+	}
+	if !agyStaleConfigIsOurs(file) {
+		revoke()
+		return nil, errAgyRepoMCPConfig
 	}
 
 	data, err := json.Marshal(map[string]map[string]agyMCPServerEntry{
-		"mcpServers": {boardMCPServerName: {Command: entry.Command, Args: entry.Args, Env: entry.Env}},
+		"mcpServers": {serverName: {Command: entry.Command, Args: entry.Args, Env: entry.Env}},
 	})
 	if err != nil {
 		revoke()
@@ -73,9 +105,7 @@ func writeAgyWorkspaceMCP(workDir string, entry mcpServerEntry, revoke func()) (
 	return func() {
 		revoke()
 		_ = os.Remove(file)
-		if !dirExisted {
-			_ = os.Remove(dir)
-		}
+		_ = os.Remove(dir) // fails harmlessly when non-empty
 	}, nil
 }
 

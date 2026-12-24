@@ -86,12 +86,21 @@ generated). Deny rules are verified on agy 1.6.3 to block under `--dangerously-s
 
 ## MCP task tools
 
-The task-editor sidecar is **not wired** for agy. agy 1.5.22 rejects an `mcpServers` key in `--settings`
-(`Error: --settings: unknown setting "mcpServers"`) and reads MCP servers only from config files: the global
-`~/.gemini/config/mcp_config.json`, the workspace `<workspace>/.agents/mcp_config.json`, or a plugin's `mcp_config.json`. ate does not write the global file because parallel
-runs would race on it. The run outcome comes from the `OUTCOME: success|failure` text marker; the task tools
-(`update_task_notes`, `request_human`, subtasks, `resolve_comment`) are unavailable. The `mcp(task-editor/*)` allow
-rule is still emitted and harmless (a workspace `.agents/mcp_config.json` is a possible future route for the sidecar).
+The task-editor sidecar is wired for agy task runs through a per-run workspace `<worktree>/.agents/mcp_config.json`
+(agy 1.5.22 rejects `mcpServers` in `--settings`, and ate does not touch the global `~/.gemini/config/mcp_config.json`
+because parallel runs would race on it). The file registers the server as `task-editor` with the scoped env
+(`RESULT_FILE`, token, ...) built by `MCPManager.Prepare`, is written mode 0600, is added to `.git/info/exclude` so the
+token can't be committed, and is removed when the attempt ends (success, failure, cancel, timeout; each resume or effort
+retry writes and removes its own). A stale ate-written file left by a crash is replaced. Review passes run sequentially,
+each with its own config and result file.
+
+agy calls the tools through its generic `call_mcp_tool` with `{"ServerName":"task-editor","ToolName":"signal_complete",...}`;
+the system prompt tells the model so (verified on agy 1.5.22 and 1.6.3). The MCP result takes priority; the
+`OUTCOME: success|failure` text marker remains as a fallback.
+
+If the repo tracks its own `.agents/mcp_config.json` (or an untracked file that isn't ate-shaped is there), ate leaves it
+alone, logs a line, and runs without task tools; the prompt then says the tools are unavailable and the outcome comes from the
+`OUTCOME:` marker.
 
 The interactive chat terminal **does** get the board tools (`task-editor-board`) via a per-session workspace
 `.agents/mcp_config.json` written into the session worktree. It holds a scoped token, is git-excluded, and is removed on

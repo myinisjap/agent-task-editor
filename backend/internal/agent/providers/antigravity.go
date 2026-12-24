@@ -148,12 +148,12 @@ func antigravitySettingsContent(allowlist, denylist []string, withMCP bool, mode
 // agy has no system-prompt flag (UNVERIFIED), so the system prompt is
 // appended to the -p text, as codex does. Images are listed in the prompt
 // text by buildPrompt (.task_attachments/ paths).
-func buildAntigravityArgs(input agent.RunInput, settingsPath string) []string {
+func buildAntigravityArgs(input agent.RunInput, settingsPath string, toolsWired bool) []string {
 	prompt := buildPrompt(input)
 	if input.ResumeSessionID != "" {
 		prompt = buildResumePrompt(input)
 	}
-	prompt += "\n\n" + buildSystemPrompt(input)
+	prompt += "\n\n" + buildSystemPrompt(input) + "\n\n" + agyToolNote(toolsWired)
 	args := []string{
 		"-p", prompt,
 		"--output-format", "stream-json",
@@ -177,6 +177,16 @@ func buildAntigravityArgs(input agent.RunInput, settingsPath string) []string {
 		args = append(args, "--conversation", input.ResumeSessionID)
 	}
 	return args
+}
+
+// agyToolNote tells the model how (or whether) it can call the task-editor tools.
+func agyToolNote(wired bool) string {
+	if wired {
+		return "The task-editor tools are served by the MCP server `task-editor`. Call them through your `call_mcp_tool` tool, for example `call_mcp_tool` with " +
+			`{"ServerName":"task-editor","ToolName":"signal_complete","Arguments":{"outcome":"success","summary":"..."}}` +
+			". Wherever these instructions name `mcp__task-editor__<tool>`, use ToolName `<tool>`. If the call fails, end your final response with exactly OUTCOME: success or OUTCOME: failure."
+	}
+	return "The task-editor MCP tools (mcp__task-editor__*) are NOT available in this run; do not try to call them. Report the result by ending your final response with exactly: OUTCOME: success or OUTCOME: failure."
 }
 
 // agyAttemptFlags reports recoverable startup failures seen during one attempt.
@@ -285,8 +295,9 @@ func (r *AntigravityRunner) Run(ctx context.Context, input agent.RunInput, logCh
 func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput, logCh chan<- agent.LogEntry) (agent.Result, agyAttemptFlags, error) {
 	var resumeMissing, effortRejected, effortParsed bool
 	var effortAvailable []string
-	// mcpCfg is prepared for future wiring: agy cannot load the sidecar per
-	// run, so the outcome comes from the OUTCOME text marker.
+	// agy cannot take the sidecar via --settings, so it is wired through a
+	// per-run workspace .agents/mcp_config.json (see below). If that fails the
+	// outcome comes from the OUTCOME text marker.
 	var mcpCfg *MCPRunConfig
 	if r.MCP != nil && r.MCP.ServerBinary != "" {
 		var err error
@@ -303,6 +314,29 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 			return agent.Result{Status: "failed"}, agyAttemptFlags{}, fmt.Errorf("prepare mcp: %w", err)
 		}
 		defer mcpCfg.Cleanup()
+	}
+	toolsWired := false
+	if mcpCfg != nil && input.RepoPath != "" {
+		entry := mcpServerEntry{Command: r.MCP.ServerBinary, Args: []string{}, Env: mcpCfg.Env}
+		// Token revocation is left to mcpCfg.Cleanup (deferred above, runs after this one).
+		wsCleanup, err := writeAgyWorkspaceMCP(input.RepoPath, antigravityMCPServerName, entry, func() {})
+		if err != nil {
+			// Degrade rather than fail: a broken FS or a repo-owned file should
+			// not kill the run; the OUTCOME marker still works.
+			msg := "agy: could not write .agents/mcp_config.json (" + err.Error() + "); task-editor tools disabled for this run, outcome via OUTCOME: marker"
+			if errors.Is(err, errAgyRepoMCPConfig) {
+				msg = "agy: repo has its own .agents/mcp_config.json; left untouched — task-editor tools disabled for this run, outcome via OUTCOME: marker"
+			}
+			logCh <- agent.LogEntry{Type: agent.LogSystem, Content: msg, At: time.Now()}
+			mcpCfg.Cleanup()
+			mcpCfg = nil
+		} else {
+			defer wsCleanup()
+			toolsWired = true
+		}
+	} else if mcpCfg != nil {
+		mcpCfg.Cleanup()
+		mcpCfg = nil
 	}
 
 	env := mergeEnv(providerBaseEnv(antigravityEnvAllowlist), input.AgentConfig.Env)
@@ -340,7 +374,7 @@ func (r *AntigravityRunner) runAttempt(ctx context.Context, input agent.RunInput
 		settingsPath = filepath.Join(dir, "settings.json")
 	}
 
-	args := buildAntigravityArgs(input, settingsPath)
+	args := buildAntigravityArgs(input, settingsPath, toolsWired)
 
 	timeoutSecs := input.AgentConfig.TimeoutSecs
 	if timeoutSecs <= 0 {

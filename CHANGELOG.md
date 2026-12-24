@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Added
+
+- **Antigravity (agy) task runs get the task-editor MCP tools** (`signal_complete`, `request_human`, `update_task_notes`, `resolve_comment`, `create_subtask`, ...) via a per-run, git-excluded workspace `.agents/mcp_config.json`. The `OUTCOME:` marker is kept as a fallback, and a repo-tracked `.agents/mcp_config.json` is left untouched.
+
 ### Fixed
 
 - **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
