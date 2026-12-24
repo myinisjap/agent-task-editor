@@ -91,7 +91,7 @@ func TestAntigravityEffort(t *testing.T) {
 }
 
 func TestAntigravitySettingsContent(t *testing.T) {
-	data, err := antigravitySettingsContent([]string{"git status*"}, []string{"rm -rf*", ""}, true)
+	data, err := antigravitySettingsContent([]string{"git status*"}, []string{"rm -rf*", ""}, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,9 +115,18 @@ func TestAntigravitySettingsContent(t *testing.T) {
 		t.Errorf("allow = %v", got.Permissions.Allow)
 	}
 
-	data, _ = antigravitySettingsContent(nil, nil, false)
+	data, _ = antigravitySettingsContent(nil, nil, false, "")
 	if string(data) != "{}" {
 		t.Errorf("empty settings = %s", data)
+	}
+
+	data, _ = antigravitySettingsContent(nil, nil, false, "gemini")
+	if string(data) != `{"modelProvider":"gemini"}` {
+		t.Errorf("provider-only settings = %s", data)
+	}
+	data, _ = antigravitySettingsContent([]string{"git status*"}, nil, false, "gemini")
+	if !strings.Contains(string(data), `"modelProvider":"gemini"`) || !strings.Contains(string(data), "permissions") {
+		t.Errorf("rules+provider settings = %s", data)
 	}
 }
 
@@ -267,5 +276,58 @@ func TestAntigravityPermissionRule(t *testing.T) {
 	re := regexp.MustCompile(`^git push .* --force$`)
 	if !re.MatchString("git push origin main --force") {
 		t.Error("regex should match sample")
+	}
+}
+
+func TestAntigravityRunner_GeminiKeySettings(t *testing.T) {
+	fixture, _ := filepath.Abs("testdata/agy_stream.ndjson")
+	const secret = "sekrit-key-123"
+	tests := []struct {
+		name     string
+		cfgEnv   map[string]string
+		envKey   string
+		signedIn bool
+		want     bool
+	}{
+		{"cfg key", map[string]string{"GEMINI_API_KEY": secret}, "", true, true},
+		{"inherited key no token", nil, secret, false, true},
+		{"inherited key with token", nil, secret, true, false},
+		{"no key", nil, "", false, false},
+		{"ADC beats inherited key", map[string]string{"AGY_ADC_AUTH": "1"}, secret, false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GEMINI_API_KEY", tc.envKey)
+			side := filepath.Join(t.TempDir(), "settings.out")
+			body := `prev=""
+for a in "$@"; do
+  if [ "$prev" = "--settings" ]; then cat "$a" > '` + side + `'; fi
+  prev="$a"
+done
+cat '` + fixture + "'\n"
+			bin, log := writeFakeAgy(t, body)
+			in := agyInput(t)
+			in.AgentConfig.Env = tc.cfgEnv
+			signedIn := tc.signedIn
+			r := &AntigravityRunner{BinaryPath: bin, SignedIn: func() bool { return signedIn }}
+			if res, err := runAgy(t, r, in); err != nil || res.Status != "completed" {
+				t.Fatalf("res=%+v err=%v", res, err)
+			}
+			argv, _ := os.ReadFile(log)
+			if strings.Contains(string(argv), secret) {
+				t.Errorf("key leaked into argv: %s", argv)
+			}
+			got, err := os.ReadFile(side)
+			if tc.want {
+				if err != nil || string(got) != `{"modelProvider":"gemini"}` {
+					t.Errorf("settings = %q err=%v", got, err)
+				}
+				if !strings.Contains(string(argv), "--settings") {
+					t.Errorf("argv lacks --settings: %s", argv)
+				}
+			} else if err == nil || strings.Contains(string(argv), "--settings") {
+				t.Errorf("unexpected settings %q argv=%s", got, argv)
+			}
+		})
 	}
 }

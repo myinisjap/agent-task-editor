@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
 	"github.com/myinisjap/agent-task-editor/backend/internal/agentuser"
 )
 
@@ -26,6 +27,20 @@ type antigravityModelsEntry struct {
 	expires time.Time
 }
 
+// antigravitySignedIn is the sign-in probe (overridden in tests).
+var antigravitySignedIn = agent.AntigravitySignedIn
+
+// antigravityModelsArgs builds the argv. UNVERIFIED against a live key-only
+// install: agy authenticates before serving `models`, so key-only installs are
+// assumed to need modelProvider=gemini. It is a global flag, so it precedes
+// the subcommand.
+func antigravityModelsArgs(useKey bool) []string {
+	if useKey {
+		return []string{"--settings", agent.AntigravitySettingsInline, "--output-format", "json", "models"}
+	}
+	return []string{"--output-format", "json", "models"}
+}
+
 var (
 	antigravityModelsMu    sync.Mutex
 	antigravityModelsCache = map[string]antigravityModelsEntry{}
@@ -37,8 +52,14 @@ func ListAntigravityModels(ctx context.Context, binary string) ([]string, string
 	if binary == "" {
 		binary = "agy"
 	}
+	env := append(providerBaseEnv(antigravityEnvAllowlist), antigravityDisableAutoUpdateEnv)
+	useKey := agent.AntigravityUseGeminiKey(nil, env, antigravitySignedIn)
+	cacheKey := binary
+	if useKey {
+		cacheKey += "|gemini"
+	}
 	antigravityModelsMu.Lock()
-	if e, ok := antigravityModelsCache[binary]; ok && time.Now().Before(e.expires) {
+	if e, ok := antigravityModelsCache[cacheKey]; ok && time.Now().Before(e.expires) {
 		antigravityModelsMu.Unlock()
 		return append([]string(nil), e.models...), e.def, nil
 	}
@@ -46,8 +67,8 @@ func ListAntigravityModels(ctx context.Context, binary string) ([]string, string
 
 	ctx, cancel := context.WithTimeout(ctx, antigravityModelsTimeout)
 	defer cancel()
-	cmd := newCLICommand(ctx, binary, "--output-format", "json", "models")
-	cmd.Env = agentuser.Env(append(providerBaseEnv(antigravityEnvAllowlist), antigravityDisableAutoUpdateEnv))
+	cmd := newCLICommand(ctx, binary, antigravityModelsArgs(useKey)...)
+	cmd.Env = agentuser.Env(env)
 	cmd.Dir = os.TempDir()
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedBuffer{buf: &stderr, max: 4096}
@@ -64,7 +85,7 @@ func ListAntigravityModels(ctx context.Context, binary string) ([]string, string
 		return nil, "", err
 	}
 	antigravityModelsMu.Lock()
-	antigravityModelsCache[binary] = antigravityModelsEntry{models, def, time.Now().Add(antigravityModelsTTL)}
+	antigravityModelsCache[cacheKey] = antigravityModelsEntry{models, def, time.Now().Add(antigravityModelsTTL)}
 	antigravityModelsMu.Unlock()
 	return models, def, nil
 }
