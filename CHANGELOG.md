@@ -19,6 +19,8 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 
 - **Antigravity: the mid-run cost limit is now enforced from agy's per-step token usage.** Warning and kill-switch (escalating to `waiting_human`) work as for claude/qwen, priced by the configured model; with no/unpriced model the limit cannot be enforced mid-run and only the pre-dispatch guard applies.
@@ -26,6 +28,26 @@ triggers the "Release" workflow the same way.
 - **Antigravity prices runs and the mid-run cost limit by the model agy reports** (`init.model`, agy 1.6.3), as qwen does: the reported model is used when it has a price, else the configured one. A run with no configured model is now priced and its cost limit enforced.
 
 - **Antigravity (agy) task runs get the task-editor MCP tools** (`signal_complete`, `request_human`, `update_task_notes`, `resolve_comment`, `create_subtask`, ...) via a per-run, git-excluded workspace `.agents/mcp_config.json`. The `OUTCOME:` marker is kept as a fallback, and a repo-tracked `.agents/mcp_config.json` is left untouched.
+
+- **Repeated webhook events are counted, not stored again.** The same intake event arriving again on an open task shows "seen N times, last at ..." (new `repeat_count` and `last_seen_at` on source comments); a repeat with new content is still kept.
+- **The prompt has a budget for source comments.** 24 KiB in total and 4 KiB each, human comments before automatic ones, newest first, long ones shortened, with a line saying how many were left out. The full thread stays on the task page.
+- **A prompt that is too long fails with a clear reason.** The run goes to `waiting_human` with the new reason `prompt_too_large`, naming the biggest part, and is not retried or counted as a failure.
+- **A "Page not found" page** with a link to the board for unknown addresses.
+
+- **Stale saves are refused.** Agents, workflows (stages or YAML) and repos carry a `revision`; saving with an older one (`If-Match`) gets `409 stale_revision` and changes nothing, and the page keeps your edits and offers **Load the newer version** or **Save anyway**. A save without `If-Match` (MCP, scripts) works as before. New `PATCH /agents/{id}` changes only `enabled` and/or single labels: the Active switch, bulk enable/disable and the Pipeline stage checkboxes now use it, so they no longer save a half-typed draft or overwrite other fields, and an open agent form shows a bulk change. The task card's inline edit and the repo form send only the fields you changed.
+- **Retry clone.** A repo whose clone failed shows "Clone failed" with git's message and a Retry clone button, optionally with a corrected address (`POST /repos/{id}/clone/retry`, same address checks as creation; two retries at once start one clone).
+
+
+- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
+
+
+- **Try it for the verify command**: the Edit repo form has a **Try it** button that dry-runs the Verify command field once on a clean checkout of the default branch (agent user, runtime pins, worktree cleaned up afterwards; one try per repo) and shows a pass/fail badge, duration and output tail. Backed by `POST`/`GET /repos/{id}/verify/try` (start + poll) and the admin-profile MCP tool `try_verify_command`.
+- **Suggest a verify command**: a Suggest button next to the repo's Verify command field fills it (unsaved) from the repo's CI helper script (preferring `--fast`), Makefile, package.json, manifests or CI workflow steps, with a note and up to 2 other candidates as chips. When nothing is found, Ask AI runs a read-only model session with a provider you pick (cost recorded in `verify_suggest_runs`). The add form shows a hint instead, since the repo is not cloned yet. New `POST /repos/{id}/verify/suggest` and UI-only `POST /repos/{id}/verify/suggest-ai`, and the admin-profile MCP tool `suggest_verify_command`.
+- **Agent GitHub access (chat and runs)**: chat sessions and runs now get the server's GitHub token as `GH_TOKEN`, including one that only exists in the server's `~/.config/gh`, so `gh` and `git push` work. The agent user also gets a git credential helper for github.com. Toggle it under Settings → Providers → Agent GitHub access (on by default); new `GET/PUT /settings/agent-github`.
+- **Per-provider monthly credit limit**: provider configs take a `monthly_credit_limit_usd` and `credit_reset_day` (1-28, UTC). Spend is tracked from ATE's own run costs per usage pool (smallest non-zero limit wins when configs share a pool); an exhausted pool is skipped like a rate-limited one so fallback providers take over, without spending retries or killing running work. Shown on the Usage and Providers pages; new `GET /providers/usage`, `provider.credits_changed` WebSocket event and `credit_limit` block reason.
+- **Go-to shortcuts for Home and Chat**: `g` then `h` opens Home and `g` then `c` opens Chat. Both appear in the `?` shortcut sheet, the command palette and the sidebar tooltips. A bare `c` still creates a task.
+- **Claude monthly credits**: Claude usage now shows the monthly credit limit (`extra_usage`) for Team/Enterprise accounts on the Usage page and Home Today panel, and hides 5-hour/weekly bars the account doesn't have.
+- **Verification runs in task history**: Task Detail's label history now shows each verify-command run (pass/fail/timeout/error, exit code, duration, commit) in order with label transitions, updating live.
 
 ### Fixed
 
@@ -35,28 +57,6 @@ triggers the "Release" workflow the same way.
 
 - **Antigravity run cost is correct.** Cached tokens (`cache_read_tokens`) are now added to input instead of being subtracted from it, so uncached input is no longer under-billed, and thinking tokens are no longer counted twice (agy's `output_tokens` already includes them). Past runs are not recalculated.
 
-### Changed
-
-- **Antigravity sign-in uses `agy login --no-browser`, and Health uses `agy login --status`.** The browser terminal finishes when agy exits 0 (the token-file watcher remains a backup), and Health now detects keyring-only logins, falling back to the credential-file check on timeout or an older agy.
-- **agy is pinned to 1.6.3** (Dockerfile URLs and checksums).
-- **An unsupported `--effort` no longer fails an Antigravity run.** When the model lacks the requested level, agy fails before any model call; the runner now retries once with the highest supported level at or below the requested one (or without `--effort` if the list cannot be parsed). It composes with the resume-missing retry and never loops.
-- **Antigravity capability notes updated with behaviour verified on agy 1.6.3:** deny rules under skip-permissions (prefix and regex, also in `cd x && cmd`), workspace skills discovery, image reading via `read_file`, conversation id and step states, and the ~192 KB prompt truncation limit (the early "prompt too large" failure stays).
-
-- **Chat says what state it is in.** The Chat page shows Connecting, Reconnecting, Chat ended (with the exit status) or Could not start (with the reason). It reconnects only after a lost connection, so a chat that ended or failed to start no longer restarts in a loop; an ended chat has a Restart button. New WebSocket close codes `4002` (ended) and `4003` (taken over); every start failure now closes with `4001` and is logged.
-- **A second device takes over a chat cleanly.** The first page is closed with "Opened on another device" and a Take back button, stops reaching the CLI, and no longer freezes the chat as idle: idle time counts from the last real viewer.
-- **Review never approves unseen code.** A failed diff shows an error with Retry instead of "No changes", and Approve asks "The changes could not be loaded. Approve anyway?" first. The diff and the review brief now return the branch head (`head_sha`); while a review is open the page checks the head (`GET /tasks/{id}/diff/head`) and says "The branch changed" with a Reload button, without swapping the diff under you or losing a comment draft. Approve accepts an optional `expected_head` and answers `409` (`head_moved`) when the branch moved; the task page and the review popup send it. A branch deleted after a merge now returns `410 branch_gone` instead of a 500, and the page says so and links to the PR. Callers that send no `expected_head` (MCP, policy approvals, bulk) work as before.
-- **The worker queue now respects priority, and pending runs can be cancelled.** The sweep claims only as many tasks as can start now (most urgent first) and creates no run row when every worker is busy, so a full pool no longer records failed runs for healthy tasks. Replies and steering always get in and start first. Cancel (and Stop in the UI) now works on a pending run: it never starts, the lock is released and the task is paused. Pausing a task whose run is still pending stops that run, and pause/cancel are checked again right before the provider starts. A hard column limit now also counts pending and running runs that will land in the column (tasks waiting on a person in it still count; a task's own run never blocks it), so four tasks sent together with a limit of 1 admit one. `queue_position` also ranks runs already queued in the pool.
-
-### Added
-- **Repeated webhook events are counted, not stored again.** The same intake event arriving again on an open task shows "seen N times, last at ..." (new `repeat_count` and `last_seen_at` on source comments); a repeat with new content is still kept.
-- **The prompt has a budget for source comments.** 24 KiB in total and 4 KiB each, human comments before automatic ones, newest first, long ones shortened, with a line saying how many were left out. The full thread stays on the task page.
-- **A prompt that is too long fails with a clear reason.** The run goes to `waiting_human` with the new reason `prompt_too_large`, naming the biggest part, and is not retried or counted as a failure.
-- **A "Page not found" page** with a link to the board for unknown addresses.
-
-- **Stale saves are refused.** Agents, workflows (stages or YAML) and repos carry a `revision`; saving with an older one (`If-Match`) gets `409 stale_revision` and changes nothing, and the page keeps your edits and offers **Load the newer version** or **Save anyway**. A save without `If-Match` (MCP, scripts) works as before. New `PATCH /agents/{id}` changes only `enabled` and/or single labels: the Active switch, bulk enable/disable and the Pipeline stage checkboxes now use it, so they no longer save a half-typed draft or overwrite other fields, and an open agent form shows a bulk change. The task card's inline edit and the repo form send only the fields you changed.
-- **Retry clone.** A repo whose clone failed shows "Clone failed" with git's message and a Retry clone button, optionally with a corrected address (`POST /repos/{id}/clone/retry`, same address checks as creation; two retries at once start one clone).
-
-### Fixed
 
 - **Antigravity: a `GEMINI_API_KEY` alone now authenticates.** agy ignores the key without `modelProvider: "gemini"`, so ate passes it via `--settings` for runs, chat and the model list. A key in the config env wins over a Google sign-in; a key inherited from the backend env is used only when no agy sign-in token exists; ADC never sets it.
 - **Chat keeps unsent messages.** The message box no longer clears its text when the connection is down; Send is disabled with a reason until it reconnects.
@@ -98,32 +98,9 @@ triggers the "Release" workflow the same way.
 
 - **Issue sync no longer overwrites title, description or type edits made to an imported task, including intake-assistant answers.** The importer now records what it last imported; when both the issue and the task changed, the new issue text is held for apply or discard instead of replacing the edit. Tasks imported before this change are held rather than overwritten when they differ from the issue.
 
-### Changed
-
-- **Price matching is exact, plus a trailing date or `[1m]` suffix only.** A new version (for example `claude-opus-4-9`) no longer takes an older model's price, and a table row now wins only over a built-in row that matches by suffix, not an exact built-in row. A row such as `gpt-4o` no longer prices `gpt-4o-audio-preview`; add a row for models you used that way. Runs now also store their cache read/write token counts (`cache_read_tokens`, `cache_write_tokens`).
-
-### Security
-
-- **A Claude provider config with its own credentials (API key, auth token, OAuth token, `CLAUDE_CONFIG_DIR`) no longer gets the server's Claude login token added.** A `CLAUDE_CONFIG_DIR` login is read from that directory, and the run fails with a clear message if there is none. The server login token is also no longer sent to a custom `ANTHROPIC_BASE_URL` set in the server environment; **operators relying on the host login with such a URL must set an explicit key.** Usage pool keys now match env names case-insensitively.
-
-- **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
-
-### Added
-
-- **`./run.sh backup [file]` and `./run.sh restore [--yes] <file>` (also in `dev.sh`)** take a consistent database snapshot to the host and restore one safely. `restore` checks the file first (integrity, Agent Task Editor schema, not from a newer version), asks for confirmation (`--yes` skips it), keeps a safety copy of the current database in the volume, drops stale `-wal`/`-shm`, swaps the file in, waits for the backend to be healthy and rolls back if it does not. They need a backend image that includes the new `server db` subcommand; older images are refused.
-
-### Fixed
 
 - **Deleting a chat no longer silently discards its work.** The Chat page now asks before deleting. `DELETE /chat/sessions/{id}` refuses with `409` (changing nothing) when the worktree has uncommitted or untracked changes or commits found on no other branch, or when the check itself fails; the dialog lists what would be lost, and `?force=true` deletes anyway. The chat's `ate-…` branch is always kept and named. Stopping or deleting a chat now also kills the CLI's child processes (its whole process group), such as dev servers. Delete errors are shown instead of swallowed.
 
-### Changed
-
-- **Agent command allowlists and denylists must be a JSON array of non-empty strings.** Create, update, version restore and experiment candidates now return `400` naming the field for anything else; an omitted field on update keeps the stored list and `""`/`[]` clears it. The Agents page edits each list as one pattern per line.
-- **`POST /tasks/{id}/approve` and `/reject` accept an optional `expected_label` and return 409 when the task has moved off it** (nothing changes). The UI always sends it; API and MCP clients that omit it behave as before.
-
-- **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
-
-### Fixed
 
 - **The documented database restore no longer corrupts or silently mis-restores the database.** `docs/backup.md` now removes stale `-wal`/`-shm` (replayed over the restored file after a crash), uses Compose to find the project-prefixed volume instead of creating an empty `db_data`, no longer uses `sqlite3` (not in the image), tells installer users to pass `-f docker-compose.release.yml`, and says uploads/skills are not in snapshots. The entrypoint now always fixes the owner of the database file and its `-wal`/`-shm`, even when `/data` already matches (a restored root-owned file gave "readonly database").
 
@@ -151,21 +128,6 @@ triggers the "Release" workflow the same way.
 - **Docker Compose now passes every documented server setting through** (both `docker-compose.yml` and `docker-compose.release.yml`). Previously `MAX_DAILY_COST_USD`/`MAX_MONTHLY_COST_USD` set in `.env` had no effect in Docker (no cap, no warning); the same applied to `MAX_WORKERS`, `METRICS_TOKEN`/`METRICS_PUBLIC`, `SHUTDOWN_DRAIN_TIMEOUT`, `CHAT_*`, `GIT_TIMEOUT`, the sync/schedule/sweep intervals, `UPDATE_CHECK_ENABLED`, `NOTIFY_DEBOUNCE`, `LOG_LEVEL`, `CONFIG_FILE`, `SKIP_PREMIGRATE_SNAPSHOT` and `TZ`. `CORS_ORIGINS` is now read from `.env` (default unchanged: `http://localhost:5173`), and the release file gains `BACKUP_DIR` and `NOTIFY_WEBHOOK_URL`/`NOTIFY_BASE_URL`. Unset variables behave exactly as before. The effective spend caps are logged at startup (`global spend caps`, including `no cap set`), and a new CI check (`compose-env-drift`) fails when the server reads a variable a compose file doesn't pass. `BACKUP_INTERVAL`, `BACKUP_KEEP`, `LOG_RETENTION_DAYS` and `LOG_RETENTION_INTERVAL` are passed too but currently have no effect (the database settings on the Health page win); the docs no longer describe them as working. **Changing the compose files recreates the backend container on the next `up`, so do the uploads/skills copy step from the entry above first.**
 - A task is now treated as busy until its verify command and the resulting label move finish. Previously the run showed completed while verification ran, so Re-run, Move, Delete and Archive were accepted, and Re-run could start a second agent in the same worktree. Stop now cancels a running verify command, including its child processes. Steer is refused while verifying (`agent_runs.finalizing_since`).
 
-### Changed
-
-- Gitea is now marked as not supported yet in the docs and UI. Auto-merge is blocked on Gitea repos on the server, whatever the stored `auto_merge_mode` is, including merges queued before the upgrade; such tasks show the waiting reason `forge_unsupported`. A startup warning is logged when `GITEA_HOST` is set.
-
-### Added
-
-- **Try it for the verify command**: the Edit repo form has a **Try it** button that dry-runs the Verify command field once on a clean checkout of the default branch (agent user, runtime pins, worktree cleaned up afterwards; one try per repo) and shows a pass/fail badge, duration and output tail. Backed by `POST`/`GET /repos/{id}/verify/try` (start + poll) and the admin-profile MCP tool `try_verify_command`.
-- **Suggest a verify command**: a Suggest button next to the repo's Verify command field fills it (unsaved) from the repo's CI helper script (preferring `--fast`), Makefile, package.json, manifests or CI workflow steps, with a note and up to 2 other candidates as chips. When nothing is found, Ask AI runs a read-only model session with a provider you pick (cost recorded in `verify_suggest_runs`). The add form shows a hint instead, since the repo is not cloned yet. New `POST /repos/{id}/verify/suggest` and UI-only `POST /repos/{id}/verify/suggest-ai`, and the admin-profile MCP tool `suggest_verify_command`.
-- **Agent GitHub access (chat and runs)**: chat sessions and runs now get the server's GitHub token as `GH_TOKEN`, including one that only exists in the server's `~/.config/gh`, so `gh` and `git push` work. The agent user also gets a git credential helper for github.com. Toggle it under Settings → Providers → Agent GitHub access (on by default); new `GET/PUT /settings/agent-github`.
-- **Per-provider monthly credit limit**: provider configs take a `monthly_credit_limit_usd` and `credit_reset_day` (1-28, UTC). Spend is tracked from ATE's own run costs per usage pool (smallest non-zero limit wins when configs share a pool); an exhausted pool is skipped like a rate-limited one so fallback providers take over, without spending retries or killing running work. Shown on the Usage and Providers pages; new `GET /providers/usage`, `provider.credits_changed` WebSocket event and `credit_limit` block reason.
-- **Go-to shortcuts for Home and Chat**: `g` then `h` opens Home and `g` then `c` opens Chat. Both appear in the `?` shortcut sheet, the command palette and the sidebar tooltips. A bare `c` still creates a task.
-- **Claude monthly credits**: Claude usage now shows the monthly credit limit (`extra_usage`) for Team/Enterprise accounts on the Usage page and Home Today panel, and hides 5-hour/weekly bars the account doesn't have.
-- **Verification runs in task history**: Task Detail's label history now shows each verify-command run (pass/fail/timeout/error, exit code, duration, commit) in order with label transitions, updating live.
-
-### Fixed
 
 - **Archiving no longer pulls a worktree out from under a running agent**: archiving a task (single or bulk) is refused (`409` / a failed bulk result) while its agent run is pending/running; a run parked waiting for a human can still be archived.
 - **A merged PR no longer deletes a worktree an agent is still using**: when a PR is merged during a live run, ghsync keeps the task's worktree and branch and retries the cleanup on later sweeps. It also defers while the worktree has uncommitted changes or the branch has commits beyond the merged PR head. Ordinary squash-merged tasks are still cleaned up.
@@ -181,11 +143,40 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Antigravity sign-in uses `agy login --no-browser`, and Health uses `agy login --status`.** The browser terminal finishes when agy exits 0 (the token-file watcher remains a backup), and Health now detects keyring-only logins, falling back to the credential-file check on timeout or an older agy.
+- **agy is pinned to 1.6.3** (Dockerfile URLs and checksums).
+- **An unsupported `--effort` no longer fails an Antigravity run.** When the model lacks the requested level, agy fails before any model call; the runner now retries once with the highest supported level at or below the requested one (or without `--effort` if the list cannot be parsed). It composes with the resume-missing retry and never loops.
+- **Antigravity capability notes updated with behaviour verified on agy 1.6.3:** deny rules under skip-permissions (prefix and regex, also in `cd x && cmd`), workspace skills discovery, image reading via `read_file`, conversation id and step states, and the ~192 KB prompt truncation limit (the early "prompt too large" failure stays).
+
+- **Chat says what state it is in.** The Chat page shows Connecting, Reconnecting, Chat ended (with the exit status) or Could not start (with the reason). It reconnects only after a lost connection, so a chat that ended or failed to start no longer restarts in a loop; an ended chat has a Restart button. New WebSocket close codes `4002` (ended) and `4003` (taken over); every start failure now closes with `4001` and is logged.
+- **A second device takes over a chat cleanly.** The first page is closed with "Opened on another device" and a Take back button, stops reaching the CLI, and no longer freezes the chat as idle: idle time counts from the last real viewer.
+- **Review never approves unseen code.** A failed diff shows an error with Retry instead of "No changes", and Approve asks "The changes could not be loaded. Approve anyway?" first. The diff and the review brief now return the branch head (`head_sha`); while a review is open the page checks the head (`GET /tasks/{id}/diff/head`) and says "The branch changed" with a Reload button, without swapping the diff under you or losing a comment draft. Approve accepts an optional `expected_head` and answers `409` (`head_moved`) when the branch moved; the task page and the review popup send it. A branch deleted after a merge now returns `410 branch_gone` instead of a 500, and the page says so and links to the PR. Callers that send no `expected_head` (MCP, policy approvals, bulk) work as before.
+- **The worker queue now respects priority, and pending runs can be cancelled.** The sweep claims only as many tasks as can start now (most urgent first) and creates no run row when every worker is busy, so a full pool no longer records failed runs for healthy tasks. Replies and steering always get in and start first. Cancel (and Stop in the UI) now works on a pending run: it never starts, the lock is released and the task is paused. Pausing a task whose run is still pending stops that run, and pause/cancel are checked again right before the provider starts. A hard column limit now also counts pending and running runs that will land in the column (tasks waiting on a person in it still count; a task's own run never blocks it), so four tasks sent together with a limit of 1 admit one. `queue_position` also ranks runs already queued in the pool.
+
+
+- **Price matching is exact, plus a trailing date or `[1m]` suffix only.** A new version (for example `claude-opus-4-9`) no longer takes an older model's price, and a table row now wins only over a built-in row that matches by suffix, not an exact built-in row. A row such as `gpt-4o` no longer prices `gpt-4o-audio-preview`; add a row for models you used that way. Runs now also store their cache read/write token counts (`cache_read_tokens`, `cache_write_tokens`).
+
+
+- **Agent command allowlists and denylists must be a JSON array of non-empty strings.** Create, update, version restore and experiment candidates now return `400` naming the field for anything else; an omitted field on update keeps the stored list and `""`/`[]` clears it. The Agents page edits each list as one pattern per line.
+- **`POST /tasks/{id}/approve` and `/reject` accept an optional `expected_label` and return 409 when the task has moved off it** (nothing changes). The UI always sends it; API and MCP clients that omit it behave as before.
+
+- **Changed default: auto-merge now waits for human approval.** With "merge when green" on, a PR no longer merges while its task sits at a human review gate. It merges after the task is approved (by a person or the autonomy policy) and checks are green. Existing repos are not opted in to the new per-repo "Merge without approval" setting (PRs merge without anyone reviewing them), which is off by default. The review header now shows the auto-merge state, including "waiting for your approval". In workflows without human gates a PR now waits until the task reaches a terminal label.
+
+
+- Gitea is now marked as not supported yet in the docs and UI. Auto-merge is blocked on Gitea repos on the server, whatever the stored `auto_merge_mode` is, including merges queued before the upgrade; such tasks show the waiting reason `forge_unsupported`. A startup warning is logged when `GITEA_HOST` is set.
+
+
 - **Dependency updates:** npm `lucide-react` 1.91.0→1.94.0, `vite` 8.4.2→8.4.4, `@playwright/test` 1.66.0→1.66.1, `@tanstack/react-virtual` 3.14.34→3.15.4, `@types/react` 19.3.3→19.3.4, `oxlint` 1.97.0→1.98.0, `react-router-dom` 7.18.7→7.18.8; no Go direct dependencies were outdated. Skipped: `typescript` 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope), indirect Go modules from golang-migrate's graph.
 - **Dependency updates:** Go `mattn/go-sqlite3` 1.14.53→1.14.55; npm `lucide-react` 1.89.0→1.91.0. Skipped: `jsdom` 31.0.1→31.3.0 (breaks `HomePage.test.tsx` "scene collapse is expanded by default on a wide screen"; kept at 31.0.1), `typescript` 7 (major; `openapi-typescript` peer is `^5.x`), `nhooyr.io/websocket` (deprecated; migration out of scope).
 - **README and docs refreshed** for recent features: the README feature list now covers the design workflow, multi-repo change sets, task dependencies, steering, suggested ask rules, PR automation, lessons, repo map, skills, runtime pins, Health page sign-in and log archiving, and the board MCP connector; the hero GIF shows the current app. Corrected stale provider tables: `opencode` gets the task-editor MCP tools, `antigravity` has no MCP sidecar (outcome via the `OUTCOME:` marker), and `claude` receives image attachments as worktree files, not `--image`.
 
 - Release builds are much faster. arm64 images now build on native arm64 runners instead of under QEMU, the never-hit GHA build-cache export is gone, and the `-all-cli` backend image is now built on top of the regular backend image (new `all-cli` Dockerfile target).
+
+### Security
+
+- **A Claude provider config with its own credentials (API key, auth token, OAuth token, `CLAUDE_CONFIG_DIR`) no longer gets the server's Claude login token added.** A `CLAUDE_CONFIG_DIR` login is read from that directory, and the run fails with a clear message if there is none. The server login token is also no longer sent to a custom `ANTHROPIC_BASE_URL` set in the server environment; **operators relying on the host login with such a URL must set an explicit key.** Usage pool keys now match env names case-insensitively.
+
+- **The server now refuses to start on a malformed `API_TOKENS`/`api_tokens` entry, a blank name or token, a blank `API_TOKEN`, or a set value with no usable entry.** Previously such entries were skipped (and logged, secret included), which could leave the API open while auth looked enabled, and a blank YAML token let requests with no token in. **Servers that started open by mistake will now fail at startup; fix the value or unset it.** The auth middleware also never accepts an empty bearer token.
 
 ## [1.3.0] - 2026-12-11
 
