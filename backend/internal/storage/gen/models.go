@@ -889,6 +889,8 @@ type TaskSourceComment struct {
 	Body              string    `json:"body"`
 	ExternalCreatedAt string    `json:"external_created_at"`
 	CreatedAt         time.Time `json:"created_at"`
+	RepeatCount       int64     `json:"repeat_count"`
+	LastSeenAt        *string   `json:"last_seen_at"`
 }
 
 type TaskSourcePending struct {

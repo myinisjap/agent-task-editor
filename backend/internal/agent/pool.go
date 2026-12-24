@@ -1061,6 +1061,15 @@ func (p *Pool) handleProviderError(ctx context.Context, job Job, err error, resu
 		return true
 	}
 
+	// A prompt over the command-line limit would fail identically on every
+	// retry: escalate with the reason instead. Not transient by design.
+	var pt *ErrPromptTooLarge
+	if errors.As(err, &pt) {
+		log.Warn("pool: prompt too large", "classification", string(ClassPromptTooLarge), "biggest_part", pt.BiggestPart)
+		p.handlePromptTooLarge(ctx, job, result, pt, startedAt)
+		return true
+	}
+
 	var rl *ErrRateLimit
 	if errors.As(err, &rl) {
 		log.Warn("pool: agent run rate limited", "classification", string(ClassRateLimit), "reset_at", rl.ResetAt, "msg", rl.Message)

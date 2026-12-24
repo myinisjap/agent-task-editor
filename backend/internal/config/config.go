@@ -164,7 +164,8 @@ type Config struct {
 	// and it is never logged in full (see internal/notify/deliver.go).
 	NotifyWebhookURL string `yaml:"notify_webhook_url"`
 	// NotifyBaseURL, if set, is used to build a deep link to the task detail
-	// page (<base>/tasks/<id>) included in each notification payload. Empty
+	// page (<site>/tasks/tasks/<id>; a base already ending in /tasks is also
+	// accepted, see internal/boardlink) included in each notification payload. Empty
 	// (the default) omits the link entirely rather than guessing a
 	// server-local address that wouldn't work for whoever receives the
 	// notification.

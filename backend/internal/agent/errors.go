@@ -69,3 +69,26 @@ type ErrCostBudgetExceeded struct {
 func (e *ErrCostBudgetExceeded) Error() string {
 	return fmt.Sprintf("mid-run cost budget exceeded: $%.2f of $%.2f", e.SpentUSD, e.BudgetUSD)
 }
+
+// ErrPromptTooLarge marks a run whose prompt (or another argument) is too big
+// to pass on the command line. Providers return it from checkArgvLimits so
+// pool.handleProviderError can escalate to waiting_human with a clear reason
+// that names the biggest part of the prompt. Re-running the same prompt would
+// fail the same way, so it deliberately does NOT implement Transient(): it
+// must not be retried or count against the transient-retry budget.
+type ErrPromptTooLarge struct {
+	CLI          string
+	Bytes, Limit int
+	BiggestPart  string
+	BiggestBytes int
+}
+
+func (e *ErrPromptTooLarge) Error() string {
+	msg := fmt.Sprintf("%s prompt is %d KiB, over the %d KiB command-line limit", e.CLI, e.Bytes/1024, e.Limit/1024)
+	if e.BiggestPart != "" {
+		msg += fmt.Sprintf("; the biggest part is %s (%d KiB). Shorten that part and re-run.", e.BiggestPart, e.BiggestBytes/1024)
+	} else {
+		msg += ". Shorten the task and re-run."
+	}
+	return msg
+}

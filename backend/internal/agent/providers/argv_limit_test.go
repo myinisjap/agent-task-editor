@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,11 +43,20 @@ func TestStdinProvidersKeepLargePromptOutOfArgv(t *testing.T) {
 }
 
 func TestCheckArgvLimits(t *testing.T) {
-	if err := checkArgvLimits("claude", []string{"a", "b"}); err != nil {
+	if err := checkArgvLimits("claude", []string{"a", "b"}, agent.RunInput{}); err != nil {
 		t.Fatal(err)
 	}
-	err := checkArgvLimits("claude", []string{strings.Repeat("x", 121*1024)})
-	if err == nil || !strings.Contains(err.Error(), "120 KiB") {
+	in := bigArgvInput(t)
+	err := checkArgvLimits("claude", []string{buildPrompt(in)}, in)
+	var pt *agent.ErrPromptTooLarge
+	if !errors.As(err, &pt) {
 		t.Fatalf("err = %v", err)
+	}
+	if pt.BiggestPart != "task description" || !strings.Contains(err.Error(), "120 KiB") || !strings.Contains(err.Error(), "task description") {
+		t.Fatalf("err = %v, part %q", err, pt.BiggestPart)
+	}
+	var tr interface{ Transient() bool }
+	if errors.As(err, &tr) {
+		t.Fatal("prompt-too-large must not be transient")
 	}
 }

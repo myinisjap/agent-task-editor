@@ -40,6 +40,8 @@ const (
 	ReasonVerifyError EscalationReason = "verify_error"
 	// ReasonMaxTurns: the agent hit its max_turns cap.
 	ReasonMaxTurns EscalationReason = "max_turns"
+	// ReasonPromptTooLarge: the prompt is over the command-line limit.
+	ReasonPromptTooLarge EscalationReason = "prompt_too_large"
 	// ReasonTransientExhausted: transient-failure retry budget exhausted.
 	ReasonTransientExhausted EscalationReason = "transient_exhausted"
 	// ReasonNoOutcome: the run finished without a usable outcome.
