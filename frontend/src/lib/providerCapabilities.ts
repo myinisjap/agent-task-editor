@@ -154,8 +154,8 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
   },
   antigravity: {
     taskEditorTools: {
-      support: 'none',
-      note: 'The task-editor sidecar is not wired for agy: agy 1.5.22 rejects mcpServers in --settings and only reads MCP servers from the global ~/.gemini/config/mcp_config.json or a plugin. The outcome comes from the text OUTCOME: success/failure marker; task tools are unavailable.',
+      support: 'full',
+      note: 'All 6 task-editor tools (7 with create_subtask) via the MCP sidecar, delivered as a per-run workspace .agents/mcp_config.json (private, git-excluded, removed after the run; agy rejects mcpServers in --settings). The model calls them through agy\'s call_mcp_tool with ServerName task-editor. Verified on agy 1.5.22/1.6.3. If the repo tracks its own .agents/mcp_config.json it is left alone and the run falls back to the OUTCOME: marker.',
     },
     labelTransitions: { support: 'full' },
     mcpServers: { support: 'none', note: 'Only the task-editor sidecar is wired; user-level MCP servers are not passed through.' },
@@ -187,7 +187,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
       support: 'partial',
       note: '--conversation <id>, with the id read from the init/result event (verified on agy 1.6.3); a "conversation not found" error cold-starts once.',
     },
-    subtasks: { support: 'full', note: 'create_subtask is exposed through the same sidecar; depends on MCP loading (see taskEditorTools).' },
+    subtasks: { support: 'full', note: 'create_subtask is exposed through the same workspace-config sidecar (see taskEditorTools); unavailable when the repo tracks its own .agents/mcp_config.json.' },
     effort: { support: 'full', note: 'Mapped to --effort low|medium|high|xhigh|max. If the model lacks the requested level, agy fails before any model call and the runner retries once with the highest supported level at or below it (or omits --effort).' },
     permissionMode: { support: 'none', note: 'antigravity always runs with --dangerously-skip-permissions (agy still blocks its system command denylist and honours explicit deny rules) — not configurable per agent config.' },
     skills: { support: 'full', note: 'Skills are copied into .agents/skills/<name>/ in the worktree (git-excluded); agy discovers workspace skills there and lists them in its system prompt (verified on agy 1.6.3).' },

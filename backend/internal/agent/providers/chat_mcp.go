@@ -120,7 +120,7 @@ func NewChatMCPProvisioner(binary, backendURL string, toolProfile ...string) age
 			return codexMCPConfigArgs(boardMCPServerName, entry), nil, revoke, nil
 
 		case "antigravity":
-			cleanup, err := writeAgyWorkspaceMCP(workDir, entry, revoke)
+			cleanup, err := writeAgyWorkspaceMCP(workDir, boardMCPServerName, entry, revoke)
 			if err != nil {
 				return nil, nil, noop, err
 			}
