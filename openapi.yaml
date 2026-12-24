@@ -1320,12 +1320,16 @@ components:
             - repo_not_ready
             - rate_limited
             - credit_limit
+            - provider_paused
             - cost_budget
             - wip_limit
           description: >
             Stable machine-readable reason code. See the "code" list above;
             evaluated in this exact order, so an earlier code always takes
             precedence over a later one when several apply simultaneously.
+            provider_paused means every matching agent config is on an account
+            whose login failed (the provider circuit breaker); detail carries
+            account, provider, provider_config_ids and agent_config_ids.
             cost_budget_global is checked second (right after paused) because
             — unlike every other code here, which is specific to this task —
             it applies identically to every dispatch-eligible task at once:
@@ -3479,19 +3483,49 @@ components:
     PausedProvider:
       type: object
       description: >
-        A provider kind whose dispatch is paused by the provider circuit
-        breaker after an auth-classified run.
+        An account (usage pool) whose dispatch is paused by the provider
+        circuit breaker after an auth-classified run. Configs with their own
+        key are separate accounts; configs sharing the server login share one.
+        The pause lifts when the account's provider config is saved, its login
+        file changes (after a backoff that grows with repeated failures), a
+        live check succeeds, or someone resumes it. No key material is exposed.
       properties:
         provider:
           type: string
           description: Provider kind, matching provider_configs.provider (e.g. claude).
+        account:
+          type: string
+          description: Usage pool key, a provider config id or <kind>:login[:<dir>].
+        shared_login:
+          type: boolean
+          description: True when the account is the server CLI login.
+        account_label:
+          type: string
+          description: Provider config name(s), or "server login".
+        provider_config_ids:
+          type: array
+          items: { type: string }
+        provider_config_names:
+          type: array
+          items: { type: string }
+        hint:
+          type: string
+          description: What to do about it.
+        failures:
+          type: integer
+          description: Consecutive auth trips without a run that authenticated in between.
+        next_check_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Earliest time the pause may lift on its own.
         reason:
           type: string
           description: Human-readable cause.
         paused_at:
           type: string
           format: date-time
-      required: [provider, reason, paused_at]
+      required: [provider, account, shared_login, account_label, provider_config_ids, provider_config_names, reason, hint, paused_at, failures]
 
     GlobalCostStatus:
       type: object
@@ -4074,8 +4108,9 @@ components:
       description: The provider circuit breaker tripped (paused true) or lifted (paused false).
       properties:
         provider: { type: string }
+        account:  { type: string, description: "Usage pool: a provider config id, or <kind>:login[:<dir>] for the shared server login." }
         paused:   { type: boolean }
-      required: [provider, paused]
+      required: [provider, account, paused]
 
     WsTaskGitStateChangedEvent:
       type: object
@@ -8225,16 +8260,20 @@ paths:
         (PATH lookups, credential/config-file existence, env/config values)
         — no real agent invocation is performed, so a green result means
         "ready as far as we can tell", not a live token validation.
-        Also lists paused_providers: provider kinds whose dispatch the
+        Also lists paused_providers: accounts (usage pools) whose dispatch the
         provider circuit breaker paused after a run was classified as an auth
-        failure (CLI not logged in). Queued tasks for a paused provider are
-        left untouched; the pause lifts automatically once that provider's
-        health check passes again, or manually via
+        failure. Configs with their own key are separate accounts; configs
+        sharing the server login share one. Queued tasks on a paused account
+        are left untouched (their block_reason is provider_paused) and a
+        fallback on another account is used. The pause lifts when that
+        account's provider config is saved, its login file changes (after a
+        backoff of 1 minute doubling to 1 hour on repeated failures), a live
+        check succeeds, or manually via
         POST /health/providers/{provider}/resume. The pause state is held in
         memory and resets on restart. Changes are broadcast as the
-        provider.pause_changed WebSocket event ({provider, paused}).
-        A paused provider's row is reported as an error carrying the pause
-        reason. The auto_backup row reports the scheduler's last backup, and is
+        provider.pause_changed WebSocket event ({provider, account, paused}).
+        A paused shared login marks the provider's row as an error; a paused
+        own-key account adds a warning naming it. The auto_backup row reports the scheduler's last backup, and is
         an error when the last attempt failed or a backup is overdue; a new
         install that has not reached its first backup yet is not an error.
         global_cost is the global spend-ceiling status (tripped = no new runs
@@ -8281,6 +8320,13 @@ paths:
         - name: provider
           in: path
           required: true
+          schema: { type: string }
+        - name: account
+          in: query
+          required: false
+          description: >
+            Resume only this account (usage pool, from paused_providers[].account)
+            instead of every paused account of the provider kind.
           schema: { type: string }
       responses:
         "200":

@@ -28,7 +28,8 @@ export function needsSignIn(c: ProviderCheck, paused: PausedProvider[] = []): bo
   if (!isInstalled(c)) return false
   const prov = providerForCheck(c)
   if (/no credentials detected/i.test(c.detail ?? '')) return true
-  if (prov && paused.some((p) => p.provider === prov)) return true
+  // Only a paused shared server login is fixed by signing in; an own-key account needs its key updated.
+  if (prov && paused.some((p) => p.provider === prov && p.shared_login)) return true
   return c.status === 'error' || c.status === 'warn'
 }
 

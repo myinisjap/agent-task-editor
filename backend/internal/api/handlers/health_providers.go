@@ -41,8 +41,9 @@ type GlobalCostReporter interface {
 // agent.ProviderPauseRegistry): the providers whose dispatch is paused after an
 // auth-classified run, and a manual resume. *agent.Dispatcher satisfies it.
 type ProviderPauseController interface {
-	PausedProviders() []agent.PausedProvider
+	PausedProviders(ctx context.Context) []agent.PausedProvider
 	ResumeProvider(provider string) bool
+	ResumeAccount(account string) bool
 }
 
 // HealthHandler serves provider/onboarding readiness checks.
@@ -205,7 +206,7 @@ func (h *HealthHandler) Providers(w http.ResponseWriter, r *http.Request) {
 	// banner per paused provider without a nil check.
 	paused := []agent.PausedProvider{}
 	if h.pauses != nil {
-		paused = h.pauses.PausedProviders()
+		paused = h.pauses.PausedProviders(r.Context())
 	}
 	overlayPauses(checks, paused)
 	resp["paused_providers"] = paused
@@ -242,7 +243,14 @@ func (h *HealthHandler) ResumeProvider(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, map[string]any{"resumed": false})
 		return
 	}
-	resumed := h.pauses.ResumeProvider(chi.URLParam(r, "provider"))
+	// ?account= resumes just that account (usage pool); without it every
+	// paused account of the provider kind is resumed.
+	var resumed bool
+	if acct := r.URL.Query().Get("account"); acct != "" {
+		resumed = h.pauses.ResumeAccount(acct)
+	} else {
+		resumed = h.pauses.ResumeProvider(chi.URLParam(r, "provider"))
+	}
 	JSON(w, http.StatusOK, map[string]any{"resumed": resumed})
 }
 
@@ -297,11 +305,12 @@ type BackupStatusReporter interface {
 // row. Pass nil (not a typed-nil pointer) when the scheduler is disabled.
 func (h *HealthHandler) SetBackupStatus(r BackupStatusReporter) { h.backupStatus = r }
 
-// overlayPauses marks the readiness row of every paused provider as an error
-// carrying the pause reason, so the row cannot read "Ready" while dispatch to
-// that provider is stopped. Done here (not in health.Checks) because the
-// pause's auto-lift probes health.ProviderReady, which must keep reflecting
-// the provider's real readiness.
+// overlayPauses reflects paused accounts on the provider readiness rows, so a
+// row cannot read "Ready" while dispatch to an account is stopped. A paused
+// shared server login marks the kind's row as an error (every credential-less
+// config is stopped); a paused own-key account only adds a warning naming it,
+// because other accounts of the kind keep working. Done here (not in
+// health.Checks) so the checks keep reflecting the provider's real readiness.
 func overlayPauses(checks []health.Check, paused []agent.PausedProvider) {
 	for _, p := range paused {
 		id, ok := health.CheckIDForProvider(p.Provider)
@@ -312,13 +321,21 @@ func overlayPauses(checks []health.Check, paused []agent.PausedProvider) {
 			if checks[i].ID != id {
 				continue
 			}
-			detail := "Paused: " + p.Reason
+			label := p.AccountLabel
+			if label == "" {
+				label = p.Account
+			}
+			detail := "Paused (" + label + "): " + p.Reason
 			if !p.PausedAt.IsZero() {
 				detail += " — dispatch stopped since " + p.PausedAt.Local().Format("Jan 2 15:04")
 			}
-			checks[i].Status = health.StatusError
+			if p.SharedLogin {
+				checks[i].Status = health.StatusError
+			} else if checks[i].Status != health.StatusError {
+				checks[i].Status = health.StatusWarn
+			}
 			checks[i].Detail = detail
-			checks[i].Hint = "Sign in again (or add an API key), then press Resume."
+			checks[i].Hint = p.Hint
 		}
 	}
 }

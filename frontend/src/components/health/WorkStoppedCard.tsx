@@ -8,7 +8,7 @@ import type { StopItem } from '../../lib/workStopped'
 type Props = {
   items: StopItem[]
   allStopped: boolean
-  onResume: (provider: string) => void
+  onResume: (provider: string, account: string) => void
   onSignIn: (provider: string) => void
   onUseKey: (provider: string) => void
 }
@@ -70,20 +70,22 @@ export default function WorkStoppedCard({ items, allStopped, onResume, onSignIn,
           }
           if (it.kind === 'paused') {
             const p = it.paused.provider
-            const label = providerLabel(p)
+            const acct = it.paused.account
+            const label = `${providerLabel(p)} (${it.paused.shared_login ? 'server login' : it.paused.account_label})`
             return (
-              <li key={`paused-${p}`} data-testid={`stop-paused-${p}`}>
+              <li key={`paused-${acct}`} data-testid={`stop-paused-${acct}`}>
                 <div>
                   {label} is paused: {it.paused.reason} (since {ago(it.paused.paused_at)})
                 </div>
+                {it.paused.hint && <div className="text-xs text-red-200/80">{it.paused.hint}</div>}
                 {it.partial && (
                   <div className="text-xs text-red-200/80">Tasks for {label} agents wait in their column; other providers keep running.</div>
                 )}
                 <div className="mt-1.5 flex flex-wrap gap-2">
-                  <Button size="sm" variant="primary" data-testid={`resume-${p}`} onClick={() => onResume(p)}>Resume</Button>
-                  {supportsCliLogin(p)
+                  <Button size="sm" variant="primary" data-testid={`resume-${acct}`} onClick={() => onResume(p, acct)}>Resume</Button>
+                  {it.paused.shared_login && supportsCliLogin(p)
                     ? <Button size="sm" data-testid={`stop-signin-${p}`} onClick={() => onSignIn(p)}>Sign in</Button>
-                    : <Button size="sm" data-testid={`stop-apikey-${p}`} onClick={() => onUseKey(p)}>Use API key</Button>}
+                    : <Button size="sm" data-testid={`stop-apikey-${acct}`} onClick={() => onUseKey(p)}>Use API key</Button>}
                 </div>
               </li>
             )

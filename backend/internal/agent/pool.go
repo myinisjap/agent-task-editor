@@ -938,10 +938,10 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 		result.EscalationReason = ReasonAuthRequired
 		authNotes = &msg
 		// One broken login would otherwise escalate every task the dispatcher
-		// starts next: pause dispatch for this provider kind until its health
-		// check passes again (or a human resumes it).
-		if p.ProviderPauses.Pause(job.Input.AgentConfig.Provider, "Not logged in: re-authenticate the "+job.Input.AgentConfig.Provider+" provider.") {
-			log.Warn("pool: auth failure, pausing dispatch for provider", "provider", job.Input.AgentConfig.Provider)
+		// starts next: pause this account (usage pool) until its credentials
+		// change, a live check passes, or a human resumes it.
+		if p.ProviderPauses.Pause(ctx, job.Input.AgentConfig, "Not logged in") {
+			log.Warn("pool: auth failure, pausing dispatch for account", "provider", job.Input.AgentConfig.Provider, "account", poolOf(job.Input.AgentConfig))
 		}
 	}
 	if result.Status == "failed" {
@@ -954,6 +954,10 @@ func (p *Pool) persistRunResult(ctx context.Context, job Job, result *Result, st
 	// once maxConsecutiveFailures is reached, escalate to waiting_human (lock
 	// kept) instead. Auth failures are already escalated above and don't count.
 	genuineFailure := finalStatus == "failed"
+	if classification != ClassAuth && (genuineFailure || finalStatus == "completed") {
+		// The account authenticated: a later auth trip starts the backoff over.
+		p.ProviderPauses.Succeeded(poolOf(job.Input.AgentConfig))
+	}
 	runNotes := result.Notes // run-row notes only; task agent_notes keeps the agent's own text
 	if result.designIngestErr != "" {
 		runNotes = &result.designIngestErr

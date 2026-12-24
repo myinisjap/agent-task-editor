@@ -1,3 +1,4 @@
+import { pausedFx } from '../test/paused'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import type { ProviderCheck } from '../api/client'
 import {
@@ -57,7 +58,7 @@ describe('visibleIssues / healthSummary', () => {
     expect(healthSummary(checks, ['auto_backup', 'repo_base_dir'], [])).toEqual({ count: 2, severity: 'warn' })
     expect(healthSummary([c('db_size')], ['db_size'], [])).toEqual({ count: 0, severity: null })
     expect(healthSummary([c('claude_cli', 'error')], [], [])).toEqual({ count: 1, severity: 'error' })
-    expect(healthSummary([], [], [{ provider: 'claude', reason: '', paused_at: 'x' }])).toEqual({
+    expect(healthSummary([], [], [pausedFx({ provider: 'claude', reason: '', paused_at: 'x' })])).toEqual({
       count: 0,
       severity: 'error',
     })
@@ -65,8 +66,8 @@ describe('visibleIssues / healthSummary', () => {
 })
 
 describe('pausedSignature', () => {
-  const a = { provider: 'claude', reason: '', paused_at: '1' }
-  const b = { provider: 'codex_cli', reason: '', paused_at: '2' }
+  const a = pausedFx({ provider: 'claude', reason: '', paused_at: '1' })
+  const b = pausedFx({ provider: 'codex_cli', reason: '', paused_at: '2' })
   it('is order independent and changes with paused_at', () => {
     expect(pausedSignature([a, b])).toBe(pausedSignature([b, a]))
     expect(pausedSignature([a])).not.toBe(pausedSignature([{ ...a, paused_at: '3' }]))

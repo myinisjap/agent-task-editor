@@ -7,19 +7,19 @@ const t = (id: string, title: string) => ({ id, title })
 const needs = { kind: 'needs_me', item: { task_id: 'a', task_title: 'Needs', since: '2026-01-01T00:00:00Z', reason: 'human_gate' } } as unknown as InboxEntry
 const edit = { kind: 'source_edit', edit: { task: t('b', 'Edited'), since: '2026-01-02T00:00:00Z' } } as unknown as InboxEntry
 const failed = { kind: 'side_effect', failed: { task: t('c', 'Failed'), effects: [], since: '2026-01-03T00:00:00Z' } } as unknown as InboxEntry
-const prov = { kind: 'provider', provider: { provider: 'claude', reason: 'x', paused_at: '2026-01-04T00:00:00Z' } } as unknown as InboxEntry
+const prov = { kind: 'provider', provider: { provider: 'claude', account: 'claude:login', account_label: 'server login', reason: 'x', paused_at: '2026-01-04T00:00:00Z' } } as unknown as InboxEntry
 
 describe('entry helpers', () => {
   it('titles all kinds and falls back for unknown', () => {
     expect(entryTitle(needs)).toBe('Needs')
     expect(entryTitle(edit)).toBe('Edited')
     expect(entryTitle(failed)).toBe('Failed')
-    expect(entryTitle(prov)).toBe('claude paused')
+    expect(entryTitle(prov)).toBe('claude (server login) paused')
     expect(entryTitle({ kind: 'weird' } as unknown as InboxEntry)).toBe('Item')
   })
   it('links to the review popup', () => {
     expect(entryHref(needs)).toBe('/?task=a')
-    expect(entryHref(prov)).toBe('/?task=provider%3Aclaude')
+    expect(entryHref(prov)).toBe('/?task=provider%3Aclaude%3Alogin')
   })
   it('section titles with fallback', () => {
     expect(sectionTitle('fix')).toBe('Fix setup')

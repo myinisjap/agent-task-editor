@@ -44,16 +44,20 @@ export default function ProviderPausedBanner() {
   const sig = pausedSignature(paused)
   if (dismissedSig === sig) return null
 
-  const names = paused.map((p) => providerLabel(p.provider)).join(', ')
+  const accountName = (p: (typeof paused)[number]) =>
+    `${providerLabel(p.provider)} (${p.shared_login ? 'server login' : p.account_label})`
+  const names = paused.map(accountName).join(', ')
   const title =
     paused.length === 1
       ? `${names} isn't logged in — dispatch paused.`
       : `${names} aren't logged in — dispatch paused.`
+  const sharedLogin = paused.find((p) => p.shared_login)
+  const keyAccount = paused.find((p) => !p.shared_login)
 
-  const onResume = async () => {
+  const onResume = async (p: (typeof paused)[number]) => {
     setResuming(true)
     try {
-      for (const p of paused) await resume(p.provider)
+      await resume(p.provider, p.account)
     } finally {
       setResuming(false)
     }
@@ -64,13 +68,15 @@ export default function ProviderPausedBanner() {
     setDismissedSig(sig)
   }
 
+  const waitText = 'Queued tasks wait; dispatch resumes when the login or provider config changes.'
+
   return (
     <div role="alert" data-testid="provider-paused-banner" className="border-b px-3 py-1.5 text-xs bg-red-900/40 border-red-700 text-red-200">
       <div className="flex items-center gap-x-2">
         <span className="min-w-0 truncate font-medium">{title}</span>
         <span className="hidden md:inline">
-          Queued tasks will wait and resume automatically once the health check passes.
-          {paused.map((p) => (p.reason ? ` ${providerLabel(p.provider)}: ${p.reason}.` : ''))}
+          {waitText}
+          {paused.map((p) => (p.hint ? ` ${accountName(p)}: ${p.hint}` : ''))}
         </span>
         <button
           type="button"
@@ -81,17 +87,28 @@ export default function ProviderPausedBanner() {
           Details
         </button>
         <span className="ml-auto flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onResume}
-            disabled={resuming}
-            className="rounded border border-red-500 px-2 py-0.5 font-medium hover:bg-red-800/50 disabled:opacity-50"
-          >
-            {paused.length === 1 ? 'Resume' : 'Resume all'}
-          </button>
-          <Link to={signInHref(paused.length === 1 ? paused[0].provider : undefined)} className="underline font-medium whitespace-nowrap">
-            Sign in
-          </Link>
+          {paused.map((p) => (
+            <button
+              key={p.account}
+              type="button"
+              data-testid={`resume-${p.account}`}
+              onClick={() => void onResume(p)}
+              disabled={resuming}
+              className="rounded border border-red-500 px-2 py-0.5 font-medium hover:bg-red-800/50 disabled:opacity-50"
+            >
+              {paused.length === 1 ? 'Resume' : `Resume ${accountName(p)}`}
+            </button>
+          ))}
+          {sharedLogin && (
+            <Link to={signInHref(sharedLogin.provider)} className="underline font-medium whitespace-nowrap">
+              Sign in
+            </Link>
+          )}
+          {keyAccount && (
+            <Link to="/settings/providers" className="underline font-medium whitespace-nowrap">
+              Provider configs
+            </Link>
+          )}
           <Link to="/settings/health" className="underline font-medium whitespace-nowrap">
             View health →
           </Link>
@@ -102,10 +119,10 @@ export default function ProviderPausedBanner() {
       </div>
       {detailsOpen && (
         <div className="md:hidden mt-1">
-          Queued tasks will wait and resume automatically once the health check passes.
+          {waitText}
           {paused.map((p) => (
-            <div key={p.provider}>
-              {providerLabel(p.provider)}: {p.reason}
+            <div key={p.account}>
+              {accountName(p)}: {p.reason}. {p.hint}
             </div>
           ))}
         </div>

@@ -192,7 +192,7 @@ export function entryKey(e: InboxEntry): string {
     case 'policy_approval': return `${e.approval.task_id}:approved`
     case 'source_edit': return `${e.edit.task.id}:source`
     case 'side_effect': return `${e.failed.task.id}:effects`
-    case 'provider': return `provider:${e.provider.provider}`
+    case 'provider': return `provider:${e.provider.account}`
   }
 }
 
