@@ -56,7 +56,7 @@ Supported edits:
 
 Validation mirrors the server: unique non-empty names, hex colors, positive WIP limits, one `create_pr` label, a command for custom verify, transitions that reference existing labels, and no `agent` or `both` transitions out of terminal labels (`human` reopen transitions are allowed). Errors block Save; unreachable labels only warn. Server errors show inline.
 
-Saving uses `PUT /workflows/{id}/yaml` (the only write path that round-trips `create_pr`, WIP and verify settings together), which, like the YAML tab, does not keep a per-transition `agent_config_id`; assign agents to labels instead. The API has no ETag, so Save re-reads the workflow first and, if it changed on the server since you started editing (different `updated_at` or content), shows a conflict banner with **Reload and discard my edits** or **Overwrite with my edits** rather than silently overwriting.
+Saving uses `PUT /workflows/{id}/yaml` (the only write path that round-trips `create_pr`, WIP and verify settings together), which, like the YAML tab, does not keep a per-transition `agent_config_id`; assign agents to labels instead. Save sends the workflow revision it loaded as `If-Match` (the YAML tab uses the `ETag` of the export), and the server refuses a stale save with 409. The page keeps your edits and offers **Load the newer version** or **Save anyway** (which re-sends with the current revision, so a third change is still caught).
 
 ## Verify commands
 

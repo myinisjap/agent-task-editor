@@ -503,7 +503,7 @@ func main() {
 	pool.RateLimits = rateLimits
 	// Provider circuit breaker: a run classified auth pauses dispatch for its
 	// provider kind; in-memory (resets safely on restart), re-checked below.
-	providerPauses := agent.NewProviderPauseRegistry(pub)
+	providerPauses := agent.NewProviderPauseRegistry(pub, gen.New(db.SQL()))
 	pool.ProviderPauses = providerPauses
 	// Register gh as git's credential helper for github.com so push/fetch over
 	// HTTPS authenticate with GITHUB_TOKEN/gh auth instead of failing with
@@ -851,9 +851,12 @@ func main() {
 		Limits:      rateLimits,
 		NewProvider: func(c agent.AgentConfig) agent.Provider { return newProvider(c, false) },
 	}).Run(ctx)
-	go providerPauses.RunRecheck(ctx, 30*time.Second, func(provider string) bool {
-		return health.ProviderReady(provider, health.Input{}, nil)
-	})
+	// A paused account lifts when its credentials changed, a real probe
+	// succeeds, or a human resumes it - never because a login file merely
+	// exists.
+	go providerPauses.RunRecheck(ctx, 30*time.Second, (&agent.ResetChecker{
+		NewProvider: func(c agent.AgentConfig) agent.Provider { return newProvider(c, false) },
+	}).ProbeAuth, dispatcher.Wake)
 	go ghSyncer.Run(ctx)
 	go prIngester.Run(ctx, cfg.GitHubSyncInterval)
 	go issueImporter.Run(ctx)

@@ -78,7 +78,7 @@ export function useInboxActions({ onSuccess }: { onSuccess?: (advance: string | 
   const applySource = (e: InboxEntry, adv?: string) => run(ek(e), () => api.tasks.applySourceUpdate(idOf(e)), refreshEffects, adv)
   const discardSource = (e: InboxEntry, adv?: string) => run(ek(e), () => api.tasks.discardSourceUpdate(idOf(e)), refreshEffects, adv)
   const resumeProvider = (e: InboxEntry, adv?: string) =>
-    e.kind === 'provider' ? run(ek(e), () => resume(e.provider.provider), () => undefined, adv) : Promise.resolve(false)
+    e.kind === 'provider' ? run(ek(e), () => resume(e.provider.provider, e.provider.account), () => undefined, adv) : Promise.resolve(false)
 
   // Hold: optimistic move into Decide. Passes the SAME key to onSuccess so the popup stays on
   // the task (now in Decide) instead of advancing or showing All clear.

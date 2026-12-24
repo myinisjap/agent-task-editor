@@ -281,6 +281,24 @@ export function stageConflictOf(e: unknown): StageConflict | undefined {
   return undefined
 }
 
+/** Body of the 409 returned when a save was made against an older revision of the record. */
+export type StaleRevision = components['schemas']['StaleRevision']
+
+export function staleRevisionOf(e: unknown): StaleRevision | undefined {
+  if (e instanceof ApiError && e.status === 409) {
+    const b = e.body as Partial<StaleRevision> | null
+    if (b && b.code === 'stale_revision' && typeof b.current_revision === 'number') return b as StaleRevision
+  }
+  return undefined
+}
+
+/** `revision` is the record revision the caller loaded; the server refuses the save when it moved on. */
+export type WriteOpts = { revision?: number }
+
+function ifMatch(opts?: WriteOpts): { headers?: Record<string, string> } {
+  return opts?.revision === undefined ? {} : { headers: { 'If-Match': `"${opts.revision}"` } }
+}
+
 // requestWithHeaders is like request but also surfaces the response headers, so
 // callers can read pagination cursors (X-Next-Cursor / X-Prev-Cursor /
 // X-Has-More) that the list endpoints return alongside the array body.
@@ -518,12 +536,12 @@ export const api = {
     get: (id: string) => request<Workflow>(`/workflows/${id}`),
     create: (body: { name: string; description?: string }) =>
       request<Workflow>('/workflows', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string, body: { name: string; description: string; labels: { name: string; color: string; renamed_from?: string; sort_order: number; agent_ignore: boolean; is_terminal: boolean }[]; transitions: { from_label: string; to_label: string; trigger_type: string; agent_config_id?: string; path?: string | null }[] }, opts?: { confirmRemove?: boolean }) =>
-      request<Workflow>(`/workflows/${id}${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
+    update: (id: string, body: { name: string; description: string; labels: { name: string; color: string; renamed_from?: string; sort_order: number; agent_ignore: boolean; is_terminal: boolean }[]; transitions: { from_label: string; to_label: string; trigger_type: string; agent_config_id?: string; path?: string | null }[] }, opts?: { confirmRemove?: boolean } & WriteOpts) =>
+      request<Workflow>(`/workflows/${id}${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: JSON.stringify(body), ...ifMatch(opts) }),
     delete: (id: string) => request<void>(`/workflows/${id}`, { method: 'DELETE' }),
     exportYaml: (id: string) => `${BASE}/workflows/${id}/export.yaml`,
-    updateYaml: (id: string, yaml: string, opts?: { confirmRemove?: boolean }) =>
-      request<Workflow>(`/workflows/${id}/yaml${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: yaml, headers: { 'Content-Type': 'application/yaml' } }),
+    updateYaml: (id: string, yaml: string, opts?: { confirmRemove?: boolean } & WriteOpts) =>
+      request<Workflow>(`/workflows/${id}/yaml${opts?.confirmRemove ? '?confirm_remove=true' : ''}`, { method: 'PUT', body: yaml, headers: { 'Content-Type': 'application/yaml', ...ifMatch(opts).headers } }),
     importYaml: (yaml: string) =>
       request<Workflow>('/workflows/import', { method: 'POST', body: yaml, headers: { 'Content-Type': 'application/yaml' } }),
   },
@@ -544,15 +562,30 @@ export const api = {
       const labelConflict = res.headers.get('X-Label-Conflict') ?? undefined
       return { config, labelConflict }
     },
-    update: async (id: string, body: Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'provider_config' | 'current_version' | 'running_experiment'> & { enabled?: boolean; note?: string }): Promise<{ config: AgentConfig; labelConflict?: string }> => {
+    update: async (id: string, body: Omit<AgentConfig, 'id' | 'created_at' | 'updated_at' | 'provider_config' | 'current_version' | 'running_experiment' | 'revision' | 'enabled'> & { enabled?: boolean; note?: string }, opts?: WriteOpts): Promise<{ config: AgentConfig; labelConflict?: string }> => {
       const res = await authedRawFetch(`${BASE}/agents/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...ifMatch(opts).headers },
         body: JSON.stringify(body),
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }))
-        throw new Error(err.error ?? res.statusText)
+        throw new ApiError(err.error ?? res.statusText, res.status, err)
+      }
+      const config: AgentConfig = await res.json()
+      const labelConflict = res.headers.get('X-Label-Conflict') ?? undefined
+      return { config, labelConflict }
+    },
+    // Changes only the named things (PATCH /agents/{id}); never needs the full record.
+    patch: async (id: string, body: { enabled?: boolean; add_labels?: string[]; remove_labels?: string[] }, opts?: WriteOpts): Promise<{ config: AgentConfig; labelConflict?: string }> => {
+      const res = await authedRawFetch(`${BASE}/agents/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(), ...ifMatch(opts).headers },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: res.statusText }))
+        throw new ApiError(err.error ?? res.statusText, res.status, err)
       }
       const config: AgentConfig = await res.json()
       const labelConflict = res.headers.get('X-Label-Conflict') ?? undefined
@@ -603,9 +636,9 @@ export const api = {
     // max_concurrent_runs: omit the key to leave it unchanged, or pass null to
     // clear it back to "use the global default" — the backend distinguishes
     // an omitted field from an explicit null (see ReposHandler.Update).
-    update: (id: string, body: { name?: string; path?: string; remote_url?: string | null; workflow_id?: string | null; issue_sync_enabled?: boolean; issue_sync_label?: string; issue_writeback_enabled?: boolean; issue_writeback_label?: string; pr_review_auto_transition_enabled?: boolean; issue_sync_update_policy?: 'gate' | 'always' | 'never'; issue_sync_gone_action?: 'flag' | 'archive' | 'move'; issue_sync_gone_label?: string; issue_comment_sync_enabled?: boolean; review_reply_enabled?: boolean; review_reply_resolve_enabled?: boolean; pr_review_enabled?: boolean; pr_review_author_assocs?: string[]; pr_review_label?: string; pr_review_skip_drafts?: boolean; pr_review_workflow_id?: string | null; pr_review_target_label?: string; max_concurrent_runs?: number | null; runtime_languages?: RuntimeLanguagePin[]; verify_command?: string; verify_timeout_seconds?: number; preview_command?: string; preview_routes?: string; preview_paths_glob?: string; design_kit_paths?: string; auto_merge_mode?: 'off' | 'when_green'; auto_merge_method?: 'squash' | 'merge' | 'rebase'; auto_merge_without_approval?: boolean }) =>
+    update: (id: string, body: { name?: string; path?: string; remote_url?: string | null; workflow_id?: string | null; issue_sync_enabled?: boolean; issue_sync_label?: string; issue_writeback_enabled?: boolean; issue_writeback_label?: string; pr_review_auto_transition_enabled?: boolean; issue_sync_update_policy?: 'gate' | 'always' | 'never'; issue_sync_gone_action?: 'flag' | 'archive' | 'move'; issue_sync_gone_label?: string; issue_comment_sync_enabled?: boolean; review_reply_enabled?: boolean; review_reply_resolve_enabled?: boolean; pr_review_enabled?: boolean; pr_review_author_assocs?: string[]; pr_review_label?: string; pr_review_skip_drafts?: boolean; pr_review_workflow_id?: string | null; pr_review_target_label?: string; max_concurrent_runs?: number | null; runtime_languages?: RuntimeLanguagePin[]; verify_command?: string; verify_timeout_seconds?: number; preview_command?: string; preview_routes?: string; preview_paths_glob?: string; design_kit_paths?: string; auto_merge_mode?: 'off' | 'when_green'; auto_merge_method?: 'squash' | 'merge' | 'rebase'; auto_merge_without_approval?: boolean }, opts?: WriteOpts) =>
 
-      request<Repo>(`/repos/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+      request<Repo>(`/repos/${id}`, { method: 'PATCH', body: JSON.stringify(body), ...ifMatch(opts) }),
     delete: (id: string) => request<void>(`/repos/${id}`, { method: 'DELETE' }),
     // Restart a failed clone, optionally with a corrected address (POST /repos/{id}/clone/retry).
     retryClone: (id: string, body: { remote_url?: string } = {}) =>
@@ -811,8 +844,11 @@ export const api = {
   },
   health: {
     providers: () => request<ProvidersResponse>('/health/providers'),
-    resumeProvider: (provider: string) =>
-      request<{ resumed: boolean }>(`/health/providers/${encodeURIComponent(provider)}/resume`, { method: 'POST' }),
+    resumeProvider: (provider: string, account?: string) =>
+      request<{ resumed: boolean }>(
+        `/health/providers/${encodeURIComponent(provider)}/resume${account ? `?account=${encodeURIComponent(account)}` : ''}`,
+        { method: 'POST' },
+      ),
   },
   chat: {
     list: () => request<ChatSession[]>('/chat/sessions'),

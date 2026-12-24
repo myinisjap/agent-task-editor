@@ -30,7 +30,7 @@ RETURNING *;
 
 -- name: UpdateRepo :one
 UPDATE repos
-SET name = ?, path = ?, remote_url = ?, workflow_id = ?, issue_sync_enabled = ?, issue_sync_label = ?, issue_writeback_enabled = ?, pr_review_auto_transition_enabled = ?, issue_sync_update_policy = ?, issue_sync_gone_action = ?, issue_sync_gone_label = ?, issue_comment_sync_enabled = ?, max_concurrent_runs = ?, issue_writeback_label = ?, runtime_languages = ?, verify_command = ?, verify_timeout_seconds = ?, preview_command = ?, preview_routes = ?, preview_paths_glob = ?, auto_merge_mode = ?, auto_merge_method = ?, auto_merge_without_approval = ?
+SET name = ?, path = ?, remote_url = ?, workflow_id = ?, issue_sync_enabled = ?, issue_sync_label = ?, issue_writeback_enabled = ?, pr_review_auto_transition_enabled = ?, issue_sync_update_policy = ?, issue_sync_gone_action = ?, issue_sync_gone_label = ?, issue_comment_sync_enabled = ?, max_concurrent_runs = ?, issue_writeback_label = ?, runtime_languages = ?, verify_command = ?, verify_timeout_seconds = ?, preview_command = ?, preview_routes = ?, preview_paths_glob = ?, auto_merge_mode = ?, auto_merge_method = ?, auto_merge_without_approval = ?, revision = revision + 1
 WHERE id = ?
 RETURNING *;
 
@@ -44,7 +44,7 @@ WHERE id = ?;
 -- remote_url). Zero rows affected means another retry already claimed it, or
 -- the repo is not in the 'error' state.
 UPDATE repos
-SET clone_status = 'cloning', clone_error = '', remote_url = ?2
+SET clone_status = 'cloning', clone_error = '', remote_url = ?2, revision = revision + 1
 WHERE id = ?1 AND clone_status = 'error';
 
 -- name: FailInterruptedClones :many
@@ -56,6 +56,10 @@ SET clone_status = 'error', clone_error = 'clone was interrupted by a server res
 WHERE clone_status = 'cloning'
 RETURNING id, path;
 
+-- name: LockRepoRow :execrows
+-- Takes SQLite's write lock as the first statement of a revision-checked write.
+UPDATE repos SET revision = revision WHERE id = ?1;
+
 -- name: DeleteRepo :exec
 DELETE FROM repos WHERE id = ?;
 
@@ -63,7 +67,7 @@ DELETE FROM repos WHERE id = ?;
 SELECT COUNT(*) FROM tasks WHERE repo_id = ?;
 
 -- name: SetRepoReviewReplySettings :one
-UPDATE repos SET review_reply_enabled = ?, review_reply_resolve_enabled = ? WHERE id = ? RETURNING *;
+UPDATE repos SET review_reply_enabled = ?, review_reply_resolve_enabled = ?, revision = revision + 1 WHERE id = ? RETURNING *;
 
 -- name: SetRepoDesignKitPaths :one
-UPDATE repos SET design_kit_paths = ? WHERE id = ? RETURNING *;
+UPDATE repos SET design_kit_paths = ?, revision = revision + 1 WHERE id = ? RETURNING *;

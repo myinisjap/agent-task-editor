@@ -353,16 +353,22 @@ export default function InboxPreview(p: InboxPreviewProps) {
     }
     case 'provider': {
       const pv = entry.provider
-      title = `${providerLabel(pv.provider)} dispatch is paused`
+      title = `${providerLabel(pv.provider)} (${pv.shared_login ? 'server login' : pv.account_label}) dispatch is paused`
       age = pv.paused_at
       body = (
         <>
           <p className="text-sm text-fg">
             {pv.reason || 'The provider failed to authenticate.'} Queued tasks wait until it resumes.
           </p>
+          {pv.hint && <p className="text-xs text-fg-subtle">{pv.hint}</p>}
           <div className="flex gap-2">
             <Button size="sm" variant="primary" disabled={busy} onClick={p.onResume}>Resume</Button>
-            <Link to={signInHref(pv.provider)} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>Sign in</Link>
+            <Link
+              to={pv.shared_login ? signInHref(pv.provider) : '/settings/providers'}
+              className={buttonClasses({ variant: 'secondary', size: 'sm' })}
+            >
+              {pv.shared_login ? 'Sign in' : 'Open provider configs'}
+            </Link>
           </div>
         </>
       )

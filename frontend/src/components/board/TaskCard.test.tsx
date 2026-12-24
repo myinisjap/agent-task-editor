@@ -621,3 +621,40 @@ describe('TaskCard multi-repo chips (ADR 0041)', () => {
     expect(screen.queryByTestId('from-design-chip')).toBeNull()
   })
 })
+
+describe('TaskCard inline edit sends only what changed', () => {
+  beforeEach(() => {
+    useTasksStore.setState({ tasks: [], loading: false, error: null })
+    useReposStore.setState({ repos: [], loading: false, error: null })
+  })
+
+  async function openEdit() {
+    const { api } = await import('../../api/client')
+    const update = api.tasks.update as unknown as ReturnType<typeof vi.fn>
+    update.mockReset().mockResolvedValue(baseTask())
+    render(
+      <MemoryRouter>
+        <TaskCard task={baseTask({ description: 'old text', priority: 1 })} isEditable onDelete={() => {}} />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTitle('Edit task'))
+    return update
+  }
+
+  it('sends just the title when only the title changed', async () => {
+    const update = await openEdit()
+    const title = screen.getByPlaceholderText('Task title')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'New title')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update).toHaveBeenCalledWith('task-1', { title: 'New title' })
+  })
+
+  it('makes no request when nothing changed', async () => {
+    const update = await openEdit()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(screen.queryByPlaceholderText('Task title')).not.toBeInTheDocument())
+    expect(update).not.toHaveBeenCalled()
+  })
+})

@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const bumpWorkflowRevision = `-- name: BumpWorkflowRevision :exec
+UPDATE workflows SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1
+`
+
+func (q *Queries) BumpWorkflowRevision(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, bumpWorkflowRevision, id)
+	return err
+}
+
 const countDesignWorkflowsTargeting = `-- name: CountDesignWorkflowsTargeting :one
 SELECT COUNT(*) FROM workflows WHERE kind = 'design' AND design_target_workflow_id = ?
 `
@@ -45,7 +54,7 @@ func (q *Queries) CountWorkflows(ctx context.Context) (int64, error) {
 const createWorkflow = `-- name: CreateWorkflow :one
 INSERT INTO workflows (id, name, description)
 VALUES (?, ?, ?)
-RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path
+RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision
 `
 
 type CreateWorkflowParams struct {
@@ -67,6 +76,7 @@ func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) 
 		&i.DesignTargetWorkflowID,
 		&i.DesignTargetLabel,
 		&i.DesignSavePath,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -203,7 +213,7 @@ func (q *Queries) DeleteWorkflowTransitions(ctx context.Context, workflowID stri
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path FROM workflows WHERE id = ?
+SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision FROM workflows WHERE id = ?
 `
 
 func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) {
@@ -219,12 +229,13 @@ func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) 
 		&i.DesignTargetWorkflowID,
 		&i.DesignTargetLabel,
 		&i.DesignSavePath,
+		&i.Revision,
 	)
 	return i, err
 }
 
 const getWorkflowByName = `-- name: GetWorkflowByName :one
-SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path FROM workflows WHERE name = ?
+SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision FROM workflows WHERE name = ?
 `
 
 func (q *Queries) GetWorkflowByName(ctx context.Context, name string) (Workflow, error) {
@@ -240,6 +251,7 @@ func (q *Queries) GetWorkflowByName(ctx context.Context, name string) (Workflow,
 		&i.DesignTargetWorkflowID,
 		&i.DesignTargetLabel,
 		&i.DesignSavePath,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -353,7 +365,7 @@ func (q *Queries) ListWorkflowTransitions(ctx context.Context, workflowID string
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path FROM workflows ORDER BY created_at DESC
+SELECT id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision FROM workflows ORDER BY created_at DESC
 `
 
 func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
@@ -375,6 +387,7 @@ func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
 			&i.DesignTargetWorkflowID,
 			&i.DesignTargetLabel,
 			&i.DesignSavePath,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -390,7 +403,7 @@ func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
 }
 
 const listWorkflowsPage = `-- name: ListWorkflowsPage :many
-SELECT w.id, w.name, w.description, w.created_at, w.updated_at, w.kind, w.design_target_workflow_id, w.design_target_label, w.design_save_path FROM workflows w
+SELECT w.id, w.name, w.description, w.created_at, w.updated_at, w.kind, w.design_target_workflow_id, w.design_target_label, w.design_save_path, w.revision FROM workflows w
 WHERE (
     ?1 = ''
     OR w.created_at < (SELECT created_at FROM workflows WHERE id = ?1)
@@ -429,6 +442,7 @@ func (q *Queries) ListWorkflowsPage(ctx context.Context, arg ListWorkflowsPagePa
 			&i.DesignTargetWorkflowID,
 			&i.DesignTargetLabel,
 			&i.DesignSavePath,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -441,6 +455,19 @@ func (q *Queries) ListWorkflowsPage(ctx context.Context, arg ListWorkflowsPagePa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockWorkflowRow = `-- name: LockWorkflowRow :execrows
+UPDATE workflows SET revision = revision WHERE id = ?1
+`
+
+// Takes SQLite's write lock as the first statement of a revision-checked write.
+func (q *Queries) LockWorkflowRow(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, lockWorkflowRow, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setWorkflowLabelDesignGate = `-- name: SetWorkflowLabelDesignGate :exec
@@ -459,9 +486,9 @@ func (q *Queries) SetWorkflowLabelDesignGate(ctx context.Context, arg SetWorkflo
 
 const updateWorkflow = `-- name: UpdateWorkflow :one
 UPDATE workflows
-SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP
+SET name = ?, description = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path
+RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision
 `
 
 type UpdateWorkflowParams struct {
@@ -483,15 +510,16 @@ func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) 
 		&i.DesignTargetWorkflowID,
 		&i.DesignTargetLabel,
 		&i.DesignSavePath,
+		&i.Revision,
 	)
 	return i, err
 }
 
 const updateWorkflowDesignSettings = `-- name: UpdateWorkflowDesignSettings :one
 UPDATE workflows
-SET kind = ?, design_target_workflow_id = ?, design_target_label = ?, design_save_path = ?, updated_at = CURRENT_TIMESTAMP
+SET kind = ?, design_target_workflow_id = ?, design_target_label = ?, design_save_path = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path
+RETURNING id, name, description, created_at, updated_at, kind, design_target_workflow_id, design_target_label, design_save_path, revision
 `
 
 type UpdateWorkflowDesignSettingsParams struct {
@@ -521,6 +549,7 @@ func (q *Queries) UpdateWorkflowDesignSettings(ctx context.Context, arg UpdateWo
 		&i.DesignTargetWorkflowID,
 		&i.DesignTargetLabel,
 		&i.DesignSavePath,
+		&i.Revision,
 	)
 	return i, err
 }

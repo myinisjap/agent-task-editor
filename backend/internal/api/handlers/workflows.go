@@ -128,6 +128,7 @@ func (h *WorkflowsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	setETag(w, wf.Revision)
 	JSON(w, http.StatusOK, resp)
 }
 
@@ -215,6 +216,10 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wfID := chi.URLParam(r, "id")
+	ifRev, hasIfRev, ok := parseIfMatchRevision(w, r)
+	if !ok {
+		return
+	}
 
 	// Look up the current row first: this both 404s cleanly on a bad id and
 	// lets omitted name/description fall back to their existing values
@@ -394,6 +399,9 @@ func (h *WorkflowsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	tq := gen.New(tx)
+	if !lockCheckWorkflow(r.Context(), tq, w, wfID, ifRev, hasIfRev) {
+		return
+	}
 
 	_, err = tq.UpdateWorkflow(r.Context(), gen.UpdateWorkflowParams{
 		Name:        name,

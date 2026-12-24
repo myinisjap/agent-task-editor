@@ -53,3 +53,4 @@ decision; add a new one and mark the old one `Superseded by NNNN`.
 | [0040](0040-llm-proposes-autonomy-rules-never-decides.md) | A model may propose autonomy rules and flags; it never decides a gate |
 | [0041](0041-multi-repo-work-as-parent-with-per-repo-children.md) | Multi-repo work is a parent task with one child task per repo; each child keeps one repo, one worktree, one branch, one PR |
 | [0042](0042-stage-renames-carry-references.md) | A stage rename carries its tasks, agents, rules and settings in the save transaction; removals are refused or confirmed |
+| [0043](0043-record-revisions-and-if-match.md) | Agents, workflows and repos carry a revision; saves send it as If-Match and a stale one is refused with 409 (lock-then-compare) |

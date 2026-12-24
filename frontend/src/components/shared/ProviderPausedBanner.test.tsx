@@ -1,3 +1,4 @@
+import { pausedFx } from '../../test/paused'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -38,23 +39,23 @@ describe('ProviderPausedBanner', () => {
 
   it('names the paused provider, links to Health and resumes on click', async () => {
     useHealthStore.setState({
-      paused: [{ provider: 'claude', reason: 'Not logged in', paused_at: '2026-01-01T00:00:00Z' }],
+      paused: [pausedFx({ provider: 'claude', reason: 'Not logged in', paused_at: '2026-01-01T00:00:00Z' })],
     })
     resumeMock.mockResolvedValue({ resumed: true })
     healthMock.mockResolvedValue({ checks: [], paused_providers: [] })
     renderBanner()
 
     const banner = screen.getByTestId('provider-paused-banner')
-    expect(banner).toHaveTextContent("Claude isn't logged in — dispatch paused")
+    expect(banner).toHaveTextContent("Claude (server login) isn't logged in — dispatch paused")
     expect(screen.getByRole('link', { name: /View health/ })).toHaveAttribute('href', '/settings/health')
 
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(resumeMock).toHaveBeenCalledWith('claude')
+    expect(resumeMock).toHaveBeenCalledWith('claude', 'claude:login')
     await waitFor(() => expect(screen.queryByTestId('provider-paused-banner')).not.toBeInTheDocument())
   })
 
-  const claude = { provider: 'claude', reason: 'Not logged in', paused_at: '2026-01-01T00:00:00Z' }
-  const codex = { provider: 'codex_cli', reason: 'No key', paused_at: '2026-01-02T00:00:00Z' }
+  const claude = pausedFx({ provider: 'claude', reason: 'Not logged in', paused_at: '2026-01-01T00:00:00Z' })
+  const codex = pausedFx({ provider: 'codex_cli', reason: 'No key', paused_at: '2026-01-02T00:00:00Z' })
 
   it('shows exactly one alert in the demo state (paused + warnings)', () => {
     useHealthStore.setState({
@@ -82,7 +83,7 @@ describe('ProviderPausedBanner', () => {
 
     useHealthStore.setState({ paused: [claude, codex] })
     renderBanner()
-    expect(screen.getByTestId('provider-paused-banner')).toHaveTextContent('Claude, Codex aren')
+    expect(screen.getByTestId('provider-paused-banner')).toHaveTextContent('Claude (server login), Codex (server login) aren')
   })
 
   it('reappears for the same provider paused again later', () => {
@@ -92,7 +93,7 @@ describe('ProviderPausedBanner', () => {
     expect(screen.getByTestId('provider-paused-banner')).toBeInTheDocument()
   })
 
-  it('toggles details and resumes all providers', async () => {
+  it('toggles details and resumes only the account whose button is clicked', async () => {
     useHealthStore.setState({ paused: [claude, codex] })
     resumeMock.mockResolvedValue({ resumed: true })
     healthMock.mockResolvedValue({ checks: [], paused_providers: [claude, codex] })
@@ -101,8 +102,28 @@ describe('ProviderPausedBanner', () => {
     expect(details).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(details)
     expect(details).toHaveAttribute('aria-expanded', 'true')
-    await userEvent.click(screen.getByRole('button', { name: 'Resume all' }))
-    expect(resumeMock).toHaveBeenCalledWith('claude')
-    expect(resumeMock).toHaveBeenCalledWith('codex_cli')
+    expect(screen.getAllByRole('button', { name: /^Resume / })).toHaveLength(2)
+    await userEvent.click(screen.getByTestId('resume-codex_cli:login'))
+    expect(resumeMock).toHaveBeenCalledTimes(1)
+    expect(resumeMock).toHaveBeenCalledWith('codex_cli', 'codex_cli:login')
+  })
+
+  it('names own-key accounts by provider config, shows the hint and links to provider configs', () => {
+    const a = pausedFx({
+      provider: 'claude', account: 'pc-1', shared_login: false, account_label: 'Work key',
+      hint: 'Update the API key in this provider config and save it, then press Resume.',
+    })
+    const b = pausedFx({ provider: 'claude', account: 'pc-2', shared_login: false, account_label: 'Spare key', paused_at: '2026-01-03T00:00:00Z' })
+    useHealthStore.setState({ paused: [a, b] })
+    renderBanner()
+    const banner = screen.getByTestId('provider-paused-banner')
+    expect(banner).toHaveTextContent('Claude (Work key)')
+    expect(banner).toHaveTextContent('Claude (Spare key)')
+    expect(banner).toHaveTextContent('Update the API key in this provider config')
+    expect(screen.getByTestId('resume-pc-1')).toBeInTheDocument()
+    expect(screen.getByTestId('resume-pc-2')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Provider configs' })).toHaveAttribute('href', '/settings/providers')
+    expect(banner).toHaveTextContent('resumes when the login or provider config changes')
   })
 })

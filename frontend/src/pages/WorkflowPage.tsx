@@ -1,8 +1,9 @@
 import { Check, X } from 'lucide-react'
 import { Button, Icon, PageFrame } from '../components/ui'
 import { useEffect, useRef, useState } from 'react'
-import { api, authedRawFetch, stageConflictOf, type StageConflict, type Workflow } from '../api/client'
+import { api, authedRawFetch, stageConflictOf, staleRevisionOf, type StageConflict, type Workflow } from '../api/client'
 import StageConflictNotice from '../components/shared/StageConflictNotice'
+import StaleSaveNotice from '../components/shared/StaleSaveNotice'
 import { useWorkflowStore } from '../stores/workflow'
 import WorkflowFlowchart from '../components/shared/WorkflowFlowchart'
 import { parseWorkflowYaml } from '../lib/parseWorkflowYaml'
@@ -118,6 +119,9 @@ export default function WorkflowPage() {
   const [deleting, setDeleting] = useState(false)
   const [validationErrors, setValidationErrors] = useState<WorkflowValidationError[]>([])
   const [stageConflict, setStageConflict] = useState<StageConflict | null>(null)
+  // Revision the YAML text in the editor was loaded at (from the export ETag), sent as If-Match.
+  const yamlRevisionRef = useRef<number | undefined>(undefined)
+  const [staleRevision, setStaleRevision] = useState<number | null>(null)
 
   // Monotonic id of the most recent loadWorkflow() call. Every async
   // continuation captures the value at its start and bails if a newer load
@@ -145,6 +149,8 @@ export default function WorkflowPage() {
     loadedYamlIdRef.current = null
     setYamlLoadedId(null)
     setLoadedYaml(null)
+    yamlRevisionRef.current = undefined
+    setStaleRevision(null)
     setSelectedWorkflowIdLocal(id)
     setSelectedId(id)
     setYaml('')
@@ -164,12 +170,14 @@ export default function WorkflowPage() {
       })
 
     authedRawFetch(api.workflows.exportYaml(id))
-      .then((r) => {
+      .then(async (r) => {
         if (!r.ok) throw new Error(`Failed to load YAML (${r.status})`)
-        return r.text()
+        const tag = Number(r.headers?.get('ETag')?.replace(/^W\//, '').replaceAll('"', ''))
+        return { text: await r.text(), revision: Number.isFinite(tag) && tag > 0 ? tag : undefined }
       })
-      .then((text) => {
+      .then(({ text, revision }) => {
         if (req !== loadReqRef.current) return
+        yamlRevisionRef.current = revision
         loadedYamlIdRef.current = id
         setYamlLoadedId(id)
         setLoadedYaml(text)
@@ -204,7 +212,7 @@ export default function WorkflowPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflows])
 
-  const handleSave = async (confirmRemove = false) => {
+  const handleSave = async (confirmRemove = false, revisionOverride?: number) => {
     if (!selectedWorkflowId) return
 
     // The YAML in the editor must belong to the workflow we're about to
@@ -219,6 +227,7 @@ export default function WorkflowPage() {
     setError(null)
     setValidationErrors([])
     setStageConflict(null)
+    setStaleRevision(null)
 
     // Validate the YAML client-side before sending it to the backend: every
     // label must be reachable from the start label, and only human
@@ -243,7 +252,8 @@ export default function WorkflowPage() {
     const savedYaml = yaml
     const req = loadReqRef.current
     try {
-      await (confirmRemove ? api.workflows.updateYaml(savedId, yaml, { confirmRemove }) : api.workflows.updateYaml(savedId, yaml))
+      const updated = await api.workflows.updateYaml(savedId, yaml, { confirmRemove: confirmRemove || undefined, revision: revisionOverride ?? yamlRevisionRef.current })
+      if (req === loadReqRef.current && typeof updated?.revision === 'number') yamlRevisionRef.current = updated.revision
       if (req === loadReqRef.current) {
         setLoadedYaml(savedYaml)
         setValidationErrors([])
@@ -257,6 +267,11 @@ export default function WorkflowPage() {
       fetchWorkflows()
     } catch (err: unknown) {
       if (req === loadReqRef.current) {
+        const stale = staleRevisionOf(err)
+        if (stale) {
+          setStaleRevision(stale.current_revision)
+          return
+        }
         setStageConflict(stageConflictOf(err) ?? null)
         setError(err instanceof Error ? err.message : 'Save failed')
       }
@@ -418,6 +433,9 @@ export default function WorkflowPage() {
                 className="flex-1 bg-surface-raised border border-border rounded p-4 text-sm text-fg font-mono focus:outline-none focus:ring-1 focus:ring-accent resize-none"
                 placeholder={selectedWorkflowId ? 'Enter YAML…' : 'Select a workflow to edit'}
               />
+              {staleRevision !== null && selectedWorkflowId && (
+                <StaleSaveNotice what="workflow" busy={saving} onLoadNewer={() => loadWorkflow(selectedWorkflowId)} onSaveAnyway={() => void handleSave(false, staleRevision)} />
+              )}
               {stageConflict && <StageConflictNotice conflict={stageConflict} busy={saving} onConfirm={() => void handleSave(true)} />}
               {validationErrors.length > 0 && (
                 <div className="mt-1 flex flex-col gap-0.5 rounded border border-red-800 bg-red-950/40 px-3 py-2 max-h-32 overflow-y-auto">

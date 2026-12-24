@@ -8,7 +8,7 @@ import AgentConfigPage from './AgentConfigPage'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
-import { api, type AgentConfig } from '../api/client'
+import { api, ApiError, type AgentConfig } from '../api/client'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
@@ -17,7 +17,7 @@ vi.mock('../api/client', async () => {
     api: {
       ...actual.api,
       skills: { list: vi.fn().mockResolvedValue([]) },
-      agents: { setSkills: vi.fn().mockResolvedValue([]), skills: vi.fn().mockResolvedValue([]), versions: vi.fn().mockResolvedValue([]), list: vi.fn().mockResolvedValue([]) },
+      agents: { patch: vi.fn(), get: vi.fn(), setSkills: vi.fn().mockResolvedValue([]), skills: vi.fn().mockResolvedValue([]), versions: vi.fn().mockResolvedValue([]), list: vi.fn().mockResolvedValue([]) },
     },
   }
 })
@@ -301,5 +301,82 @@ describe('AgentConfigPage unsaved-changes guard', () => {
     await userEvent.type(screen.getAllByRole('textbox')[0], 'fresh')
     await userEvent.click(sidebarBtn('alpha'))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+describe('AgentConfigPage stale saves and small actions', () => {
+  const rev = (id: string, name: string, revision: number) => ({ ...mk(id, name), provider_config_id: 'pc1', revision, system_prompt: 'original' }) as AgentConfig
+  const stale409 = (current: number) => new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: current })
+  const patch = api.agents.patch as unknown as ReturnType<typeof vi.fn>
+  const get = api.agents.get as unknown as ReturnType<typeof vi.fn>
+
+  function withUpdate(agent: AgentConfig, update: ReturnType<typeof vi.fn>) {
+    setup([agent])
+    useAgentsStore.setState({ update } as never)
+  }
+
+  it('a 409 keeps the typed prompt and shows the notice; the save did not send enabled', async () => {
+    const update = vi.fn().mockRejectedValueOnce(stale409(9))
+    withUpdate(rev('a1', 'alpha', 3), update)
+    const box = (await screen.findByPlaceholderText(/expert software engineer/)) as HTMLTextAreaElement
+    await userEvent.clear(box)
+    await userEvent.type(box, 'my new prompt')
+    await userEvent.click(screen.getByRole('button', { name: /^update$/i }))
+    expect(await screen.findByText(/changed somewhere else/i)).toBeInTheDocument()
+    expect((screen.getByPlaceholderText(/expert software engineer/) as HTMLTextAreaElement).value).toBe('my new prompt')
+    expect(update.mock.calls[0][1]).not.toHaveProperty('enabled')
+    expect(update.mock.calls[0][2]).toEqual({ revision: 3 })
+  })
+
+  it('Save anyway re-sends the same text with the current revision', async () => {
+    const update = vi.fn().mockRejectedValueOnce(stale409(9)).mockImplementation(async (_id: string, body: Record<string, unknown>) => ({ config: { ...rev('a1', 'alpha', 10), ...body } }))
+    withUpdate(rev('a1', 'alpha', 3), update)
+    const box = await screen.findByPlaceholderText(/expert software engineer/)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'mine')
+    await userEvent.click(screen.getByRole('button', { name: /^update$/i }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update.mock.calls[1][1].system_prompt).toBe('mine')
+    expect(update.mock.calls[1][2]).toEqual({ revision: 9 })
+    await waitFor(() => expect(screen.queryByText(/changed somewhere else/i)).not.toBeInTheDocument())
+  })
+
+  it('Load the newer version replaces the form with the stored agent', async () => {
+    const update = vi.fn().mockRejectedValueOnce(stale409(9))
+    withUpdate(rev('a1', 'alpha', 3), update)
+    get.mockResolvedValue({ ...rev('a1', 'alpha', 9), system_prompt: 'from elsewhere' })
+    const box = await screen.findByPlaceholderText(/expert software engineer/)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'mine')
+    await userEvent.click(screen.getByRole('button', { name: /^update$/i }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Load the newer version' }))
+    await waitFor(() => expect((screen.getByPlaceholderText(/expert software engineer/) as HTMLTextAreaElement).value).toBe('from elsewhere'))
+    expect(screen.queryByText(/changed somewhere else/i)).not.toBeInTheDocument()
+  })
+
+  it('the Active switch sends only enabled and leaves a half-typed draft alone', async () => {
+    const update = vi.fn()
+    withUpdate(rev('a1', 'alpha', 3), update)
+    patch.mockResolvedValue({ config: { ...rev('a1', 'alpha', 4), enabled: false } })
+    const box = await screen.findByPlaceholderText(/expert software engineer/)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'half typed')
+    await userEvent.click(screen.getByRole('switch', { name: 'Active' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('a1', { enabled: false }))
+    expect(update).not.toHaveBeenCalled()
+    expect((screen.getByPlaceholderText(/expert software engineer/) as HTMLTextAreaElement).value).toBe('half typed')
+    await waitFor(() => expect(screen.getByText('Disabled')).toBeInTheDocument())
+  })
+
+  it('a bulk disable sends only enabled, and the open form shows it and keeps its draft', async () => {
+    withUpdate(rev('a1', 'alpha', 3), vi.fn())
+    patch.mockResolvedValue({ config: { ...rev('a1', 'alpha', 4), enabled: false } })
+    const box = await screen.findByPlaceholderText(/expert software engineer/)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'draft')
+    await userEvent.click(screen.getByRole('button', { name: 'Select' }))
+    await userEvent.click(screen.getAllByText('alpha')[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Disable All' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('a1', { enabled: false }))
+    await waitFor(() => expect(screen.getByText('Disabled')).toBeInTheDocument())
+    expect((screen.getByPlaceholderText(/expert software engineer/) as HTMLTextAreaElement).value).toBe('draft')
   })
 })

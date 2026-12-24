@@ -108,3 +108,50 @@ describe('client.ts 413 handling', () => {
     expect((err as Error).message).toMatch(/10 MB each and 50 MB per task/)
   })
 })
+
+describe('revision checks (If-Match)', () => {
+  const originalFetch = globalThis.fetch
+  beforeEach(() => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}), headers: new Headers() })
+  })
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+  const lastHeaders = () => new Headers((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1]?.headers as HeadersInit)
+
+  it('sends the loaded revision as If-Match on workflow, yaml, repo and agent saves', async () => {
+    const { api } = await import('./client')
+    await api.workflows.updateYaml('w', 'name: x', { revision: 4 })
+    expect(lastHeaders().get('If-Match')).toBe('"4"')
+    expect(lastHeaders().get('Content-Type')).toBe('application/yaml')
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockClear()
+    await api.repos.update('r', { name: 'x' }, { revision: 2 })
+    expect(lastHeaders().get('If-Match')).toBe('"2"')
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockClear()
+    await api.agents.update('a', { name: 'x' } as never, { revision: 7 })
+    expect(lastHeaders().get('If-Match')).toBe('"7"')
+  })
+
+  it('sends no If-Match without a revision', async () => {
+    const { api } = await import('./client')
+    await api.repos.update('r', { name: 'x' })
+    expect(lastHeaders().has('If-Match')).toBe(false)
+  })
+
+  it('agents.patch sends only the given body', async () => {
+    const { api } = await import('./client')
+    await api.agents.patch('a', { enabled: false })
+    const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(String(url)).toContain('/agents/a')
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe('{"enabled":false}')
+  })
+
+  it('staleRevisionOf recognises only the stale_revision 409', async () => {
+    const { ApiError, staleRevisionOf } = await import('./client')
+    expect(staleRevisionOf(new ApiError('x', 409, { code: 'stale_revision', current_revision: 5, error: 'x' }))).toMatchObject({ current_revision: 5 })
+    expect(staleRevisionOf(new ApiError('x', 409, { code: 'stage_has_tasks', stages: [] }))).toBeUndefined()
+    expect(staleRevisionOf(new ApiError('x', 500, { code: 'stale_revision', current_revision: 5 }))).toBeUndefined()
+    expect(staleRevisionOf(new Error('x'))).toBeUndefined()
+  })
+})

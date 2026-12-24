@@ -20,7 +20,9 @@ describe('providerLogin helpers', () => {
     expect(isInstalled(check({ detail: 'claude not found on PATH' }))).toBe(false)
     expect(needsSignIn(check({ status: 'warn', detail: 'no credentials detected' }))).toBe(true)
     expect(needsSignIn(check({ status: 'ok' }))).toBe(false)
-    expect(needsSignIn(check({ status: 'ok' }), [{ provider: 'claude' } as never])).toBe(true)
+    expect(needsSignIn(check({ status: 'ok' }), [{ provider: 'claude', shared_login: true } as never])).toBe(true)
+    // an own-key account is fixed by updating its key, not by signing in
+    expect(needsSignIn(check({ status: 'ok' }), [{ provider: 'claude', shared_login: false } as never])).toBe(false)
     expect(needsSignIn(check({ status: 'error', detail: 'not found on PATH' }))).toBe(false)
   })
 

@@ -14,7 +14,7 @@ export function entryTitle(e: InboxEntry): string {
     case 'policy_approval': return e.approval.task_title
     case 'source_edit': return e.edit.task.title
     case 'side_effect': return e.failed.task.title
-    case 'provider': return `${e.provider.provider} paused`
+    case 'provider': return `${e.provider.provider} (${e.provider.account_label}) paused`
     default: return 'Item'
   }
 }

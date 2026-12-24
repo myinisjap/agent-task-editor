@@ -5,13 +5,14 @@ import { renderWithDataRouter } from '../test/renderWithDataRouter'
 import { ApiError } from '../api/client'
 import type { AgentConfig, Workflow } from '../api/client'
 
-const { listWorkflows, listAgents, updateAgent, getWorkflow, updateYaml, listTasks } = vi.hoisted(() => ({
+const { listWorkflows, listAgents, updateAgent, patchAgent, getWorkflow, updateYaml, listTasks } = vi.hoisted(() => ({
   getWorkflow: vi.fn(),
   updateYaml: vi.fn(),
   listTasks: vi.fn(),
   listWorkflows: vi.fn(),
   listAgents: vi.fn(),
   updateAgent: vi.fn(),
+  patchAgent: vi.fn(),
 }))
 
 vi.mock('../api/client', async () => {
@@ -22,7 +23,7 @@ vi.mock('../api/client', async () => {
       ...actual.api,
       workflows: { ...actual.api.workflows, list: listWorkflows, get: getWorkflow, updateYaml },
       tasks: { ...actual.api.tasks, list: listTasks },
-      agents: { ...actual.api.agents, list: listAgents, update: updateAgent },
+      agents: { ...actual.api.agents, list: listAgents, update: updateAgent, patch: patchAgent },
     },
   }
 })
@@ -61,6 +62,7 @@ describe('PipelineOverviewPage', () => {
     updateYaml.mockResolvedValue(wf())
     listTasks.mockResolvedValue({ items: [], nextCursor: null, prevCursor: null })
     updateAgent.mockImplementation(async (_id: string, body: AgentConfig) => ({ config: body }))
+    patchAgent.mockImplementation(async () => ({ config: {} }))
     useWorkflowStore.setState({ workflows: [], selectedId: null })
     useAgentsStore.setState({ configs: [], loaded: false })
   })
@@ -91,10 +93,10 @@ describe('PipelineOverviewPage', () => {
     fireEvent.click(await screen.findByTestId('pipeline-node-review'))
     const panel = screen.getByRole('complementary', { name: /assign agents to review/i })
     await user.click(panel.querySelector('input[type=checkbox]:not(:checked)') as HTMLElement)
-    await waitFor(() => expect(updateAgent).toHaveBeenCalledTimes(1))
-    const [id, body] = updateAgent.mock.calls[0]
-    expect(id).toBe('a1')
-    expect(JSON.parse(body.labels)).toEqual(['work', 'review'])
+    await waitFor(() => expect(patchAgent).toHaveBeenCalledTimes(1))
+    // Only the label is sent: never the whole agent.
+    expect(patchAgent).toHaveBeenCalledWith('a1', { add_labels: ['review'] })
+    expect(updateAgent).not.toHaveBeenCalled()
   })
 
   it('unassigning removes the label', async () => {
@@ -102,8 +104,9 @@ describe('PipelineOverviewPage', () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('pipeline-node-work'))
     await user.click(screen.getByRole('checkbox', { name: /coder/i }))
-    await waitFor(() => expect(updateAgent).toHaveBeenCalled())
-    expect(JSON.parse(updateAgent.mock.calls[0][1].labels)).toEqual([])
+    await waitFor(() => expect(patchAgent).toHaveBeenCalled())
+    expect(patchAgent).toHaveBeenCalledWith('a1', { remove_labels: ['work'] })
+    expect(updateAgent).not.toHaveBeenCalled()
   })
 
   it('shows a workflow selector only when there are several workflows', async () => {
@@ -267,15 +270,26 @@ describe('PipelineOverviewPage', () => {
       expect(updateYaml.mock.calls[1][2]).toEqual({ confirmRemove: true })
     })
 
-    it('surfaces a concurrent change instead of overwriting, and can overwrite on request', async () => {
-      getWorkflow.mockResolvedValue({ ...wf(), updated_at: 'newer' })
+    it('a stale save shows the notice, keeps the edits, and both choices work', async () => {
+      updateYaml.mockRejectedValueOnce(new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: 7 }))
       const user = await edit()
       await addLabelNamed(user, 'qa')
       await user.click(screen.getByRole('button', { name: 'Save' }))
-      expect(await screen.findByText(/changed on the server/i)).toBeInTheDocument()
-      expect(updateYaml).not.toHaveBeenCalled()
-      await user.click(screen.getByRole('button', { name: /overwrite with my edits/i }))
-      await waitFor(() => expect(updateYaml).toHaveBeenCalledTimes(1))
+      expect(await screen.findByText(/changed somewhere else/i)).toBeInTheDocument()
+      expect(screen.getByTestId('dirty-indicator')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+      await waitFor(() => expect(updateYaml).toHaveBeenCalledTimes(2))
+      expect(updateYaml.mock.calls[1][2]).toMatchObject({ revision: 7 })
+    })
+
+    it('Load the newer version discards the draft and reloads', async () => {
+      updateYaml.mockRejectedValueOnce(new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: 7 }))
+      const user = await edit()
+      await addLabelNamed(user, 'qa')
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await user.click(await screen.findByRole('button', { name: 'Load the newer version' }))
+      await waitFor(() => expect(screen.queryByTestId('dirty-indicator')).not.toBeInTheDocument())
+      expect(updateYaml).toHaveBeenCalledTimes(1)
     })
 
     it('shows server errors inline and stays in edit mode', async () => {

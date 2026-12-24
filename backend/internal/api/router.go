@@ -196,6 +196,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	agentsH := handlers.NewAgentsHandler(q, db.SQL())
 	providersH := handlers.NewProviderConfigsHandler(q)
 	reposH := handlers.NewReposHandler(q, repoBaseDir, hub)
+	reposH.SetDB(db.SQL())
 	if deps.VerifyTry != nil {
 		reposH.SetVerifyTry(deps.VerifyTry)
 	}
@@ -563,6 +564,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Post("/agents", agentsH.Create)
 			r.Get("/agents/{id}", agentsH.Get)
 			r.Put("/agents/{id}", agentsH.Update)
+			r.Patch("/agents/{id}", agentsH.Patch)
 			r.Get("/agents/{id}/versions", agentsH.ListVersions)
 			r.Get("/agents/{id}/versions/{version}", agentsH.GetVersion)
 			r.Post("/agents/{id}/versions/{version}/restore", agentsH.RestoreVersion)

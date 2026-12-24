@@ -13,6 +13,7 @@ const CODE_LABELS: Record<string, string> = {
   cost_budget: 'Budget exhausted',
   wip_limit: 'WIP limit reached',
   repo_not_ready: 'Repo not ready',
+  provider_paused: 'Login failed',
 }
 
 /** Reason codes where clears_at (if present) represents a natural, wait-it-out expiry. */

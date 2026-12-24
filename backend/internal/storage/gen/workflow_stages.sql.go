@@ -343,7 +343,7 @@ func (q *Queries) RenameAskRuleLabel(ctx context.Context, arg RenameAskRuleLabel
 }
 
 const renameDesignTargetLabel = `-- name: RenameDesignTargetLabel :exec
-UPDATE workflows SET design_target_label = ?1, updated_at = CURRENT_TIMESTAMP
+UPDATE workflows SET design_target_label = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE design_target_workflow_id = ?2 AND design_target_label = ?3
 `
 
@@ -426,7 +426,7 @@ func (q *Queries) SampleTaskTitlesOnLabel(ctx context.Context, arg SampleTaskTit
 }
 
 const setAgentConfigLabels = `-- name: SetAgentConfigLabels :exec
-UPDATE agent_configs SET labels = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2
+UPDATE agent_configs SET labels = ?1, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2
 `
 
 type SetAgentConfigLabelsParams struct {
@@ -468,7 +468,7 @@ func (q *Queries) SetIntakeRuleTargetLabel(ctx context.Context, arg SetIntakeRul
 }
 
 const setRepoGoneLabel = `-- name: SetRepoGoneLabel :exec
-UPDATE repos SET issue_sync_gone_label = ?1 WHERE id = ?2
+UPDATE repos SET issue_sync_gone_label = ?1, revision = revision + 1 WHERE id = ?2
 `
 
 type SetRepoGoneLabelParams struct {
@@ -482,7 +482,7 @@ func (q *Queries) SetRepoGoneLabel(ctx context.Context, arg SetRepoGoneLabelPara
 }
 
 const setRepoPRReviewTargetLabel = `-- name: SetRepoPRReviewTargetLabel :exec
-UPDATE repos SET pr_review_target_label = ?1 WHERE id = ?2
+UPDATE repos SET pr_review_target_label = ?1, revision = revision + 1 WHERE id = ?2
 `
 
 type SetRepoPRReviewTargetLabelParams struct {

@@ -159,7 +159,9 @@ type TaskRateLimited struct {
 // ProviderPauseChanged is the payload of provider.pause_changed.
 type ProviderPauseChanged struct {
 	Provider string `json:"provider"`
-	Paused   bool   `json:"paused"`
+	// Account is the usage pool (provider config id or "<kind>:login[:<dir>]").
+	Account string `json:"account"`
+	Paused  bool   `json:"paused"`
 }
 
 // TaskGitStateChanged is the payload of task.git_state_changed.

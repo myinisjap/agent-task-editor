@@ -2,8 +2,9 @@ import { labelDisplayName } from '../lib/labelDisplay'
 import { resolveSelectedWorkflow } from '../lib/defaultWorkflow'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, stageConflictOf, type AgentConfig, type StageConflict, type Workflow } from '../api/client'
+import { api, stageConflictOf, staleRevisionOf, type AgentConfig, type StageConflict, type Workflow } from '../api/client'
 import StageConflictNotice from '../components/shared/StageConflictNotice'
+import StaleSaveNotice from '../components/shared/StaleSaveNotice'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import WorkflowGraphEditor from '../components/shared/WorkflowGraphEditor'
 import { useTasksStore } from '../stores/tasks'
@@ -29,7 +30,7 @@ import WorkflowFlowchart from '../components/shared/WorkflowFlowchart'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
 import { parseAgentLabels } from '../lib/setupStatus'
-import { toggleAgentLabel, workflowStaffing } from '../lib/staffing'
+import { workflowStaffing } from '../lib/staffing'
 
 /**
  * Read-only graph of a workflow with who works each stage, plus a small panel
@@ -43,7 +44,6 @@ export default function PipelineOverviewPage() {
   const setSelectedId = useWorkflowStore((s) => s.setSelectedId)
   const agents = useAgentsStore((s) => s.configs)
   const fetchAgents = useAgentsStore((s) => s.fetch)
-  const updateAgent = useAgentsStore((s) => s.update)
 
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null)
   const [stageConflict, setStageConflict] = useState<StageConflict | null>(null)
@@ -60,7 +60,7 @@ export default function PipelineOverviewPage() {
   const [baseWf, setBaseWf] = useState<Workflow | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [conflict, setConflict] = useState(false)
+  const [staleRevision, setStaleRevision] = useState<number | null>(null)
   const [savedNote, setSavedNote] = useState(false)
   const [prefill, setPrefill] = useState<{ from: string; to: string; n: number } | null>(null)
 
@@ -128,7 +128,7 @@ export default function PipelineOverviewPage() {
     setBaseWf(workflow)
     setEditing(true)
     setSaveError(null)
-    setConflict(false)
+    setStaleRevision(null)
     setSavedNote(false)
     void fetchTasks()
   }
@@ -140,34 +140,29 @@ export default function PipelineOverviewPage() {
     setBaseline(null)
     setStageConflict(null)
     setSaveError(null)
-    setConflict(false)
+    setStaleRevision(null)
     setSelectedLabel(null)
   }
-  const save = async (force = false, confirmRemove = false) => {
+  const save = async (opts: { revision?: number; confirmRemove?: boolean } = {}) => {
     if (!draft || !baseWf || errors.length > 0) return
     setSaving(true)
     setSaveError(null)
     setStageConflict(null)
     try {
-      if (!force) {
-        // The API has no ETag, so refetch and compare before writing.
-        const fresh = await api.workflows.get(baseWf.id)
-        const changed =
-          fresh.updated_at !== baseWf.updated_at ||
-          isDirty(draftFromWorkflow(fresh), baseline as WorkflowDraft)
-        if (changed) {
-          setConflict(true)
-          return
-        }
-      }
-      await (confirmRemove ? api.workflows.updateYaml(baseWf.id, serializeDraft(draft), { confirmRemove }) : api.workflows.updateYaml(baseWf.id, serializeDraft(draft)))
+      // The server refuses the save (409) when the workflow moved on since baseWf was loaded.
+      await api.workflows.updateYaml(baseWf.id, serializeDraft(draft), { confirmRemove: opts.confirmRemove, revision: opts.revision ?? baseWf.revision })
       await fetchWorkflows()
       setEditing(false)
       setDraft(null)
       setBaseline(null)
-      setConflict(false)
+      setStaleRevision(null)
       setSavedNote(true)
     } catch (e) {
+      const stale = staleRevisionOf(e)
+      if (stale) {
+        setStaleRevision(stale.current_revision)
+        return
+      }
       setStageConflict(stageConflictOf(e) ?? null)
       setSaveError(e instanceof Error ? e.message : 'Save failed')
     } finally {
@@ -193,9 +188,9 @@ export default function PipelineOverviewPage() {
     setBusyId(agent.id)
     setError(null)
     try {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id: _id, created_at: _c, updated_at: _u, provider_config: _p, ...rest } = agent
-      await updateAgent(agent.id, { ...rest, labels: toggleAgentLabel(agent, label.name, assigned) })
+      // Only this label changes; the rest of the agent is never sent.
+      await api.agents.patch(agent.id, assigned ? { add_labels: [label.name] } : { remove_labels: [label.name] })
+      await fetchAgents()
     } catch (e) {
       setError(`Could not update ${agent.name}: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -263,15 +258,11 @@ export default function PipelineOverviewPage() {
       <div className="flex flex-col flex-1 min-h-0 gap-3">
       {editing && (
         <div className="space-y-1">
-          {conflict && (
-            <div role="alert" className="rounded border border-warning/40 bg-warning-soft p-2 text-sm text-warning flex flex-wrap items-center gap-2">
-              <span>This workflow was changed on the server after you started editing.</span>
-              <Button size="sm" onClick={() => void reloadFromServer()}>Reload and discard my edits</Button>
-              <Button size="sm" variant="danger" onClick={() => void save(true)}>Overwrite with my edits</Button>
-            </div>
+          {staleRevision !== null && (
+            <StaleSaveNotice what="workflow" busy={saving} onLoadNewer={() => void reloadFromServer()} onSaveAnyway={() => void save({ revision: staleRevision })} />
           )}
           {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
-          {stageConflict && <StageConflictNotice conflict={stageConflict} busy={saving} onConfirm={() => void save(true, true)} />}
+          {stageConflict && <StageConflictNotice conflict={stageConflict} busy={saving} onConfirm={() => void save({ confirmRemove: true })} />}
           {errors.length > 0 && (
             <ul aria-label="Validation errors" className="text-xs text-danger list-disc pl-5">
               {errors.map((e, i) => <li key={i}>{e.message}</li>)}

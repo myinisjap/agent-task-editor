@@ -91,18 +91,29 @@ func (c *ResetChecker) check(ctx context.Context, rc ResetCheck) {
 
 // probe runs one minimal prompt as cfg in an empty scratch directory.
 func (c *ResetChecker) probe(ctx context.Context, cfg AgentConfig) error {
+	_, err := c.probeAuth(ctx, cfg)
+	return err
+}
+
+// ProbeAuth runs the same tiny prompt and also reports whether the run showed
+// a login failure. It satisfies PauseProbe.
+func (c *ResetChecker) ProbeAuth(ctx context.Context, cfg AgentConfig) (bool, error) {
+	return c.probeAuth(ctx, cfg)
+}
+
+func (c *ResetChecker) probeAuth(ctx context.Context, cfg AgentConfig) (bool, error) {
 	prov := c.NewProvider(cfg)
 	if prov == nil {
-		return errors.New("provider unavailable")
+		return false, errors.New("provider unavailable")
 	}
 	dir, err := os.MkdirTemp("", "ate-reset-check-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	// The CLI may run as the unprivileged agent user.
 	if err := os.Chmod(dir, 0o777); err != nil {
-		return err
+		return false, err
 	}
 
 	timeout := c.Timeout
@@ -125,8 +136,12 @@ func (c *ResetChecker) probe(ctx context.Context, cfg AgentConfig) error {
 	id := uuid.NewString()
 	logCh := make(chan LogEntry, 64)
 	drained := make(chan struct{})
+	sawAuth := false
 	go func() {
-		for range logCh {
+		for e := range logCh {
+			if ClassifyLine(e.Content) == ClassAuth {
+				sawAuth = true
+			}
 		}
 		close(drained)
 	}()
@@ -138,5 +153,8 @@ func (c *ResetChecker) probe(ctx context.Context, cfg AgentConfig) error {
 	}, logCh)
 	close(logCh)
 	<-drained
-	return err
+	if err != nil && ClassifyLine(err.Error()) == ClassAuth {
+		sawAuth = true
+	}
+	return sawAuth, err
 }

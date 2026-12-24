@@ -20,7 +20,10 @@ export type StopInput = {
  */
 export function stopReasons(s: StopInput): { items: StopItem[]; allStopped: boolean } {
   const capped = !!s.globalCost?.tripped
-  const pausedKinds = new Set(s.paused.map((p) => p.provider))
+  // A kind counts as fully stopped only when its shared server login is paused
+  // (every credential-less config is stopped). Paused own-key accounts leave
+  // other accounts of the kind working, so they only hold some work up.
+  const pausedKinds = new Set(s.paused.filter((p) => p.shared_login).map((p) => p.provider))
   const allPaused = s.inUseProviders.length > 0 && s.inUseProviders.every((p) => pausedKinds.has(p))
   const allStopped = capped || allPaused
   const items: StopItem[] = []

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api, type AgentConfig, type Skill } from '../api/client'
+import { api, staleRevisionOf, type AgentConfig, type Skill } from '../api/client'
 import { useAgentsStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
 import { useProviderConfigsStore } from '../stores/providerConfigs'
@@ -9,6 +9,7 @@ import { EMPTY as TEMPLATE_EMPTY, TEMPLATES } from '../lib/agentTemplates'
 import AgentSidebar from '../components/agents/AgentSidebar'
 import AgentConfigForm, { type FormState } from '../components/agents/AgentConfigForm'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
+import StaleSaveNotice from '../components/shared/StaleSaveNotice'
 import { errMessage } from '../lib/errMessage'
 import { agentLabelNames } from '../lib/defaultWorkflow'
 import { parseAgentLabels } from '../lib/setupStatus'
@@ -67,6 +68,7 @@ export default function AgentConfigPage() {
   const [showTemplates, setShowTemplates] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [stale, setStale] = useState<{ currentRevision: number } | null>(null)
   const [templateError, setTemplateError] = useState('')
   const [bulkError, setBulkError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -154,6 +156,7 @@ export default function AgentConfigPage() {
   // keeps its skill picks; switching agents resets and reloads them.
   function selectAgent(a: AgentConfig, opts?: { keepSkills?: boolean }) {
     setError('')
+    setStale(null)
     setNotice('')
     setNote('')
     setCreatingNew(false)
@@ -234,12 +237,13 @@ export default function AgentConfigPage() {
     }
   }
 
-  async function handleSave() {
+  async function handleSave(revisionOverride?: number) {
     if (savingRef.current) return
     savingRef.current = true
     setSaving(true)
     setError('')
     setNotice('')
+    setStale(null)
     // Snapshot: the user may switch agents or edit picks while requests run.
     const id = selected?.id ?? null
     const picks = skillIds
@@ -250,7 +254,7 @@ export default function AgentConfigPage() {
       let skillsError = ''
       let attached = false
       if (selected) {
-        const { config: updated, labelConflict } = await updateAgent(selected.id, { ...toPayload(form), enabled: !!selected.enabled, note: note.trim() || undefined })
+        const { config: updated, labelConflict } = await updateAgent(selected.id, { ...toPayload(form), note: note.trim() || undefined }, { revision: revisionOverride ?? selected.revision })
         savedConfig = updated
         if (labelConflict) {
           nextNotice = `Saved, but this label is also handled by active config "${labelConflict}" — failover will run them in priority order.`
@@ -286,11 +290,28 @@ export default function AgentConfigPage() {
       setNotice(nextNotice)
       setError(skillsError)
     } catch (e: unknown) {
+      const s = staleRevisionOf(e)
+      if (s && selectedIdRef.current === id) {
+        setStale({ currentRevision: s.current_revision })
+        return
+      }
       if (selectedIdRef.current === id) setError(errMessage(e))
     } finally {
       savingRef.current = false
       setSaving(false)
     }
+  }
+
+  // Takes only the remotely-changed bits (enabled, and the revision when this
+  // PATCH was the only write) into `selected`, leaving the form draft alone. If
+  // someone else wrote in between, the old revision is kept so the next full
+  // save still gets a conflict instead of silently adopting their change.
+  function applyRemoteMeta(config: AgentConfig) {
+    setSelected((prev) => {
+      if (!prev || prev.id !== config.id) return prev
+      const only = typeof prev.revision === 'number' && config.revision === prev.revision + 1
+      return { ...prev, enabled: config.enabled, ...(only ? { revision: config.revision, updated_at: config.updated_at } : {}) }
+    })
   }
 
   async function handleToggleEnabled() {
@@ -299,8 +320,10 @@ export default function AgentConfigPage() {
     setSaving(true)
     setError('')
     try {
-      const { config } = await updateAgent(id, { ...toPayload(form), enabled: !selected.enabled })
-      if (selectedIdRef.current === id) selectAgent(config)
+      // Only `enabled` is sent: a half-typed draft is neither saved nor needed.
+      const { config } = await api.agents.patch(id, { enabled: !selected.enabled })
+      await fetchAgents()
+      if (selectedIdRef.current === id) applyRemoteMeta(config)
     } catch (e: unknown) {
       if (selectedIdRef.current === id) setError(errMessage(e))
     } finally {
@@ -314,35 +337,31 @@ export default function AgentConfigPage() {
     setBulkError('')
     try {
       const toUpdate = agents.filter((a) => multiSelected.has(a.id))
-      await Promise.all(
-        toUpdate.map((a) =>
-          api.agents.update(a.id, {
-            name: a.name,
-            provider_config_id: a.provider_config_id,
-            system_prompt: a.system_prompt,
-            labels: a.labels,
-            max_tokens: a.max_tokens,
-            timeout_secs: a.timeout_secs,
-            max_turns: a.max_turns,
-            priority: a.priority ?? 0,
-            max_retries: a.max_retries,
-            retry_backoff_secs: a.retry_backoff_secs,
-            resume_sessions: a.resume_sessions ?? true,
-            max_cost_usd: a.max_cost_usd ?? 0,
-            effort: a.effort ?? '',
-            permission_mode: a.permission_mode ?? '',
-            enabled_plugins: a.enabled_plugins ?? '[]',
-            enabled_mcp_servers: a.enabled_mcp_servers ?? '[]',
-            enabled: enable,
-          })
-        )
-      )
+      const results = await Promise.all(toUpdate.map((a) => api.agents.patch(a.id, { enabled: enable })))
       await fetchAgents()
+      // The open form shows the new Active/Disabled state and keeps its draft.
+      for (const { config } of results) {
+        if (config.id === selectedIdRef.current) applyRemoteMeta(config)
+      }
       setMultiSelected(new Set())
     } catch (e: unknown) {
       setBulkError(errMessage(e))
     } finally {
       setBulkSaving(false)
+    }
+  }
+
+  async function handleLoadNewer() {
+    if (!selected) return
+    setSaving(true)
+    try {
+      const fresh = await api.agents.get(selected.id)
+      await fetchAgents()
+      selectAgent(fresh)
+    } catch (e: unknown) {
+      setError(errMessage(e))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -409,10 +428,11 @@ export default function AgentConfigPage() {
           claudeOptions={claudeOptions}
           saving={saving}
           deleting={deleting}
-          onSave={handleSave}
+          onSave={() => void handleSave()}
           onDelete={handleDelete}
           error={error}
           notice={notice}
+          staleNotice={stale ? <StaleSaveNotice what="agent" busy={saving} onLoadNewer={() => void handleLoadNewer()} onSaveAnyway={() => void handleSave(stale.currentRevision)} /> : undefined}
           onToggleEnabled={handleToggleEnabled}
           note={note}
           setNote={setNote}

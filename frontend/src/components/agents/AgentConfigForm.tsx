@@ -35,6 +35,7 @@ export default function AgentConfigForm({
   deleting,
   onSave,
   error,
+  staleNotice,
   notice,
   onDelete,
   onToggleEnabled,
@@ -64,6 +65,8 @@ export default function AgentConfigForm({
   onSave: () => void
   /** Inline error from the last save/toggle/delete. */
   error?: string
+  /** Conflict notice shown when the last save was refused as stale. */
+  staleNotice?: ReactNode
   /** Inline non-error notice (e.g. label-conflict warning) from the last save. */
   notice?: string
   onDelete: () => void
@@ -151,6 +154,9 @@ export default function AgentConfigForm({
               {isEnabled ? 'Active' : 'Disabled'}
             </span>
             <button
+              role="switch"
+              aria-checked={isEnabled}
+              aria-label="Active"
               onClick={onToggleEnabled}
               disabled={saving}
               className={`relative w-9 h-5 rounded-full transition-colors ${isEnabled ? 'bg-green-600' : 'bg-border'} disabled:opacity-50`}
@@ -642,6 +648,7 @@ export default function AgentConfigForm({
 
       {error && <p role="alert" className="text-sm text-danger mt-4">{error}</p>}
       {notice && <p role="status" className="text-sm text-warning mt-4">{notice}</p>}
+      {staleNotice && <div className="mt-4">{staleNotice}</div>}
       <div className="flex gap-3 mt-6">
         <button
           onClick={onSave}
