@@ -301,6 +301,9 @@ describe('AgentConfigPage unsaved-changes guard', () => {
     await userEvent.type(screen.getAllByRole('textbox')[0], 'fresh')
     await userEvent.click(sidebarBtn('alpha'))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
 describe('AgentConfigPage stale saves and small actions', () => {
   const rev = (id: string, name: string, revision: number) => ({ ...mk(id, name), provider_config_id: 'pc1', revision, system_prompt: 'original' }) as AgentConfig
   const stale409 = (current: number) => new ApiError('changed', 409, { error: 'changed', code: 'stale_revision', current_revision: current })
