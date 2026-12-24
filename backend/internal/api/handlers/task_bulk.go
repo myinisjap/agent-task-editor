@@ -18,8 +18,9 @@ import (
 // SetPaused toggles whether a task is paused. A paused task is never picked
 // up by the dispatcher (enforced at the SQL level in ListAgentPickupTasks),
 // regardless of its current label. Pausing does not change the task's label
-// and does not cancel any in-flight agent run; it only blocks future
-// dispatch.
+// and does not interrupt an agent already executing; it blocks future
+// dispatch and cancels a run that is still pending (queued) or has not yet
+// reached its provider.
 func (h *TasksHandler) SetPaused(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Paused bool `json:"paused"`
@@ -43,6 +44,13 @@ func (h *TasksHandler) SetPaused(w http.ResponseWriter, r *http.Request) {
 		}
 		Err(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if body.Paused {
+		if h.cancelUnstartedRun(task) {
+			if fresh, ferr := h.q.GetTask(r.Context(), task.ID); ferr == nil {
+				task = fresh
+			}
+		}
 	}
 	h.publishTaskUpdated(task.ID)
 	if !body.Paused {
@@ -247,6 +255,9 @@ func (h *TasksHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 				break // already in the requested state: nothing changed, no event
 			}
 			if _, err = h.q.SetTaskPaused(ctx, gen.SetTaskPausedParams{Paused: paused, ID: id}); err == nil {
+				if paused == 1 {
+					h.cancelUnstartedRun(cur)
+				}
 				changed = append(changed, id)
 			}
 		case "archive", "unarchive":
@@ -311,4 +322,15 @@ func bulkErrorMessage(err error) string {
 	default:
 		return err.Error()
 	}
+}
+
+// cancelUnstartedRun stops the task's active run if it is still queued in the
+// pool or has not reached its provider yet. Called after a task is paused: a
+// run already executing is left to finish, but one that has not started must
+// not start on a paused task. Reports whether a run was cancelled.
+func (h *TasksHandler) cancelUnstartedRun(task gen.Task) bool {
+	if h.canceller == nil || task.ActiveAgentRunID == nil {
+		return false
+	}
+	return h.canceller.CancelIfNotStarted(*task.ActiveAgentRunID)
 }

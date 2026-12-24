@@ -23,6 +23,11 @@ import (
 // nil for every task, since there's no pool to actually queue against).
 type RunCanceller interface {
 	Cancel(runID string) bool
+	// CancelIfNotStarted cancels a run only if it is still queued or has not
+	// yet reached its provider (used by pause).
+	CancelIfNotStarted(runID string) bool
+	// QueuedRunIDs lists runs waiting for a worker, in start order.
+	QueuedRunIDs() []string
 	// Saturated reports whether every worker slot is currently busy, i.e.
 	// an eligible task would have to wait for one to free up.
 	Saturated() bool
@@ -135,12 +140,16 @@ func (h *TasksHandler) GetRun(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out[0])
 }
 
-// CancelRun requests cancellation of an in-flight agent run. It only signals the
-// pool's cancel registry (which cancels the run's context, propagating to CLI
-// subprocesses and aborting HTTP providers); the pool marks the run "cancelled"
-// and pauses the task asynchronously once the provider returns, then broadcasts
-// task.agent_done. Returns 404 if the run doesn't belong to the task, 409 if the
-// run isn't currently running, and 202 Accepted once cancellation is signalled.
+// CancelRun requests cancellation of a pending or running agent run. A pending
+// run still waiting in the pool queue is cancelled synchronously: it never
+// starts, the row is "cancelled", the task is paused and its lock released
+// before the response (202 with status "cancelled"). A running run is signalled
+// through the pool's cancel registry (which cancels the run's context,
+// propagating to CLI subprocesses and aborting HTTP providers); the pool marks
+// it "cancelled" and pauses the task asynchronously once the provider returns,
+// then broadcasts task.agent_done (202 with status "cancelling"). Returns 404
+// if the run doesn't belong to the task, 409 if the run isn't pending or
+// running.
 func (h *TasksHandler) CancelRun(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
 	runID := chi.URLParam(r, "run_id")
@@ -150,8 +159,8 @@ func (h *TasksHandler) CancelRun(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusNotFound, "run not found")
 		return
 	}
-	if run.Status != "running" && run.FinalizingSince == nil {
-		Err(w, http.StatusConflict, "run is not running")
+	if run.Status != "pending" && run.Status != "running" && run.FinalizingSince == nil {
+		Err(w, http.StatusConflict, "run is not pending or running")
 		return
 	}
 	if h.canceller == nil || !h.canceller.Cancel(runID) {
@@ -160,7 +169,11 @@ func (h *TasksHandler) CancelRun(w http.ResponseWriter, r *http.Request) {
 		Err(w, http.StatusConflict, "run is no longer active")
 		return
 	}
-	JSON(w, http.StatusAccepted, map[string]string{"status": "cancelling", "run_id": runID})
+	status := "cancelling"
+	if after, aerr := h.q.GetAgentRun(r.Context(), runID); aerr == nil && after.Status == "cancelled" {
+		status = "cancelled"
+	}
+	JSON(w, http.StatusAccepted, map[string]string{"status": status, "run_id": runID})
 }
 
 // ReplyRun answers a waiting_human run's request_human question with text and

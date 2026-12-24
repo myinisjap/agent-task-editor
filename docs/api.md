@@ -1,4 +1,4 @@
-# REST API Reference
+| `queue_position` | integer? | Derived, read-time 0-based rank in the start order. Runs already queued in the worker pool (pending) come first, in the pool's order (human replies/steering, then priority desc, then arrival), followed by pickup-eligible tasks (priority desc, then oldest first). Only set when the task is queued **or** eligible for dispatch **and** the worker pool has no free slot (workers busy or already claimed by queued runs)# REST API Reference
 
 Base path: `/api/v1`
 
@@ -454,8 +454,9 @@ Manually set the git state. Valid values: `""`, `pushed`, `pr_open`, `pr_merged`
 ### `PATCH /tasks/{id}/pause`
 Pause or unpause a task. A paused task is never picked up by the dispatcher
 (enforced in `ListAgentPickupTasks`), regardless of its current label. Pausing
-does not change the task's `label` and does not cancel an in-flight agent run —
-it only blocks future dispatch. The flag persists across server restarts (it's
+does not change the task's `label` and does not interrupt an agent that is already
+executing. It does stop a run that is still `pending` (queued in the worker pool)
+or has not yet reached its provider: that run is cancelled before it starts. The flag persists across server restarts (it's
 a DB column, not in-memory state).
 
 ```json
@@ -963,16 +964,19 @@ carry `preview_command`, `preview_routes` (newline-separated paths, max 20) and
 accepted on `POST`/`PATCH /repos`.
 
 ### `POST /tasks/{id}/runs/{run_id}/cancel`
-Stop a running agent run (kill switch). The pool cancels the run's context —
+Stop a pending or running agent run (kill switch). A `pending` run still waiting
+in the pool queue is cancelled synchronously: it never starts, is marked
+`cancelled`, the task is paused and the lock released before the response
+(`202`, `status: "cancelled"`). For a running run the pool cancels the run's context —
 killing CLI provider subprocesses and aborting HTTP provider requests — then,
 once the provider returns, marks the run `cancelled` (not `failed`, and without
 consuming retry budget), **pauses the task** so it isn't immediately
 re-dispatched, clears the active-run lock, and broadcasts `task.agent_done`.
 
-Cancellation is asynchronous: a `202 Accepted` (`{ "status": "cancelling",
+For a running run cancellation is asynchronous: a `202 Accepted` (`{ "status": "cancelling",
 "run_id": "..." }`) means it was signalled, not that the run has fully stopped —
 watch for the `task.agent_done` WebSocket event. Returns `409` if the run isn't
-currently `running` (already finished, or racing to finish) and `404` if the run
+currently `pending` or `running` (already finished, or racing to finish) and `404` if the run
 doesn't belong to the task. Resume the task (unpause) or hit re-run to dispatch
 again.
 
@@ -1799,10 +1803,10 @@ In addition to the standard Go runtime/process collectors (`go_*`,
 - `ate_dispatch_memory_pauses_total` (counter) — times new dispatch was paused after a burst of memory-guard cancels.
 - `ate_dispatch_memory_pause_active` (gauge) — 1 while that global pause is active, else 0.
 - `ate_dispatched_runs_total` (counter) — runs successfully started by the dispatcher.
-- `ate_pool_queue_depth` (gauge) — jobs currently queued in the worker pool.
+- `ate_pool_queue_depth` (gauge) — jobs currently waiting in the worker pool's in-memory priority queue.
 - `ate_pool_busy_workers` (gauge) — workers currently running a job.
 - `ate_pool_max_workers` (gauge) — configured `MAX_WORKERS`.
-- `ate_pool_submit_rejected_total` (counter) — jobs dropped because the queue was full.
+- `ate_pool_submit_rejected_total` (counter) — jobs refused on the defensive path (an unreserved, non-human submit with the queue full). The sweep reserves a slot before creating a run, so it never increments this.
 
 **Runs**
 - `ate_run_terminal_total{status}` (counter) — runs by terminal status (`completed`/`failed`/`cancelled`/`waiting_human`).

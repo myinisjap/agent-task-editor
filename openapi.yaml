@@ -1872,7 +1872,7 @@ components:
         is_terminal:  { type: integer }
         create_pr:    { type: integer, description: "When non-zero, a task entering this label auto-opens a GitHub PR (pushes the branch first)." }
         wip_limit:      { type: integer, nullable: true, description: "Max tasks allowed in this label column; null = unlimited (soft/visual by default)." }
-        wip_limit_hard: { type: integer, description: "When non-zero, the dispatcher stops picking up tasks whose success target is this label once it is at its wip_limit (backpressure)." }
+        wip_limit_hard: { type: integer, description: "When non-zero, the dispatcher stops picking up tasks whose success target is this label once its occupancy (tasks on the label, plus pending/running runs landing there) is at its wip_limit (backpressure)." }
         verify_mode:
           type: string
           enum: [inherit, custom, disabled]
@@ -4663,7 +4663,8 @@ paths:
       description: >
         A paused task is never picked up by the dispatcher, regardless of its
         current label. Pausing does not change the task's label and does not
-        cancel any in-flight agent run; it only blocks future dispatch.
+        interrupt an agent that is already executing, but it does cancel a run
+        that is still `pending` (queued) or has not yet reached its provider.
       parameters:
         - name: id
           in: path
@@ -6049,9 +6050,12 @@ paths:
 
   /tasks/{id}/runs/{run_id}/cancel:
     post:
-      summary: Cancel a running agent run
+      summary: Cancel a pending or running agent run
       description: >
-        Signals an in-flight run to stop. The pool cancels the run's context —
+        A `pending` run still queued in the pool is cancelled synchronously:
+        it never starts, is marked `cancelled`, the task is paused and the lock
+        released before the response (202 `status: cancelled`). Otherwise
+        signals an in-flight run to stop. The pool cancels the run's context —
         propagating to CLI subprocesses (exec.CommandContext) and aborting HTTP
         providers — then, once the provider returns, marks the run `cancelled`
         (not `failed`, and without consuming retry budget), pauses the task so it
@@ -6075,10 +6079,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  status: { type: string, example: cancelling }
+                  status: { type: string, enum: [cancelling, cancelled], example: cancelling }
                   run_id: { type: string }
         "404": { description: Run not found or does not belong to the task }
-        "409": { description: Run is not currently running (already finished or never started). }
+        "409": { description: Run is not pending or running (already finished). }
 
   /tasks/{id}/runs/{run_id}/reply:
     post:

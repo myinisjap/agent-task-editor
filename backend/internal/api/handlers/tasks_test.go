@@ -59,15 +59,24 @@ func (noopPub) Publish(string, any) {}
 // each was "active" via the found map. saturated controls what Saturated()
 // reports (defaults to false, i.e. pool has idle capacity).
 type fakeCanceller struct {
-	called    []string
-	found     map[string]bool
-	saturated bool
+	called     []string
+	notStarted []string
+	queued     []string
+	found      map[string]bool
+	saturated  bool
 }
 
 func (c *fakeCanceller) Cancel(runID string) bool {
 	c.called = append(c.called, runID)
 	return c.found[runID]
 }
+
+func (c *fakeCanceller) CancelIfNotStarted(runID string) bool {
+	c.notStarted = append(c.notStarted, runID)
+	return c.found[runID]
+}
+
+func (c *fakeCanceller) QueuedRunIDs() []string { return c.queued }
 
 func (c *fakeCanceller) Saturated() bool {
 	return c.saturated
@@ -238,6 +247,7 @@ func setupCancelRouter(t *testing.T, canceller handlers.RunCanceller) (http.Hand
 	r := chi.NewRouter()
 	r.Post("/tasks/{id}/runs/{run_id}/steer", h.SteerRun)
 	r.Post("/tasks/{id}/runs/{run_id}/cancel", h.CancelRun)
+	r.Patch("/tasks/{id}/pause", h.SetPaused)
 	r.Post("/tasks/{id}/rerun", h.Rerun)
 	return r, q, wfID, repoID
 }

@@ -28,6 +28,7 @@ vi.mock('../api/client', async () => {
         reviewBrief: vi.fn().mockResolvedValue({ human_gate: false }),
         autonomyDecision: vi.fn().mockRejectedValue(new Error('404')),
         setAlwaysAsk: vi.fn(),
+        cancelRun: vi.fn().mockResolvedValue({ status: 'cancelled', run_id: 'run-pending' }),
         runLogs: vi.fn().mockResolvedValue({ items: [], hasMore: false, prevCursor: null }),
         approve: vi.fn(),
         reject: vi.fn(),
@@ -322,6 +323,17 @@ describe('TaskDetailPage WS-driven state updates', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: /Stop run/i })).not.toBeInTheDocument()
     })
+  })
+
+  it('a pending (queued) run shows Stop run and cancels it', async () => {
+    renderPage(task(), [run({ id: 'run-pending', status: 'pending' })])
+    await screen.findByText('A detailed task')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Stop run/i }))
+    // The confirm dialog's button shares the label; it is rendered last.
+    const buttons = await screen.findAllByRole('button', { name: /Stop run/i })
+    await user.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(api.tasks.cancelRun).toHaveBeenCalledWith('task-1', 'run-pending'))
   })
 
   it('ignores WS events for a different task id', async () => {
