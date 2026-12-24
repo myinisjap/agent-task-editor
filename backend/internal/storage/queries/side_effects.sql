@@ -54,3 +54,7 @@ DELETE FROM task_side_effects WHERE task_id = ? AND status = 'failed';
 -- closed upstream. Running rows are left to the worker. Write-back effects stay.
 DELETE FROM task_side_effects
 WHERE task_id = ? AND kind IN ('terminal', 'create_pr', 'auto_merge') AND status IN ('pending', 'failed');
+
+-- name: WakeTaskSideEffectsOfKind :exec
+UPDATE task_side_effects SET next_at = ?, updated_at = CURRENT_TIMESTAMP
+WHERE task_id = ? AND kind = ? AND status = 'pending';

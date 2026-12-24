@@ -522,3 +522,219 @@ func TestSideEffects_ChangeSetLinksEnqueueIsIdempotentAndRuns(t *testing.T) {
 		t.Fatalf("drained %d, ran %d", n, ran)
 	}
 }
+
+func zeroBackoff(e *workflow.Engine) { e.SideEffectBackoff = func(int) time.Duration { return 0 } }
+
+func TestSideEffects_ApproveDuringPRRetryStillCreatesPR(t *testing.T) {
+	engine, db, task, calls, hookErr := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	zeroBackoff(engine)
+	*hookErr = errors.New("gh down")
+	if err := engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	engine.DrainSideEffects(ctx)
+	if *calls != 1 {
+		t.Fatalf("calls=%d", *calls)
+	}
+	*hookErr = nil
+	if _, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{ExpectedFrom: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	engine.DrainSideEffects(ctx)
+	if *calls != 2 {
+		t.Fatalf("PR must still be created after approve, calls=%d", *calls)
+	}
+	if rows := sideEffectRows(t, db, task.ID); len(rows) != 0 {
+		t.Fatalf("expected cleared, got %+v", rows)
+	}
+}
+
+func TestSideEffects_SentBackDropsPR(t *testing.T) {
+	engine, db, task, calls, hookErr := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	zeroBackoff(engine)
+	*hookErr = errors.New("gh down")
+	_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+	engine.DrainSideEffects(ctx)
+	if err := engine.Transition(ctx, task.ID, "work", workflow.TriggerHuman, "h", ""); err != nil {
+		t.Fatal(err)
+	}
+	engine.DrainSideEffects(ctx)
+	if *calls != 1 {
+		t.Fatalf("hook must not run after send-back, calls=%d", *calls)
+	}
+	if rows := sideEffectRows(t, db, task.ID); len(rows) != 0 {
+		t.Fatalf("expected dropped, got %+v", rows)
+	}
+}
+
+func TestSideEffects_SentBackThenForwardMakesOnePR(t *testing.T) {
+	for _, drainWhileAway := range []bool{false, true} {
+		engine, db, task, calls, hookErr := createPREngine(t, &noopPublisher{})
+		ctx := context.Background()
+		zeroBackoff(engine)
+		*hookErr = errors.New("gh down")
+		_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+		engine.DrainSideEffects(ctx)
+		*hookErr = nil
+		if err := engine.Transition(ctx, task.ID, "work", workflow.TriggerHuman, "h", ""); err != nil {
+			t.Fatal(err)
+		}
+		if drainWhileAway {
+			engine.DrainSideEffects(ctx) // dropped
+		}
+		if err := engine.ForceTransition(ctx, task.ID, "review", "h", ""); err != nil {
+			t.Fatal(err)
+		}
+		engine.DrainSideEffects(ctx)
+		engine.DrainSideEffects(ctx)
+		want := 2 // one failed attempt before, then exactly one success
+		if *calls != want {
+			t.Fatalf("drainWhileAway=%v calls=%d want %d", drainWhileAway, *calls, want)
+		}
+		if rows := sideEffectRows(t, db, task.ID); len(rows) != 0 {
+			t.Fatalf("expected cleared, got %+v", rows)
+		}
+	}
+}
+
+func TestSideEffects_ArchivedDropsPR(t *testing.T) {
+	engine, db, task, calls, _ := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+	if _, err := db.SQL().Exec(`UPDATE tasks SET archived = 1 WHERE id = ?`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	engine.DrainSideEffects(ctx)
+	if *calls != 0 {
+		t.Fatalf("archived task must not open a PR")
+	}
+	if rows := sideEffectRows(t, db, task.ID); len(rows) != 0 {
+		t.Fatalf("expected dropped, got %+v", rows)
+	}
+}
+
+func TestSideEffects_TerminalWaitsForPR(t *testing.T) {
+	for _, dismiss := range []bool{false, true} {
+		engine, db, task, _, hookErr := createPREngine(t, &noopPublisher{})
+		ctx := context.Background()
+		zeroBackoff(engine)
+		var order []string
+		engine.OnCreatePR = func(context.Context, gen.Task) error {
+			if *hookErr != nil {
+				return *hookErr
+			}
+			order = append(order, "create_pr")
+			return nil
+		}
+		engine.OnTerminal = func(context.Context, gen.Task) error { order = append(order, "terminal"); return nil }
+		*hookErr = errors.New("gh down")
+		_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+		if _, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{ExpectedFrom: "review"}); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 3; i++ {
+			engine.DrainSideEffects(ctx)
+		}
+		if len(order) != 0 {
+			t.Fatalf("terminal ran before PR: %v", order)
+		}
+		var term *gen.TaskSideEffect
+		for _, r := range sideEffectRows(t, db, task.ID) {
+			if r.Kind == workflow.SideEffectTerminal {
+				r := r
+				term = &r
+			}
+		}
+		if term == nil || term.Status != workflow.SideEffectPending || term.Attempts != 0 ||
+			term.LastError == nil || *term.LastError != "waiting for the pull request to be created" {
+			t.Fatalf("terminal row should be waiting, got %+v", term)
+		}
+		if dismiss {
+			// Exhaust create_pr so it parks failed, then dismiss it.
+			for i := 0; i < workflow.MaxSideEffectAttempts; i++ {
+				engine.DrainSideEffects(ctx)
+			}
+			if n, err := engine.DismissSideEffects(ctx, task.ID); err != nil || n != 1 {
+				t.Fatalf("dismiss n=%d err=%v", n, err)
+			}
+			engine.DrainSideEffects(ctx)
+			if len(order) != 1 || order[0] != "terminal" {
+				t.Fatalf("dismissing the PR should release terminal: %v", order)
+			}
+			continue
+		}
+		*hookErr = nil
+		for i := 0; i < 3; i++ {
+			engine.DrainSideEffects(ctx)
+		}
+		if len(order) != 2 || order[0] != "create_pr" || order[1] != "terminal" {
+			t.Fatalf("order=%v", order)
+		}
+	}
+}
+
+func TestSideEffects_PRGiveUpVisibleOnTerminalTask(t *testing.T) {
+	engine, db, task, _, hookErr := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	zeroBackoff(engine)
+	failedFor := ""
+	engine.OnSideEffectFailed = func(_ context.Context, id string) { failedFor = id }
+	*hookErr = errors.New("gh down")
+	_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+	target, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{ExpectedFrom: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < workflow.MaxSideEffectAttempts+2; i++ {
+		engine.DrainSideEffects(ctx)
+	}
+	rows := sideEffectRows(t, db, task.ID)
+	if len(rows) != 1 || rows[0].Status != workflow.SideEffectFailed || rows[0].LastError == nil || *rows[0].LastError != "gh down" {
+		t.Fatalf("expected failed create_pr row with reason, got %+v", rows)
+	}
+	got, _ := gen.New(db.SQL()).GetTask(ctx, task.ID)
+	if got.Label != target {
+		t.Fatalf("label=%q want %q", got.Label, target)
+	}
+	if failedFor != task.ID {
+		t.Fatalf("OnSideEffectFailed not called")
+	}
+	if n, _ := engine.RetrySideEffects(ctx, task.ID); n != 1 {
+		t.Fatalf("retry n=%d", n)
+	}
+}
+
+func TestSideEffects_PRRetrySurvivesRestart(t *testing.T) {
+	engine, db, task, _, hookErr := createPREngine(t, &noopPublisher{})
+	ctx := context.Background()
+	engine.OnTerminal = func(context.Context, gen.Task) error { return nil }
+	*hookErr = errors.New("gh down")
+	_ = engine.Transition(ctx, task.ID, "review", workflow.TriggerAgent, "", "")
+	if _, err := engine.Approve(ctx, task.ID, workflow.ApproveOptions{ExpectedFrom: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a crash mid-attempt.
+	if _, err := db.SQL().Exec(`UPDATE task_side_effects SET status = 'running' WHERE kind = 'create_pr'`); err != nil {
+		t.Fatal(err)
+	}
+
+	var order []string
+	e2 := workflow.New(db.SQL(), &noopPublisher{})
+	zeroBackoff(e2)
+	e2.OnCreatePR = func(context.Context, gen.Task) error { order = append(order, "create_pr"); return nil }
+	e2.OnTerminal = func(context.Context, gen.Task) error { order = append(order, "terminal"); return nil }
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { e2.RunSideEffects(rctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) && len(sideEffectRows(t, db, task.ID)) > 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if len(order) != 2 || order[0] != "create_pr" || order[1] != "terminal" {
+		t.Fatalf("order=%v", order)
+	}
+}
