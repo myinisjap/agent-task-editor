@@ -16,9 +16,9 @@ The MCP (Model Context Protocol) sidecar is a small process (`mcp-server`) that 
 
 ## How It Works
 
-1. The runner (ClaudeRunner / QwenRunner / CodexRunner / OpencodeRunner) calls `MCPManager.Prepare()` before starting the agent subprocess.
+1. The runner (`ClaudeRunner` / `QwenRunner` / `CodexRunner` / `OpencodeRunner` / `AntigravityRunner`) calls `MCPManager.Prepare()` before starting the agent subprocess.
 2. `Prepare()` writes a JSON config file that registers the `mcp-server` binary as an MCP server under the name `task-editor`.
-3. For `claude`/`qwen_code`, the CLI receives `--mcp-config <tempfile>`, causing it to launch `mcp-server` as a child process. For `codex_cli`, which has no `--mcp-config` flag, the runner passes the same server entry as `-c mcp_servers.task-editor.*` config overrides on the command line, so no config file is written, concurrent runs can't clobber each other, and the user's own `CODEX_HOME` (login and session history) stays in use. For `opencode`, the entry goes into the inline `mcp` block of `OPENCODE_CONFIG_CONTENT`.
+3. For `claude`/`qwen_code`, the CLI receives `--mcp-config <tempfile>`, causing it to launch `mcp-server` as a child process. For `codex_cli`, which has no `--mcp-config` flag, the runner passes the same server entry as `-c mcp_servers.task-editor.*` config overrides on the command line, so no config file is written, concurrent runs can't clobber each other, and the user's own `CODEX_HOME` (login and session history) stays in use. For `opencode`, the entry goes into the inline `mcp` block of `OPENCODE_CONFIG_CONTENT`. For `antigravity`, the entry is written to a per-run workspace `.agents/mcp_config.json` (git-excluded, removed after the run) and called via `call_mcp_tool`.
 4. The sidecar communicates over stdio using the MCP JSON-RPC protocol.
 5. The sidecar reads `RUN_ID`, `RESULT_FILE`, and `TRANSITIONS` from its environment (set by `MCPManager.Prepare()`).
 6. When `signal_complete` or `request_human` is called, the sidecar writes a result JSON file that the runner reads after the agent exits.
@@ -162,6 +162,11 @@ The `mcp-server` binary reads these from its environment:
 | `RESULT_FILE` | Path to a temp file where the sidecar writes the JSON result |
 | `TRANSITIONS` | JSON array of `{"to_label":"...","path":"..."}` objects for the current task |
 | `REVIEW_COMMENTS` | JSON array of the task's open review comments (used to validate `resolve_comment` IDs) |
+| `SUBTASKS_ENABLED` | `"1"` when the run's config enables subtasks; gates `create_subtask` |
+| `CROSS_REPO_SUBTASKS_ENABLED` | `"1"` when the config enables cross-repo subtasks (or the task names related repos); adds `repo_id` to `create_subtask` |
+| `BACKEND_URL` / `TASK_ID` / `API_TOKEN` / `MAX_SUBTASKS` | Backend coordinates and per-run scoped token for `create_subtask`'s live POST (set when subtasks are enabled) |
+| `PR_REVIEW` / `PR_REVIEW_PRIOR_IDS` | Set for review-only PR runs (`PR_REVIEW=1`); exposes `submit_pr_review` |
+| `REVIEW_PASS` | `"1"` for a review fan-out pass; exposes only `submit_review_findings` |
 
 ## Building the MCP Server
 

@@ -102,7 +102,7 @@ func mustTask(t *testing.T, h *e2eHarness, id string) gen.Task {
 }
 
 func TestCostUnknownMessage(t *testing.T) {
-	if m := costUnknownMessage(2, 0, []string{"a", "b"}); m != "cost budget cannot be enforced: 2 run(s) have unknown cost - add a price for a, b at Configuration -> Pricing, then Retry" {
+	if m := costUnknownMessage(2, 0, []string{"a", "b"}); m != "cost budget cannot be enforced: 2 run(s) have unknown cost - add a price for a, b at Settings -> Pricing, then Retry" {
 		t.Errorf("with model: %q", m)
 	}
 	if m := costUnknownMessage(0, 3, nil); !strings.Contains(m, "3 run(s) have unknown cost and no recorded model") {

@@ -93,7 +93,7 @@ func (w *costWatchdog) checkPriced(ctx context.Context) (unenforceable bool) {
 // be enforced because neither the reported nor the configured model has a
 // price.
 func (w *costWatchdog) unpricedMessage() string {
-	return fmt.Sprintf("cost watchdog: no price for model %q (configured %q) - the cost limit ($%.2f) can't be enforced for this run; add a price at Configuration -> Pricing", w.model, w.configured, w.budget)
+	return fmt.Sprintf("cost watchdog: no price for model %q (configured %q) - the cost limit ($%.2f) can't be enforced for this run; add a price at Settings -> Pricing", w.model, w.configured, w.budget)
 }
 
 // observe takes the run's *cumulative* token usage so far (not a per-message

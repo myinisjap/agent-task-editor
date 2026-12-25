@@ -4,7 +4,7 @@ A minimal MCP (Model Context Protocol) server that the `claude` provider runs as
 
 ## Purpose
 
-The `claude`, `qwen_code` and `codex_cli` providers run this as a sidecar over stdio (JSON-RPC 2.0, newline-delimited). It exposes tools that let the agent signal back to the orchestration system:
+The `claude`, `qwen_code`, `codex_cli`, `opencode`, and `antigravity` providers run this as a sidecar over stdio (JSON-RPC 2.0, newline-delimited). It exposes tools that let the agent signal back to the orchestration system:
 
 - `get_task_transitions()` — lists the valid outcome transitions from the task's current label
 - `signal_complete(outcome, summary)` — marks the agent run as completed with outcome `success`/`failure`; the pool resolves the next workflow label

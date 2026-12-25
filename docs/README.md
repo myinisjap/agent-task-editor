@@ -12,7 +12,7 @@ Agent Task Editor is a self-hosted Kanban board where AI agents automatically wo
 | [designs.md](designs.md) | Design workflow: plan large changes as a spec, mockups and task breakdown; review in the Design tab and approve into build tasks |
 | [agents.md](agents.md) | Agent configs, providers, dispatcher, worker pool, prompt construction |
 | [providers/](providers/) | Per-provider deep-dives — `claude`, `codex_cli`, `opencode`, `qwen_code`, `antigravity` (credentials, MCP support, limitations) |
-| [mcp-tools.md](mcp-tools.md) | MCP sidecar tool reference (for the `claude`, `qwen_code`, `codex_cli` and `opencode` providers) |
+| [mcp-tools.md](mcp-tools.md) | MCP sidecar tool reference (for the `claude`, `qwen_code`, `codex_cli`, `opencode` and `antigravity` providers) |
 | [runtime.md](runtime.md) | Per-repo agent toolchains via `mise`/`uv` — language version pins, detection, fail-closed behavior |
 | [board-mcp.md](board-mcp.md) | Board MCP tools: in-app chat, a local chat client (e.g. Claude Desktop), or an opt-in claude.ai remote connector |
 | [task-sources.md](task-sources.md) | Importing GitHub Issues as tasks, write-back, and the optional GitHub webhook |

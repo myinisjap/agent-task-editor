@@ -186,7 +186,7 @@ These are read directly via `os.Getenv` by `internal/forge/gitea`, not through t
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCP_SERVER_PATH` | _(empty)_ | Path to the `mcp-server` binary. Required for MCP tools (`claude`, `qwen_code`, and `codex_cli` providers). |
+| `MCP_SERVER_PATH` | _(empty)_ | Path to the `mcp-server` binary. Required for MCP tools (`claude`, `qwen_code`, `codex_cli`, `opencode`, and `antigravity` providers). |
 | `MCP_BOARD_PATH` | _(empty)_ | Path to the `mcp-board` binary. Enables the board tools (`list_repos`/`list_workflows`/`create_task`) inside Chat-tab sessions, so a chat can create tickets. Set automatically by the Docker images and `./dev.sh dev`. See [board-mcp.md](board-mcp.md). |
 | `MCP_BOARD_TOOL_PROFILE` | `full` | Tool set for Chat-tab board tools (passed as mcp-board's `TOOL_PROFILE`): `create`, `readonly`, `full` (default) or `admin`. See [board-mcp.md](board-mcp.md). |
 
@@ -239,7 +239,7 @@ See [backup.md](backup.md) for the full backup/restore guide, including the "Age
 |---|---|---|
 | `GITHUB_SYNC_INTERVAL` | `30s` | How often to poll GitHub for PR status updates. Accepts Go duration strings (e.g. `1m`, `5m`). |
 | `LOG_LEVEL` | `INFO` | Logging level: `DEBUG`, `INFO`, `WARN`, `ERROR` |
-| `AGENT_RAW_LOG_DIR` | _(empty)_ | Dev/debug only. If set, every raw stream-json line from CLI providers (`claude`, `codex`, `qwen_code`, `opencode`) is written verbatim to `<dir>/<run_id>.jsonl` before parsing — useful for reviewing what the CLIs emit vs. what the app extracts. No retention or compression; clean up the directory yourself. Off by default. With `dev.sh`, pass `--raw-log-dir <path>` instead of setting this directly: `dev` mode writes to that host path, while docker `start`/`restart` redirect to `/data/raw-logs` on the `db_data` volume (get files out via `./dev.sh shell`). |
+| `AGENT_RAW_LOG_DIR` | _(empty)_ | Dev/debug only. If set, every raw stream-json line from CLI providers (`claude`, `codex`, `qwen_code`, `opencode`, `antigravity`) is written verbatim to `<dir>/<run_id>.jsonl` before parsing — useful for reviewing what the CLIs emit vs. what the app extracts. No retention or compression; clean up the directory yourself. Off by default. With `dev.sh`, pass `--raw-log-dir <path>` instead of setting this directly: `dev` mode writes to that host path, while docker `start`/`restart` redirect to `/data/raw-logs` on the `db_data` volume (get files out via `./dev.sh shell`). |
 | `UPDATE_CHECK_ENABLED` | `false` | If `true`, the Health page's `update_check` row shells out to `gh release view` to compare the running version (`GET /healthz`) against the latest GitHub release and warns when one is available. Disabled by default so the app never phones home without opting in; degrades to a warning (never an error) when offline or `gh` isn't configured. See [api.md](api.md#get-healthproviders). |
 | `TZ` | `UTC` | Timezone for the server process (e.g. `Europe/Berlin`), used for day-based windows such as the "today" stats. Empty = UTC. |
 | `SKIP_PREMIGRATE_SNAPSHOT` | _(empty)_ | `true` skips the snapshot of the database taken before applying migrations. |
@@ -308,9 +308,13 @@ The default `docker-compose.yml` mounts your host `~/.claude` directory:
 
 ```yaml
 volumes:
-  - ~/.claude:/root/.claude
-  - /usr/local/bin/claude:/usr/local/bin/claude:ro
+  - ${HOME}/.claude:/home/node/.claude
+  - ${HOME}/.claude.json:/home/node/.claude.json
+  - ${HOME}/.claude:/home/agent/.claude
+  - ${HOME}/.claude.json:/home/agent/.claude.json
 ```
+
+The `claude` CLI binary is baked into the backend image.
 
 Run `./dev.sh login` to authenticate the CLI inside the container.
 
@@ -328,7 +332,7 @@ still on them fail at dispatch until switched to `claude`, `codex_cli`, `opencod
 
 ### Opencode (`opencode` provider)
 
-Install the `opencode` binary (`npm i -g opencode-ai`, or build the backend image with `INSTALL_OPENCODE_CLI=true`) and configure it. **MCP tools are not available.** See [providers/opencode.md](providers/opencode.md).
+Install the `opencode` binary (`npm i -g opencode-ai`, or build the backend image with `INSTALL_OPENCODE_CLI=true`) and configure it. MCP tools are delivered inline via `OPENCODE_CONFIG_CONTENT` when `MCP_SERVER_PATH` is set. See [providers/opencode.md](providers/opencode.md).
 
 ### Qwen Code (`qwen_code` provider)
 
@@ -337,9 +341,9 @@ Install the `qwen` binary (`npm i -g @qwen-code/qwen-code`, or build the backend
 ### Codex CLI (`codex_cli` provider)
 
 Install the `codex` binary (`npm i -g @openai/codex`, or build the backend image with `INSTALL_CODEX_CLI=true`) and authenticate (`codex login` with ChatGPT, or `OPENAI_API_KEY`). MCP tools are supported, passed to Codex as per-run `-c mcp_servers.*` overrides. See [providers/codex_cli.md](providers/codex_cli.md).
-### Antigravity CLI (`antigravity` provider, experimental)
+### Antigravity CLI (`antigravity` provider)
 
-Build the backend image with `INSTALL_AGY_CLI=true`, then sign in with the Health page **Sign in** button (or inside the container with `docker compose exec -u agent backend agy`, or set `GEMINI_API_KEY`). Unverified against a live CLI — see [providers/antigravity.md](providers/antigravity.md).
+Build the backend image with `INSTALL_AGY_CLI=true`, then sign in with the Health page **Sign in** button (or inside the container with `docker compose exec -u agent backend agy login --no-browser`, or set `GEMINI_API_KEY`). Verified on agy 1.6.3 — see [providers/antigravity.md](providers/antigravity.md).
 
 
 ## Mounting Repositories
@@ -358,8 +362,7 @@ Then register repos using paths under `/repos` in the UI (or via the API), and s
 The server and the agents it launches used to run as the same OS user, so a
 prompt-injected agent could read `/data` (the SQLite DB), the server's
 environment through `/proc/<pid>/environ` (`API_TOKEN`, `GITHUB_TOKEN`, provider
-keys) and `~/.config/gh`. Provider CLIs (headless runs, chat terminals, the
-deprecated providers' `run_bash`/search tools) now run as a separate
+keys) and `~/.config/gh`. Provider CLIs (headless runs and chat terminals) now run as a separate
 unprivileged `agent` user. The server, `git`/`gh` calls it makes for push, PR
 creation and PR sync, and the `mise`/`uv` toolchain installs stay on the server
 user (`node`).
@@ -520,7 +523,7 @@ scripts/ci-check.sh frontend-api-drift   # a single named check (see --help)
 
 ### Building the MCP Sidecar
 
-The MCP sidecar enables the `signal_complete`, `request_human`, `update_task_notes`, and `store_info` tools for the `claude` and `qwen_code` providers:
+The MCP sidecar enables the `signal_complete`, `request_human`, `update_task_notes`, `store_info`, `resolve_comment`, and (when enabled) `create_subtask` tools for the `claude`, `qwen_code`, `codex_cli`, `opencode`, and `antigravity` providers:
 
 ```bash
 cd backend

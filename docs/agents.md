@@ -26,21 +26,21 @@ agents that run this repository's own pipeline, recorded in
 | `system_prompt` | Custom system instructions; appended with MCP tool guidance automatically |
 | `max_tokens` | Maximum tokens per response (0 = provider default) |
 | `timeout_secs` | Maximum run duration in seconds (0 = 600s default) |
-| `max_turns` | Maximum agent turns/tool-call iterations per run (0 = 50 default). Enforced on every provider (see the capability table below): `claude`/`qwen_code` via a CLI flag, `codex_cli`/`opencode` by the runner counting completed tool steps / `step_finish` events (`opencode` also sets it config-side via `agent.<name>.steps`). Hitting the cap **escalates the run to `waiting_human`** with an explanatory note rather than retrying — see [Retry Policy](#retry-policy) below. To tune this against reality rather than guesswork, each run records the turns it actually used (`turns_used` on the run object, surfaced in the task's run history and aggregated per agent config on the Dashboard). |
+| `max_turns` | Maximum agent turns/tool-call iterations per run (0 = 50 default). Enforced on every provider (see the capability table below): `claude`/`qwen_code` via a CLI flag, `codex_cli`/`opencode`/`antigravity` by the runner counting completed tool steps / `step_finish` events (`opencode` also sets it config-side via `agent.<name>.steps`). Hitting the cap **escalates the run to `waiting_human`** with an explanatory note rather than retrying — see [Retry Policy](#retry-policy) below. To tune this against reality rather than guesswork, each run records the turns it actually used (`turns_used` on the run object, surfaced in the task's run history and aggregated per agent config on the Dashboard). |
 | `max_retries` | Number of automatic consecutive retries allowed for a task after a **transient** provider error (rate limit, network blip, upstream 5xx) before it's left `failed`/escalated to `waiting_human`. `0` disables auto-retry. Default `3`. See [Retry Policy](#retry-policy) below. |
 | `retry_backoff_secs` | Base backoff, in seconds, before a transient-error retry becomes eligible for re-dispatch. Exponential backoff (`base * 2^attempt`, capped at 10 minutes) is applied on top. Default `30`. |
 | `enabled_plugins` | JSON array of Claude plugin IDs (`"<name>@<marketplace>"`) enabled for this config. **`claude` provider only.** Defaults to `[]` (all off). See [Claude Plugins & MCP Servers](#claude-plugins--mcp-servers) below. |
 | `enabled_mcp_servers` | JSON array of Claude user-level MCP server names enabled for this config. **`claude` provider only.** Defaults to `[]` (all off). See [Claude Plugins & MCP Servers](#claude-plugins--mcp-servers) below. |
 | `command_allowlist` | JSON array of non-empty shell-command glob patterns (`"*"` wildcard), sent as a string; anything else is rejected with 400 naming the field. Omit it on update to keep the stored list; `""` or `[]` clears it. The Agents page edits it as one pattern per line. If non-empty, only commands matching at least one pattern may run via `run_bash`/`Bash`. Defaults to `[]` (no restriction). **Not enforced for `codex_cli`.** Enforced for `opencode` via a `permission.bash` block (emitted in last-match-wins order). See [Command Allowlist / Denylist](#command-allowlist--denylist) below. |
 | `command_denylist` | JSON array of non-empty shell-command glob patterns (`"*"` wildcard), sent as a string; anything else is rejected with 400 naming the field. Omit it on update to keep the stored list; `""` or `[]` clears it. The Agents page edits it as one pattern per line. Commands matching any pattern here are always denied, checked before `command_allowlist`. Defaults to `[]` (no restriction). **Not enforced for `codex_cli`.** Enforced for `qwen_code` via `--exclude-tools` and for `opencode` via a `permission.bash` map (see caveats below). See [Command Allowlist / Denylist](#command-allowlist--denylist) below. |
-| `resume_sessions` | Whether new runs for a task resume the previous run's provider session instead of starting cold. **`claude`, `qwen_code`, `codex_cli`, and `opencode`** — see [Session Resume](#session-resume) below. Default on. |
-| `subtasks_enabled` | Whether this config's runs may decompose their task into subtasks via the `create_subtask` MCP tool. **`claude`/`qwen_code`/`codex_cli` only.** Off by default — grant it to a specific agent (typically the planner). See [Subtasks](workflows.md#subtasks-agent-driven-decomposition); when to fan out: [Planner prompt guidance](workflows.md#planner-prompt-guidance). |
+| `resume_sessions` | Whether new runs for a task resume the previous run's provider session instead of starting cold. **`claude`, `qwen_code`, `codex_cli`, `opencode`, and `antigravity`** — see [Session Resume](#session-resume) below. Default on. |
+| `subtasks_enabled` | Whether this config's runs may decompose their task into subtasks via the `create_subtask` MCP tool. Available on all 5 providers (when the sidecar is wired). Off by default — grant it to a specific agent (typically the planner). See [Subtasks](workflows.md#subtasks-agent-driven-decomposition); when to fan out: [Planner prompt guidance](workflows.md#planner-prompt-guidance). |
 | `cross_repo_subtasks_enabled` | Additionally lets `create_subtask` take a `repo_id` for another configured repo ([ADR 0041](adr/0041-multi-repo-work-as-parent-with-per-repo-children.md)); each such child gets its own branch and PR instead of merging back. The planner prompt then lists registered repos and documents `repo_id`. Requires `subtasks_enabled`. A person or API caller who names repos when creating a task (`related_repo_ids` / `children`) opts that task in: `create_subtask` also accepts those named repos with this flag off, and the planner prompt gets a `MULTI-REPO CHANGE` block listing them. Off by default. Restoring a version created before this flag existed turns it off. |
 | `review_fanout_enabled` | Off by default. On the config that handles `agent-review`: split large-diff reviews into focused passes. See [Review fan-out](#review-fan-out). |
 | `review_fanout_min_lines` / `review_fanout_min_files` | Fan-out thresholds (defaults 400 / 15; `0` ignores that criterion). Must be >= 0. |
 | `max_subtasks` | Per-parent cap on children a run may create. Default 10. |
 | `max_cost_usd` | Advisory per-task cost budget cap in USD (cumulative across all runs of a task, not per run), checked by the dispatcher before each dispatch. `0` disables the cap (unlimited). Default `0`. On `claude`/`qwen_code`/`antigravity`, also enforced mid-run as a kill switch that cancels an in-flight run over budget. See [Cost Budgets](#cost-budgets) below. |
-| `effort` | Optional reasoning effort level: `""` (default/unset), `low`, `medium`, `high`, `xhigh`, or `max`. **`claude` (full), `codex_cli` (partial, clamped), and `opencode` (partial, pass-through via `--variant`)** — see [Effort](#effort) below. Ignored by `qwen_code`. |
+| `effort` | Optional reasoning effort level: `""` (default/unset), `low`, `medium`, `high`, `xhigh`, or `max`. **`claude` (full), `antigravity` (full, with fallback retry), `codex_cli` (partial, clamped), and `opencode` (partial, pass-through via `--variant`)** — see [Effort](#effort) below. Ignored by `qwen_code`. |
 
 On the agent page, changes to the form (including the change note and the skill picks) show an "Unsaved changes" marker next to Update/Create. Picking another agent, a template or New, following a link or tab, going Back, or reloading asks first (**Stay** or **Discard changes**). A successful save clears it. The History and Experiment panels belong to the agent shown: switching agents resets them (an experiment draft or a pending "Restore vN" is dropped, never carried to another agent).
 
@@ -119,22 +119,23 @@ automatically migrated to their own dedicated provider config on upgrade
 
 | Provider string | Description | MCP Tools | Details |
 |---|---|---|---|
-| `claude` | Claude CLI subprocess (`claude -p ...`) | ✅ All 5 (MCP sidecar) | [providers/claude.md](providers/claude.md) |
-| `opencode` | Opencode CLI (`opencode run --format json`) | ✅ All 5 (MCP sidecar, via inline `OPENCODE_CONFIG_CONTENT`) | [providers/opencode.md](providers/opencode.md) |
-| `qwen_code` | Qwen Code CLI (`qwen -p ...`) | ✅ All 5 (MCP sidecar) | [providers/qwen_code.md](providers/qwen_code.md) |
-| `codex_cli` | Codex CLI (`codex exec --json ...`) | ✅ All 5 (MCP sidecar) | [providers/codex_cli.md](providers/codex_cli.md) |
+| `claude` | Claude CLI subprocess (`claude -p ...`) | ✅ All 6 (7 w/ subtasks, MCP sidecar) | [providers/claude.md](providers/claude.md) |
+| `opencode` | Opencode CLI (`opencode run --format json`) | ✅ All 6 (7 w/ subtasks, inline `OPENCODE_CONFIG_CONTENT`) | [providers/opencode.md](providers/opencode.md) |
+| `qwen_code` | Qwen Code CLI (`qwen -p ...`) | ✅ All 6 (7 w/ subtasks, MCP sidecar) | [providers/qwen_code.md](providers/qwen_code.md) |
+| `codex_cli` | Codex CLI (`codex exec --json ...`) | ✅ All 6 (7 w/ subtasks, `-c mcp_servers.*` overrides) | [providers/codex_cli.md](providers/codex_cli.md) |
+| `antigravity` | Antigravity CLI (`agy -p ...`) | ✅ All 6 (7 w/ subtasks, workspace `.agents/mcp_config.json`) | [providers/antigravity.md](providers/antigravity.md) |
 
 > **`anthropic` and `llm` were removed in v0.17.0.** `POST`/`PATCH` of a provider config using either (or the old
 > `openai` alias) is rejected. Legacy configs that still reference them are kept, but their runs fail at dispatch:
 > the task escalates to `waiting_human` with "provider X was removed in v0.17.0; switch this agent config to
-> claude/codex_cli/opencode/qwen_code", and `GET /health/providers` reports a `removed_provider_X` error. An
+> claude/codex_cli/opencode/qwen_code/antigravity", and `GET /health/providers` reports a `removed_provider_X` error. An
 > unrecognized provider string is handled the same way.
 
 For per-provider deep-dives (credentials, tool availability, limitations, setup), see the [providers/](providers/) directory.
 
 ### Capability Matrix
 
-A consolidated view of provider parity, replacing the scattered footnotes below. "MCP" means the tool is served over the `mcp-server` sidecar (`claude`/`qwen_code`/`codex_cli`).
+A consolidated view of provider parity, replacing the scattered footnotes below. "MCP" means the tool is served over the `mcp-server` sidecar (`claude`/`qwen_code`/`codex_cli`/`opencode`/`antigravity`).
 
 The table below is **generated** from [`frontend/src/lib/providerCapabilities.ts`](../frontend/src/lib/providerCapabilities.ts) — the same definition `AgentConfigForm`, `ProviderConfigForm`, and `CommandFilterEditor` read to surface these gaps inline in the UI at config time. Run `npm run gen:capability-docs` (from `frontend/`) after changing that file; do not hand-edit the table.
 
@@ -162,9 +163,9 @@ _Generated from `frontend/src/lib/providerCapabilities.ts` by `npm run gen:capab
 <!-- END capability-matrix (generated) -->
 
 Notes:
-- `opencode`'s MCP tools are delivered via its inline `OPENCODE_CONFIG_CONTENT` config (no `--mcp-config` flag exists), reusing the same sidecar as the other providers; see the provider doc for the current status, including the unverified MCP tool-naming caveat.
-- **Session resume works for `claude`, `qwen_code`, `codex_cli`, and `opencode`.** `Dispatcher.resolveAgentConfig` looks up a prior session for any provider `providerSupportsResume` recognizes, and each of those four runners already records the right session/thread id and passes the CLI's resume flag correctly.
-- **`max_turns` is enforced on every provider.** `claude` (`--max-turns`) and `qwen_code` (`--max-session-turns`) honor it through a CLI flag. `codex_cli` and `opencode` have no such flag, so their runners count completed tool steps / `step_finish` events (commands, file edits, MCP calls, web searches for `codex_cli`) and stop the run once the count passes the cap; `opencode` also sets the cap config-side via `agent.<name>.steps` in `OPENCODE_CONFIG_CONTENT` as a second line of defense.
+- `opencode`'s MCP tools are delivered via its inline `OPENCODE_CONFIG_CONTENT` config (no `--mcp-config` flag exists), reusing the same sidecar as the other providers; see the provider doc for the current status.
+- **Session resume works for `claude`, `qwen_code`, `codex_cli`, `opencode`, and `antigravity`.** `Dispatcher.resolveAgentConfig` looks up a prior session for any provider `providerSupportsResume` recognizes, and each of those five runners records the right session/thread/conversation id and passes the CLI's resume flag.
+- **`max_turns` is enforced on every provider.** `claude` (`--max-turns`) and `qwen_code` (`--max-session-turns`) honor it through a CLI flag. `codex_cli`, `opencode`, and `antigravity` have no such flag, so their runners count completed tool steps / `step_finish` events (commands, file edits, MCP calls, web searches for `codex_cli`; DONE tool steps for `antigravity`) and stop the run once the count passes the cap; `opencode` also sets the cap config-side via `agent.<name>.steps` in `OPENCODE_CONFIG_CONTENT` as a second line of defense.
 
 ## Review fan-out
 
@@ -173,7 +174,7 @@ By default the review stage is one generalist agent run. With `review_fanout_ena
 - It is still **one agent run** (one run row, one worker slot, one dispatch lock). The passes run inside it, so verify, transitions, the failure-loop guard and feedback routing are unchanged: the run ends as an ordinary `completed` + `success`/`failure` result whose message is the aggregated review summary, which on `failure` becomes the feedback for the next work run.
 - Each pass starts a **fresh session** (no resume) with a narrow checklist and the capped diff embedded in its prompt. A pass may only call `submit_review_findings` (`REVIEW_PASS=1` hides every other MCP tool) and never decides pass/fail.
 - **Aggregation is deterministic Go**, not another LLM call: low-confidence findings are dropped, findings are deduped across passes (same file, lines within 3, same or similar title), and the run fails if and only if a kept finding is `blocker` or `major`. A pass that errors or submits nothing is listed as incomplete and does not fail the run; if no pass produced findings the run fails as a genuine failure (normal retry budget). Rate-limit, transient and cost-budget errors from any pass are handled for the whole run (retry, failover, escalate).
-- **Parallel vs sequential:** passes run concurrently on `claude`, `codex_cli` and `qwen_code`, and one after another on `opencode`.
+- **Parallel vs sequential:** passes run concurrently on `claude`, `codex_cli` and `qwen_code`, and one after another on `opencode` and `antigravity`.
 - **Cost:** roughly 4x a single review. The remaining per-task cost budget is split evenly across the passes. The run's tokens and cost are the sum, and a per-pass breakdown is stored on the run (`stored_info`). Memory: one slot may spawn up to four CLI processes.
 - The passes share the task worktree. Prompts forbid edits, but a pass that runs builds in parallel could collide; if that bites, use a sequential provider.
 - No session is persisted, so the next review starts cold, and the summary is appended to the task's agent notes under "Automated review (fan-out)".
@@ -390,6 +391,7 @@ Each `agent_runs` row records `input_tokens`, `output_tokens`, and `cost_usd` fo
 | `qwen_code` | Same `result` envelope parsing as `claude` (`classifyStreamJSON`); a run that ends without it (cancelled, timed out, max turns) falls back to the running token totals | Token counts are authoritative, but the Qwen Code CLI reports **no cost figure at all** — `cost_usd` is estimated from tokens via the same DB-backed `model_pricing` table as `codex_cli` (cached tokens, when reported, at the cached rate). A model in neither table leaves `cost_usd = 0` and flags the run `cost_unknown = true`. See [providers/qwen_code.md](providers/qwen_code.md#cost--usage-reporting). |
 | `opencode` | CLI's `step_finish` event (`part.cost` + `part.tokens.{input,output,cache.read,cache.write}`) | Authoritative — `cost` is reported directly by the CLI, not estimated. `step_finish` fires per step, not once per run, and each one's `cost`/`tokens` is a per-step delta (verified against opencode-ai v1.19.1); the runner sums `cost` and `tokens.input`/`tokens.output` (plus cache read/write into input tokens) across every step_finish in the run. See [providers/opencode.md](providers/opencode.md#cost--usage-reporting). |
 | `codex_cli` | CLI's `turn.completed` JSONL event (`usage.input_tokens`/`cached_input_tokens`/`output_tokens`), or Codex's session file when a run stops mid-turn | The Codex CLI's JSON output reports no cost figure, so token counts are priced through an estimation path using the DB-backed `model_pricing` table (falling back to a hardcoded map), with cached input tokens at the row's cached rate. With no model set, the model Codex actually used is read from its session file. A model in neither table leaves `cost_usd = 0` and flags the run `cost_unknown = true`. |
+| `antigravity` | Per-step usage on DONE `agent_response` steps (or `result` fallback) | Token counts are reported without USD, so they are priced through the DB-backed `model_pricing` table (using `init.model` when priced, else the configured model) with `cache_read_tokens` at the cached rate. No Gemini prices ship by default — add a row under Settings → Pricing or runs are flagged `cost_unknown`. See [providers/antigravity.md](providers/antigravity.md#cost-and-pricing). |
 
 ### Editable pricing table
 
@@ -458,10 +460,10 @@ them at the full input price overstates cost several times over. `qwen_code`
 reports the same thing (`cache_read_input_tokens` on its result usage) and is
 priced the same way. A row with no cached price bills cached tokens at its
 input price, which is how every row was priced before the column existed.
-The seeded OpenAI rows ship with their published cached rates. Current Codex
-models (for example the `gpt-5.6`/`gpt-6.x` families Codex defaults to) and
-Qwen's own models are not in the seeded table, so add a row for the model you
-use to get an estimate.
+The seeded OpenAI rows ship with their published cached rates. Catalog models
+without a confirmed price (e.g. `gpt-5.5`, `codex-auto-review`, `gpt-daybreak-*`)
+and Qwen/Gemini models are not in the built-in table, so add a row for the model
+you use to get an estimate.
 
 ### One definition of spend
 
@@ -541,10 +543,9 @@ also a configurable **early warning** event fired before either guard trips
   `agent_runs` row for the task, regardless of status — including failed
   and in-flight runs — not just terminal-successful ones. A task that fails
   repeatedly still accumulates real spend and shouldn't be able to dodge
-  its budget by never reaching a "done" run. This is a different filter
-  than the Dashboard's total/per-provider/per-agent-config aggregates,
-  which only count terminal-status runs (`completed`/`failed`/`waiting_human`) —
-  see [Cost & Usage Tracking](#cost--usage-tracking) above.
+  its budget by never reaching a "done" run. The Dashboard's totals use the
+  same "every spend run counts" definition — see
+  [One definition of spend](#one-definition-of-spend) above.
 - **Pre-dispatch escalation.** When the budget is already exhausted at
   sweep time, the dispatcher does *not* start a provider run. Instead it
   creates a "phantom" `agent_runs` row directly in `waiting_human` status
@@ -579,8 +580,8 @@ also a configurable **early warning** event fired before either guard trips
 
 ### Mid-run kill switch
 
-`claude` and `qwen_code` (see the capability matrix above — qwen_code only
-when its configured model is in the pricing table) watch a run's token usage
+`claude`, `qwen_code`, and `antigravity` (see the capability matrix above — `qwen_code`/`antigravity` only
+when the reported or configured model is in the pricing table) watch a run's token usage
 as it streams and project total task cost — prior recorded spend plus this
 run's incremental usage — against the effective budget while the run is
 still in flight, using the same pricing table (`providers/pricing.go`) the
@@ -633,7 +634,7 @@ existed. Two consequences:
   else by the configured model. If neither has a price the watchdog can't
   project a cost; it writes one line to the run log (`cost watchdog: no price for
   model ... can't be enforced ...`) and the pre-dispatch guard is the only
-  enforcement for that run. Add a price at Configuration -> Pricing.
+  enforcement for that run. Add a price at Settings -> Pricing.
 - **`antigravity`.** agy emits `usage` on every DONE `agent_response` step. The
   watchdog sums this process's steps (each counted once; `result.usage` is
   cumulative across resumed conversations and is never used) and prices them by
@@ -648,9 +649,9 @@ Tracking](#cost--usage-tracking) above — but only once the full
 `turn.completed` event arrives at the end of a run, not incrementally, so
 there's nothing for a mid-run watchdog to project against;
 `opencode` similarly records authoritative cost/tokens, but only at
-end-of-run — its `step_finish` event carries a cumulative-to-date snapshot,
-not the per-turn incremental usage a mid-run watchdog needs to project a
-running total). For these, `max_cost_usd` only ever prevents the *next*
+end-of-run — each `step_finish` event carries a per-step delta, summed into a
+total only once the run ends, not a running total wired into a mid-run
+watchdog). For these, `max_cost_usd` only ever prevents the *next*
 dispatch once the budget is already exhausted — a single expensive run can
 still land arbitrarily far over budget before anything notices. This is
 intentional and documented, not a silent gap: check the capability matrix
@@ -803,6 +804,13 @@ Matrix](#capability-matrix) above):
 - **`qwen_code` — not supported.** No reasoning-effort flag or config knob
   on the qwen CLI; the field is simply ignored.
 
+- **`antigravity` — full support (with fallback retry).** Mapped to
+  `--effort low|medium|high|xhigh|max`. If the selected model lacks the
+  requested level, agy exits before any model call and the runner retries once
+  with the highest supported level at or below it (or omits `--effort` if the
+  available list cannot be parsed). See
+  [providers/antigravity.md](providers/antigravity.md).
+
 - **`opencode` — partial support (pass-through).** Mapped to `opencode run
   --variant <value>`, passed through unchanged for `low|medium|high|xhigh|max`
   (no clamping, unlike `codex_cli`) and omitted entirely when unset. Unlike
@@ -900,20 +908,21 @@ just "technically eligible."
 
 ## Session Resume
 
-Each run's provider output carries a session or thread id (`session_id` on
+Each run's provider output carries a session, thread, or conversation id (`session_id` on
 the `claude`/`qwen_code` stream-json envelope, `sessionID` on every
-`opencode` NDJSON event, `thread_id` from codex's `thread.started` event);
+`opencode` NDJSON event, `thread_id` from codex's `thread.started` event,
+`conversation_id` from agy's `init`/`step_update`/`result` events);
 the pool persists it on the run row. When the dispatcher starts a new run for
 a task whose **same agent config** previously recorded a session — a feedback
 loop back to `work`, a re-run after a genuine failure, a reply to
 `request_human` — and the config's `resume_sessions` is on, `Dispatcher.
 resolveAgentConfig` looks up that prior session for any provider
 `providerSupportsResume` recognizes (`claude`, `qwen_code`, `codex_cli`,
-`opencode`) and passes it through so the runner resumes the same conversation
+`opencode`, `antigravity`) and passes it through so the runner resumes the same conversation
 with full prior context instead of re-deriving it from the repo:
 `--resume <session_id>` for `claude`/`qwen_code`, `codex exec ... resume
 <thread_id> "<prompt>"` for `codex_cli`, `--session <sessionID>` for
-`opencode`.
+`opencode`, `--conversation <id>` for `antigravity`.
 
 Behavior details:
 
@@ -957,7 +966,7 @@ board MCP `steer_run` tool). The run is interrupted gracefully and ends
 `interrupted` (not a failure: no retry budget, escalation or pause), and a
 follow-up run on the same task resumes the session with the note as `STEERING
 NOTE FROM HUMAN`, or cold-starts with the note when it cannot resume. The note
-is stored with the task's human decisions. No provider gap: all four providers
+is stored with the task's human decisions. No provider gap: all five providers
 go through the shared runner and resume path. See [api.md](api.md).
 
 ## Prompt Construction
@@ -1024,9 +1033,9 @@ The system prompt is the agent config's `system_prompt` field (defaults to a gen
 3. **Notes writing instruction:** tells the agent to call `update_task_notes` before `signal_complete`, using `append:true` if prior notes were present
 4. **Completion instruction:** `"When your work is complete, call the mcp__task-editor__signal_complete tool with outcome='success' if the work succeeded or outcome='failure' if it did not. If the MCP tool is unavailable, end your final response with exactly: OUTCOME: success  or  OUTCOME: failure"`
 
-## MCP Tools (claude, qwen_code, and codex_cli providers)
+## MCP Tools (all providers)
 
-When `MCP_SERVER_PATH` is set, the `claude`, `qwen_code`, and `codex_cli` providers launch an MCP sidecar that exposes 5 tools:
+When `MCP_SERVER_PATH` is set, the task-editor MCP sidecar exposes 6 tools (7 with `create_subtask` when `subtasks_enabled` is on):
 
 | Tool | Description |
 |---|---|
@@ -1035,6 +1044,8 @@ When `MCP_SERVER_PATH` is set, the `claude`, `qwen_code`, and `codex_cli` provid
 | `request_human(message)` | Pause for human input |
 | `update_task_notes(notes, append?)` | Write notes for subsequent agents |
 | `store_info(info)` | Store run summary visible in the task UI |
+| `resolve_comment(comment_id, note)` | Mark an open inline review comment as addressed |
+| `create_subtask(...)` | Split the task into a child task (only when `subtasks_enabled` is on) |
 
 See [mcp-tools.md](mcp-tools.md) for the full tool reference including parameters, return values, and behaviour details.
 
@@ -1050,7 +1061,7 @@ For the `claude` provider only, each agent config can select which Claude Code p
   - Plugins: the `claude` CLI is invoked with `--settings '{"enabledPlugins": {...}}'`, built by defaulting every discovered plugin to `false` and then setting `true` only for IDs present in `enabled_plugins`. A plugin selected but not present in the current discovery snapshot is still explicitly enabled (stale-inventory fallback).
   - Plugin skills, commands and hooks are not loaded in task runs (Claude runs with `--bare`); use the Skills library instead.
   - MCP servers: for each name in `enabled_mcp_servers` (skipping the reserved `task-editor` name), its raw config entry is read from `~/.claude.json`'s global `mcpServers` map and merged into the `--mcp-config` file alongside the task-editor sidecar entry. A bare `mcp__<server>` entry is appended to `--allowedTools` per selected server so its tools aren't blocked — this wildcarding behavior is inferred from CLI docs and worth re-verifying against a live run if MCP tool calls are unexpectedly denied.
-- **Scope:** this is currently `claude`-provider-only. Other providers (`opencode`, `qwen_code`, `codex_cli`) have the same DB columns available but ignore them entirely.
+- **Scope:** this is currently `claude`-provider-only. Other providers (`opencode`, `qwen_code`, `codex_cli`, `antigravity`) have the same DB columns available but ignore them entirely.
 
 ## Command Allowlist / Denylist
 
@@ -1086,10 +1097,11 @@ concatenation, base64-decoded payloads, etc).
 
 | Provider | Enforcement |
 |---|---|
-| `claude` | Enforced natively by the `claude` CLI via `permissions.allow`/`permissions.deny` in the `--settings` JSON (same `Bash(pattern)` syntax as `--allowedTools`/`--disallowedTools`). Both allowlist and denylist supported; smoke-tested against a live `claude` binary. |
+| `claude` | `command_denylist` is fully enforced via `permissions.deny` in the `--settings` JSON (`Bash(pattern)` syntax). `command_allowlist` is **not** an effective restriction — `permissions.allow` only auto-approves matching commands and does not block non-matching ones. See [providers/claude.md](providers/claude.md). |
 | `qwen_code` | `command_allowlist` is **not enforced** — qwen's `--allowed-tools` only bypasses its confirmation prompt (it doesn't restrict anything), and this runner always passes `--approval-mode yolo` (auto-approve all tools) on top, making an allowlist moot either way. `command_denylist` **is enforced** via `--exclude-tools run_shell_command(pattern)` entries (qwen's shell tool is named `run_shell_command`, not `Bash` — a `Bash(pattern)` entry would be a silent no-op here), which qwen folds into its `permissionsDeny` policy and honors even under `yolo`. qwen's own matching is a literal exact-or-prefix comparison, not a true glob — a trailing `*` in the pattern (this codebase's shared glob convention) is normalized to a prefix before being sent, but a `*` anywhere else in the pattern (e.g. the suffix-matching `"* --force"` form documented above) has no qwen-side equivalent and won't match. See [providers/qwen_code.md](providers/qwen_code.md). |
 | `opencode` | `command_denylist` entries map to `"deny"` and `command_allowlist` entries (if set) map to `"allow"` plus a catch-all `"*": "deny"` default, in a `permission.bash` block delivered via `OPENCODE_CONFIG_CONTENT` (opencode has no `--mcp-config`-style CLI flag for this). `opencode run` auto-rejects "ask" permissions headless since `--auto` is deliberately never passed, so a "deny" entry genuinely blocks the pattern. Rules are emitted `*` → allow → deny, matching opencode's documented last-match-wins evaluation ([docs](https://opencode.ai/docs/permissions/)), so a deny beats an overlapping allow. See [providers/opencode.md](providers/opencode.md). |
 | `codex_cli` | **Not enforced at all** — Codex has its own native sandbox/approval-mode system instead (`--sandbox`, `--ask-for-approval`), bypassed entirely by the `--dangerously-bypass-approvals-and-sandbox` flag this provider must pass for headless operation. See [providers/codex_cli.md](providers/codex_cli.md). |
+| `antigravity` | Translated to `command(...)` / `command(regex:...)` rules in `--settings`. Deny rules are enforced under `--dangerously-skip-permissions` (verified on agy 1.6.3); allowlist rules do not restrict other commands under `--dangerously-skip-permissions`. See [providers/antigravity.md](providers/antigravity.md). |
 
 See the corresponding [provider docs](#providers) for details on each provider's mechanism.
 
@@ -1163,7 +1175,7 @@ so humans aren't paged for problems that will resolve themselves:
   expires. Rate limits therefore never escalate a task to `waiting_human`,
   whatever `max_retries` is set to. The per-account block and its consecutive-429 backoff counter are persisted (`agent_rate_limits` table) and reloaded at startup, so a restart or deploy does not immediately re-hit a provider that just rate-limited; expired rows are pruned on boot, and a database error only logs without blocking dispatch.
 - **Turn-limit exhaustion** — the agent hit its configured `max_turns` cap
-  without finishing (`claude`, `qwen_code`; see the
+  without finishing (all five providers; see the
   [`max_turns` field](#fields) above). This is neither a genuine failure nor
   a transient one: the agent didn't fail at the work, it was cut off by a
   limit the operator set on purpose. Re-dispatching would silently hand the
@@ -1180,10 +1192,10 @@ so humans aren't paged for problems that will resolve themselves:
 
 The `env` field on a [Provider Config](#provider-configs) (referenced by an agent config's `provider_config_id`, or a chat session's) passes additional env vars to the subprocess. Keys that could hijack process execution are blocked and logged as warnings:
 
-`PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `HOME`, `SHELL`, `IFS`, `DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`
+`PATH`, `HOME`, `SHELL`, `IFS`, `BASH_ENV`, `ENV`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `PERL5LIB`, `PERL5OPT`, `RUBYOPT`, `RUBYLIB`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, and prefixes `LD_`, `DYLD_`, `GIT_` (see `backend/internal/agent/providers/cli.go`).
 
 **Subprocess environment is allowlisted per provider, not inherited wholesale.**
-CLI-based providers (`claude`, `qwen_code`, `codex_cli`, `opencode`) do not receive the
+CLI-based providers (`claude`, `qwen_code`, `codex_cli`, `opencode`, `antigravity`) do not receive the
 backend process's full environment. Each one only sees a small, hardcoded
 per-provider allowlist pulled from the backend's own env (`PATH`/`HOME` for
 binary resolution and credential/config lookup, a few locale/proxy/TLS-trust

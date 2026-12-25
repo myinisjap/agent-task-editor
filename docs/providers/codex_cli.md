@@ -2,7 +2,7 @@
 
 The `codex_cli` provider runs OpenAI's Codex CLI (`codex exec`) in non-interactive mode. Like `qwen_code`, it supports the task-editor MCP sidecar, but Codex has its own JSON event schema and a fundamentally different, arguably stronger, command-execution safety model (a native sandbox + approval-mode system) rather than a simple allow/deny command-glob list — see below.
 
-Everything in this document was verified against a live install of `@openai/codex` (npm, version `0.142.5`) — its `--help`/`codex exec --help` output, `codex mcp add`'s generated config, the upstream JSONL event schema (`codex-rs/exec/src/exec_events.rs`), and a real (unauthenticated) invocation — at the time this provider was added.
+Everything in this document was initially verified against a live install of `@openai/codex` (npm, version `0.142.5`) — its `--help`/`codex exec --help` output, `codex mcp add`'s generated config, the upstream JSONL event schema (`codex-rs/exec/src/exec_events.rs`), and a real (unauthenticated) invocation — and re-checked against `0.163.0` (the version pinned in `backend/Dockerfile`) where noted below.
 
 ## Provider String
 
@@ -37,7 +37,7 @@ In Docker, use the Health page **Sign in** button, or log in inside the containe
 backend's full environment (see [providers/README.md § Subprocess
 environment](README.md#subprocess-environment)). It receives `PATH`/`HOME`
 plus `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG`/`OPENAI_ORGANIZATION`,
-`CODEX_HOME` (also set explicitly per-run — see below) if set on the
+`CODEX_HOME` if set on the
 backend, plus a handful of locale/proxy/TLS vars, plus this agent config's
 own `env` field. Any other backend env var will not reach the CLI.
 
