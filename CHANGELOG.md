@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Antigravity: `error_message` steps no longer count as turns.** agy's recovered-error steps were counted toward `max_turns`/`turns_used` and logged as raw-JSON tool results. They are now shown as a readable system log entry (with agy's error text when given).
+
 - **Cost messages now point to Settings -> Pricing.** The unknown-cost block reason and the cost watchdog's "no price for model" run-log line said "Configuration -> Pricing", a page that no longer exists.
 
 ## [1.4.0] - 2026-12-24

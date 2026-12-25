@@ -2,7 +2,9 @@ package providers
 
 import (
 	"bufio"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/myinisjap/agent-task-editor/backend/internal/agent"
@@ -190,5 +192,20 @@ func TestAgyUsage_MockGeminiCounts(t *testing.T) {
 	ev := classifyAgyJSON(`{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":600,"cache_read_tokens":400,"output_tokens":15,"thinking_tokens":5,"total_tokens":615}}}`)
 	if ev.Usage == nil || ev.Usage.InputTokens != 1000 || ev.Usage.CachedInputTokens != 400 || ev.Usage.OutputTokens != 15 {
 		t.Fatalf("usage = %+v", ev.Usage)
+	}
+}
+
+func TestClassifyAgyJSON_ErrorMessageStep(t *testing.T) {
+	base := `{"event":"step_update","step_update":{"conversation_id":"74677849-abcd","step_index":23,"state":"DONE","step_type":"error_message","duration_seconds":0%s}}`
+	ev := classifyAgyJSON(fmt.Sprintf(base, ""))
+	if ev.ToolStep || ev.StepKey != "" || ev.Entry.Type != agent.LogSystem || ev.SessionID != "74677849-abcd" || ev.Class != agent.ClassNone {
+		t.Errorf("ev = %+v", ev)
+	}
+	if ev.Entry.Content != "agy reported an error and continued (step 23, no detail given)" {
+		t.Errorf("content = %q", ev.Entry.Content)
+	}
+	ev = classifyAgyJSON(fmt.Sprintf(base, `,"message":"You have exhausted your quota on this model."`))
+	if ev.ToolStep || !strings.Contains(ev.Entry.Content, "You have exhausted your quota") || strings.Contains(ev.Entry.Content, "no detail given") || ev.Class != agent.ClassRateLimit {
+		t.Errorf("ev = %+v", ev)
 	}
 }

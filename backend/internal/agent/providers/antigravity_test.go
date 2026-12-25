@@ -684,3 +684,24 @@ func TestAntigravityRunner_CostWatchdogResumedRunIgnoresResultUsage(t *testing.T
 		t.Errorf("res = %+v", res)
 	}
 }
+
+func TestAntigravityRunner_ErrorMessageStepsNotTurns(t *testing.T) {
+	var sb strings.Builder
+	for i := 20; i < 25; i++ {
+		fmt.Fprintf(&sb, `echo '{"event":"step_update","step_update":{"conversation_id":"c1","step_index":%d,"state":"DONE","step_type":"error_message"}}'`+"\n", i)
+	}
+	sb.WriteString(`echo '{"event":"step_update","step_update":{"step_index":30,"state":"DONE","step_type":"error_message","message":"You have exhausted your quota on this model."}}'` + "\n")
+	sb.WriteString(`echo '{"type":"step_update","step_id":"a","step_type":"run_command","status":"DONE"}'` + "\n")
+	sb.WriteString(`echo '{"type":"step_update","step_id":"b","step_type":"run_command","status":"DONE"}'` + "\n")
+	sb.WriteString(`echo '{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"OUTCOME: success","finished_reason":"stop"}}'` + "\n")
+	bin, _ := writeFakeAgy(t, sb.String())
+	in := agyInput(t)
+	in.AgentConfig.MaxTurns = 3
+	res, logs, err := runAgyLogs(t, &AntigravityRunner{BinaryPath: bin}, in)
+	if err != nil || res.Status != "completed" || res.Outcome != "success" || res.TurnsUsed != 2 {
+		t.Fatalf("res = %+v err = %v", res, err)
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), "agy reported an error and continued (step ") {
+		t.Errorf("logs = %q", logs)
+	}
+}

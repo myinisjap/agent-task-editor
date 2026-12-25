@@ -121,6 +121,7 @@ agy has no max-turns flag. The runner counts completed tool `step_update` events
 known model prose such as `planner_response`/`thinking`; step ids are de-duplicated) and, past `max_turns`, stops the
 process and returns `ErrMaxTurns` (the task escalates to `waiting_human`). `turns_used` is set. Verified on agy 1.6.3:
 tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR, and only DONE tool steps count.
+`step_type: "error_message"` steps (agy reporting an error it recovered from) never count toward `max_turns`/`turns_used`; they are logged as a system entry ("agy reported an error and continued (step N, …)") with the event's text when present. Quota or transient text is still recognised, but only affects a run that otherwise fails.
 
 ## Cost and pricing
 

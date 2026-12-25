@@ -29,6 +29,7 @@ type agyEvent struct {
 	// Rule (the vocabulary is unverified): any step_update whose step_type is
 	// not a known non-tool type (see agyNonToolSteps) counts once it is
 	// complete; a step with no status field is treated as complete.
+	// error_message steps are handled separately: logged as system, never a turn.
 	ToolStep bool
 	// StepKey identifies the step (step id/index) so repeated updates of the
 	// same step are counted once; "" when the event carries none.
@@ -214,6 +215,20 @@ func classifyAgyJSON(line string) agyEvent {
 			raw.StepUsage = agyUsage(m)
 			raw.UsageKey = agyStepKey(m)
 		}
+		if stepType == "error_message" {
+			// agy reporting an error it recovered from: a readable system
+			// entry, never a turn (whatever the state).
+			detail := agyString(m, "text", "message", "content", "error")
+			if detail == "" {
+				detail = strings.TrimSpace(agyErrorText(m))
+			}
+			raw.Entry.Type = agent.LogSystem
+			raw.Entry.Content = agyErrorStepMessage(agyStepKey(m), detail)
+			if detail != "" {
+				raw.Class = agent.ClassifyLine(detail)
+			}
+			return raw
+		}
 		if stepType == "" || agyNonToolSteps[stepType] {
 			if text != "" {
 				raw.Entry.Content = text
@@ -267,6 +282,21 @@ func (a *agyStepUsage) add(u *runUsage) {
 	a.sum.InputTokens += u.InputTokens
 	a.sum.OutputTokens += u.OutputTokens
 	a.sum.CachedInputTokens += u.CachedInputTokens
+}
+
+// agyErrorStepMessage renders an error_message step as plain words.
+func agyErrorStepMessage(step, detail string) string {
+	msg := "agy reported an error and continued"
+	if step != "" {
+		if detail == "" {
+			return msg + " (step " + step + ", no detail given)"
+		}
+		return msg + " (step " + step + "): " + detail
+	}
+	if detail == "" {
+		return msg + " (no detail given)"
+	}
+	return msg + ": " + detail
 }
 
 // agyStepKey returns the step id/index of a step_update payload, or "".
