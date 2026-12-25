@@ -688,7 +688,7 @@ func TestAntigravityRunner_CostWatchdogResumedRunIgnoresResultUsage(t *testing.T
 func TestAntigravityRunner_ErrorMessageStepsNotTurns(t *testing.T) {
 	var sb strings.Builder
 	for i := 20; i < 25; i++ {
-		sb.WriteString(fmt.Sprintf(`echo '{"event":"step_update","step_update":{"conversation_id":"c1","step_index":%d,"state":"DONE","step_type":"error_message"}}'`+"\n", i))
+		fmt.Fprintf(&sb, `echo '{"event":"step_update","step_update":{"conversation_id":"c1","step_index":%d,"state":"DONE","step_type":"error_message"}}'`+"\n", i)
 	}
 	sb.WriteString(`echo '{"event":"step_update","step_update":{"step_index":30,"state":"DONE","step_type":"error_message","message":"You have exhausted your quota on this model."}}'` + "\n")
 	sb.WriteString(`echo '{"type":"step_update","step_id":"a","step_type":"run_command","status":"DONE"}'` + "\n")
