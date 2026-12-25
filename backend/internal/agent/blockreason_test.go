@@ -699,7 +699,7 @@ func TestBlockReasonResolver_CostBudgetUnenforceableMessages(t *testing.T) {
 		model, want string
 		noModel     int64
 	}{
-		{"claude-x", "add a price for claude-x at Configuration -> Pricing, then Retry", 0},
+		{"claude-x", "add a price for claude-x at Settings -> Pricing, then Retry", 0},
 		{"", "have unknown cost and no recorded model", 1},
 	} {
 		ctx := context.Background()
