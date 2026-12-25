@@ -164,10 +164,10 @@ The `claude` CLI binary itself is baked into the backend image — you don't nee
 
 ### Build args: optional CLI providers, SSL verification
 
-Unlike `claude` (installed unconditionally), the Codex CLI (`codex_cli` provider), Qwen CLI (`qwen_code` provider) and Opencode CLI (`opencode` provider) are **not** installed in the default backend image — they're gated behind build args so the image doesn't grow for users who don't need them:
+Unlike `claude` (installed unconditionally), the Codex CLI (`codex_cli` provider), Qwen CLI (`qwen_code` provider), Opencode CLI (`opencode` provider) and Antigravity CLI (`antigravity` provider) are **not** installed in the default backend image — they're gated behind build args so the image doesn't grow for users who don't need them:
 
 ```bash
-INSTALL_CODEX_CLI=true INSTALL_QWEN_CLI=true INSTALL_OPENCODE_CLI=true docker compose build
+INSTALL_CODEX_CLI=true INSTALL_QWEN_CLI=true INSTALL_OPENCODE_CLI=true INSTALL_AGY_CLI=true docker compose build
 ```
 
 Running from prebuilt images instead of building locally? Every release also publishes a backend image with all four CLIs (Codex, Qwen, Opencode, Antigravity) preinstalled, tagged with an `-all-cli` suffix (e.g. `ghcr.io/myinisjap/agent-task-editor-backend:latest-all-cli`). Run it with `./run.sh --all-cli`, or set `ATE_CLI_SUFFIX=-all-cli` if you're driving `docker-compose.release.yml` directly. It is the regular backend image plus those CLIs, built from the Dockerfile's `all-cli` target (`docker build --target all-cli ./backend` builds it locally).
@@ -207,11 +207,11 @@ Five providers are available (`anthropic` and `llm` were removed in v0.17.0 — 
 
 | Provider | Auth Required | CLI Dependency | Built-in Tools | Label Transitions | Notes |
 |---|---|---|---|---|---|
-| **`claude`** | Claude subscription (authenticated via `~/.claude`, or the Health page **Sign in** button) or `ANTHROPIC_API_KEY` | ✅ `claude` CLI must be installed & authenticated on the host/container | `Edit`, `Write`, `Read`, `Bash`, `Glob`, `Grep` + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | Without MCP, runs always complete with no label transition. Dangerous env vars (`PATH`, `LD_PRELOAD`, `HOME`, `SHELL`, etc.) are blocked for security. |
+| **`claude`** | Claude subscription (authenticated via `~/.claude`, or the Health page **Sign in** button) or `ANTHROPIC_API_KEY` | ✅ `claude` CLI must be installed & authenticated on the host/container | `Edit`, `Read`, `Bash` + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | Without MCP, runs always complete with no label transition. Dangerous env vars (`PATH`, `LD_PRELOAD`, `HOME`, `SHELL`, etc.) are blocked for security. |
 | **`opencode`** | Provider-specific (`opencode auth login`, the Health page **Sign in** button, or an API key) | ✅ `opencode` binary must be installed (see `INSTALL_OPENCODE_CLI` build arg) | opencode's built-in tools + MCP tools | ✅ via MCP sidecar, passed inline in `OPENCODE_CONFIG_CONTENT` | A text `OUTCOME:` marker is kept as a fallback. Authoritative cost from opencode's own step events. |
 | **`qwen_code`** | Qwen auth (configured in `qwen` CLI) or an API key (Health page **Use API key**) | ✅ `qwen` binary must be installed (see `INSTALL_QWEN_CLI` build arg) | `Edit`, `Write`, `Read`, `Bash`, `Glob`, `Grep` + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | Same MCP setup as the `claude` provider. |
 | **`codex_cli`** | ChatGPT account login (Health page **Sign in**, or `codex login`) or `OPENAI_API_KEY` | ✅ `codex` CLI must be installed (see `INSTALL_CODEX_CLI` build arg) | Codex's built-in tools + MCP tools | ✅ via MCP sidecar (`MCP_SERVER_PATH` must be set) | MCP wired via per-run `-c mcp_servers.*` config overrides. Runs fully unsandboxed/unattended (`--dangerously-bypass-approvals-and-sandbox`); command allowlist/denylist not enforced — Codex's own sandbox/approval system is bypassed instead. Cost is estimated from token counts via the pricing table. |
-| **`antigravity`** | Google sign-in (Health page **Sign in** button, or `docker compose exec -u agent backend agy`) or `GEMINI_API_KEY` | ✅ `agy` CLI must be installed (see `INSTALL_AGY_CLI` build arg) | agy's built-in tools | ⚠️ no MCP sidecar; outcome from a text `OUTCOME:` marker | Experimental; unverified against a live CLI. See [docs/providers/antigravity.md](docs/providers/antigravity.md) |
+| **`antigravity`** | Google sign-in (Health page **Sign in** button, or `docker compose exec -u agent backend agy login --no-browser`) or `GEMINI_API_KEY` | ✅ `agy` CLI must be installed (see `INSTALL_AGY_CLI` build arg) | agy's built-in tools + MCP tools | ✅ via per-run workspace `.agents/mcp_config.json` (`call_mcp_tool`) | Text `OUTCOME:` marker kept as fallback. Verified on agy 1.6.3; see [docs/providers/antigravity.md](docs/providers/antigravity.md) |
 
 ### Key limitations to be aware of
 
@@ -223,7 +223,7 @@ Five providers are available (`anthropic` and `llm` were removed in v0.17.0 — 
 
 ## Supported Languages
 
-Agent shell commands run inside the **backend** Docker container, against your bind-mounted repos — so the languages agents can build/test are whatever's installed in `backend/Dockerfile`'s runtime image. Out of the box that's **Go 1.27** and **Node.js 26 / npm** (covering Vite/React/TypeScript projects), plus `git`, `gh`, `bash`, and `build-base` for cgo/native-module compilation. The image also ships `mise` and `uv`, so a repo can pin its own Node/Go/Python/… versions per repo instead (see [docs/runtime.md](docs/runtime.md)). To add another language/compiler to the image itself (Rust, Java, Ruby, etc.), edit the final stage of `backend/Dockerfile` and rebuild — see [docs/getting-started.md](docs/getting-started.md#supported-languages--extending-the-toolchain) for step-by-step instructions and caveats.
+Agent shell commands run inside the **backend** Docker container, against your bind-mounted repos — so the languages agents can build/test are whatever's installed in `backend/Dockerfile`'s runtime image. Out of the box that's **Go 1.27** and **Node.js 26 / npm** (covering Vite/React/TypeScript projects), plus `git`, `gh`, `bash`, and `build-essential` for cgo/native-module compilation. The image also ships `mise` and `uv`, so a repo can pin its own Node/Go/Python/… versions per repo instead (see [docs/runtime.md](docs/runtime.md)). To add another language/compiler to the image itself (Rust, Java, Ruby, etc.), edit the final stage of `backend/Dockerfile` and rebuild — see [docs/getting-started.md](docs/getting-started.md#supported-languages--extending-the-toolchain) for step-by-step instructions and caveats.
 
 ---
 
@@ -314,7 +314,7 @@ Run the same checks as CI (lint, build, tests, generated-code drift, coverage fl
 | [docs/skills.md](docs/skills.md) | Skills library and per-provider materialization |
 | [docs/runtime.md](docs/runtime.md) | Per-repo agent toolchains via `mise`/`uv` |
 | [docs/api.md](docs/api.md) | Full REST API endpoint reference |
-| [docs/mcp-tools.md](docs/mcp-tools.md) | MCP sidecar tool reference (for `claude`, `qwen_code`, `codex_cli` and `opencode`) |
+| [docs/mcp-tools.md](docs/mcp-tools.md) | MCP sidecar tool reference (for `claude`, `qwen_code`, `codex_cli`, `opencode` and `antigravity`) |
 | [docs/board-mcp.md](docs/board-mcp.md) | Board MCP tools: in-app chat, a local chat client, or the claude.ai remote connector |
 | [docs/websocket.md](docs/websocket.md) | Live log streaming WebSocket protocol |
 | [docs/backup.md](docs/backup.md) | Backup, restore, continuous replication, and agent log retention/archive |

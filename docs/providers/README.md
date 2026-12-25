@@ -9,21 +9,23 @@ Each provider file describes the credentials, MCP support, limitations, and setu
 
 | Provider string | File | MCP Tools | CLI Binary | Notes |
 |---|---|---|---|---|
-| `claude` | [claude.md](claude.md) | ✅ All 5 | `claude` | Claude Max or API key; image attachments |
-| `opencode` | [opencode.md](opencode.md) | ✅ All 5 | `opencode` | MCP via inline `OPENCODE_CONFIG_CONTENT` (no `--mcp-config` flag); text OUTCOME marker kept as a fallback |
-| `qwen_code` | [qwen_code.md](qwen_code.md) | ✅ All 5 | `qwen` | Same MCP support as `claude` |
-| `codex_cli` | [codex_cli.md](codex_cli.md) | ✅ All 5 | `codex` | Per-run isolated `CODEX_HOME`; native sandbox/approval system |
+| `claude` | [claude.md](claude.md) | ✅ All 6 (7 w/ subtasks) | `claude` | Claude Max or API key; no `--image` flag (files via `.task_attachments/`) |
+| `opencode` | [opencode.md](opencode.md) | ✅ All 6 (7 w/ subtasks) | `opencode` | MCP via inline `OPENCODE_CONFIG_CONTENT` (no `--mcp-config` flag); text OUTCOME marker kept as a fallback |
+| `qwen_code` | [qwen_code.md](qwen_code.md) | ✅ All 6 (7 w/ subtasks) | `qwen` | Same MCP support as `claude` |
+| `codex_cli` | [codex_cli.md](codex_cli.md) | ✅ All 6 (7 w/ subtasks) | `codex` | Sidecar via `-c mcp_servers.*` overrides (`CODEX_HOME` kept); native sandbox/approval system |
 | `antigravity` | [antigravity.md](antigravity.md) | ✅ via workspace `.agents/mcp_config.json` | `agy` | Google sign-in or `GEMINI_API_KEY`; MCP sidecar via per-run workspace `.agents/mcp_config.json` (called through `call_mcp_tool`), OUTCOME text marker kept as fallback |
 
 ## MCP Tool Availability by Provider
 
-| Tool | `claude` | `opencode` | `qwen_code` | `codex_cli` | `antigravity` (unverified) |
+| Tool | `claude` | `opencode` | `qwen_code` | `codex_cli` | `antigravity` |
 |---|---|---|---|---|---|
 | `get_task_transitions` | ✅ | ✅ | ✅ | ✅ | ✅ MCP |
 | `signal_complete` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 | `request_human` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 | `update_task_notes` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 | `store_info` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `resolve_comment` | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
+| `create_subtask` (when `subtasks_enabled`) | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP | ✅ MCP |
 
 "MCP" = via MCP sidecar (requires `MCP_SERVER_PATH`). For `antigravity` the sidecar is delivered via a per-run workspace `.agents/mcp_config.json` and called through agy's `call_mcp_tool`; if the repo tracks its own copy, the outcome falls back to the text `OUTCOME: success|failure` marker (see [antigravity.md](antigravity.md)).
 

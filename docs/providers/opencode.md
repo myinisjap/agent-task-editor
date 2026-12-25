@@ -2,7 +2,7 @@
 
 The `opencode` provider runs the [opencode](https://opencode.ai) CLI. opencode has no `--mcp-config` flag or `--system-prompt` flag like `claude`/`qwen_code`, and no `-c` config-override flag like `codex_cli`, so all of the task-editor MCP tools, the system prompt, the `max_turns` cap, and the command allowlist/denylist are delivered together via the `OPENCODE_CONFIG_CONTENT` environment variable (supported in opencode-ai v1.19.1) — see [How It Works](#how-it-works). Agents can signal completion via the `signal_complete` MCP tool; a text `OUTCOME: success`/`OUTCOME: failure` marker is still honored as a fallback in case the MCP tool call doesn't land.
 
-**Status: at parity** with `claude`/`qwen_code`/`codex_cli` for task-editor tools, `max_turns`, and command allowlist/denylist — see the [capability matrix in agents.md](../agents.md#capability-matrix). opencode exposes MCP tools as `task-editor_<tool>` and the prompt uses those names; the text `OUTCOME:` fallback is kept as a safety net. User-level MCP servers/plugins (as opposed to the task-editor sidecar) and image attachments remain unsupported.
+**Status: at parity** with `claude`/`qwen_code`/`codex_cli` for task-editor tools, `max_turns`, and command allowlist/denylist — see the [capability matrix in agents.md](../agents.md#capability-matrix). opencode exposes MCP tools as `task-editor_<tool>` and the prompt uses those names; the text `OUTCOME:` fallback is kept as a safety net. User-level MCP servers/plugins (as opposed to the task-editor sidecar) remain unsupported.
 
 ## Provider String
 
@@ -181,9 +181,7 @@ Either detector returns `agent.ErrMaxTurns`, escalating the run to
 `waiting_human` instead of retrying, and the step count observed is recorded
 as the run's `turns_used`.
 
-**Behavior change:** this is a new cap. `max_turns: 0` now means 50, so
-existing `opencode` agent configs are newly capped at 50 steps; raise
-`max_turns` explicitly if a run needs more.
+Note that `max_turns: 0` means 50, so existing `opencode` agent configs are capped at 50 steps; raise `max_turns` explicitly if a run needs more.
 
 ## Command Allowlist / Denylist
 

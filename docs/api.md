@@ -1,4 +1,4 @@
-| `queue_position` | integer? | Derived, read-time 0-based rank in the start order. Runs already queued in the worker pool (pending) come first, in the pool's order (human replies/steering, then priority desc, then arrival), followed by pickup-eligible tasks (priority desc, then oldest first). Only set when the task is queued **or** eligible for dispatch **and** the worker pool has no free slot (workers busy or already claimed by queued runs)# REST API Reference
+# REST API Reference
 
 Base path: `/api/v1`
 
@@ -55,7 +55,7 @@ Key fields returned by task endpoints:
 | `active_agent_run_id` | UUID? | Set while an agent run is in progress |
 | `current_agent_run_id` | UUID? | ID of the most recent *real* agent run. A cost-budget or provider-unavailable "phantom" `waiting_human` escalation (no logs, no feedback) does not take this field — see [agents.md](agents.md#cost-budgets) |
 | `priority` | integer | Dispatch priority: `-1`=low, `0`=normal (default), `1`=high, `2`=urgent. `ListAgentPickupTasks` orders eligible tasks by priority desc, then oldest first — see [agents.md#task-priority](agents.md#task-priority) |
-| `queue_position` | integer? | Derived, read-time 0-based rank in the current agent-pickup queue (priority desc, then oldest first). Only set when the task is eligible for dispatch **and** the worker pool has no free slot (all `MAX_WORKERS` busy); `null` when the task isn't pickup-eligible or the pool has idle capacity |
+| `queue_position` | integer? | Derived, read-time 0-based rank in the start order. Runs already queued in the worker pool (pending) come first, in the pool's order (human replies/steering, then priority desc, then arrival), followed by pickup-eligible tasks (priority desc, then oldest first). Only set when the task is queued **or** eligible for dispatch **and** the worker pool has no free slot (workers busy or already claimed by queued runs) |
 | `cumulative_cost_usd` | number | Task's lifetime recorded cost across every run regardless of status (matching the dispatcher's cost-budget guard). Only populated on `GET /tasks/{id}`, since `GET /tasks/{id}/runs` is paginated — omitted (`0`) on list responses |
 | `block_reason` | object? | Derived, read-time explanation of why a pickup-eligible task isn't currently being dispatched: `{code, message, clears_at, detail}`, where `code` is one of `paused`, `cost_budget_global`, `agent_ignore`, `dependency`, `retry_backoff`, `repo_not_ready`, `no_config`, `repo_concurrency`, `rate_limited`, `credit_limit`, `cost_budget`, `wip_limit`. Only the first reason the dispatcher would actually hit is reported, evaluated in that same order, so it never drifts from real dispatch behavior. `clears_at` is set only for the transient reasons (`rate_limited`, `credit_limit`, `retry_backoff`). `cost_budget_global` (the server's daily/monthly spend ceiling — see [agents.md#global-cost-ceiling](agents.md#global-cost-ceiling)) is checked second, right after `paused`, since it blocks every dispatch-eligible task at once rather than being task-specific. `null`/absent when the task isn't currently a dispatch candidate, or is a candidate with nothing blocking it (see `queue_position`, a separate concern) — see [agents.md#dispatcher](agents.md#dispatcher) |
 | `auto_merge` | object? | Latest auto-merge verdict `{state, reason, message}` when the repo is `when_green`; blocking `reason`s include `checks_unreadable` / `reviews_unreadable` (the token cannot read checks / reviews), `change_set_order` (a change-set predecessor PR has not merged) and `change_set_sibling_failed` (a sibling PR is closed or failing) and `forge_unsupported` (Gitea is not supported yet; auto-merge is GitHub-only); see [task-sources.md](task-sources.md#auto-merge-when-green-opt-in) |
@@ -888,10 +888,10 @@ using the same matcher the importer/scheduler call at runtime.
 | `completed_at` | RFC3339? | When the run finished |
 | `input_tokens` | integer | Total input/prompt tokens consumed across the run (summed across all turns); `0` if the provider doesn't report usage |
 | `output_tokens` | integer | Total output/completion tokens consumed across the run |
-| `cost_usd` | number | Cost of the run in USD. Authoritative (CLI-reported) for `claude`/`opencode`; estimated from tokens against the user-editable pricing table (falling back to an internal hardcoded table) for `codex_cli`; always `0` for `qwen_code`, which reports tokens but no cost figure at all. See [agents.md § Cost & Usage Tracking](agents.md#cost--usage-tracking) |
-| `cost_unknown` | integer | `1` if tokens were consumed but no pricing table row matched the model, so `cost_usd` was left at `0` as a placeholder rather than a computed figure. Set on the `codex_cli` and `qwen_code` estimation paths, and also for a `claude` run that ended before the CLI reported its final cost (cancelled, steered, timed out) on a model with no price. A `claude`/`opencode` run that reports its own cost keeps it (even a legitimate `0` under a subscription plan); a `claude` run that did not is estimated from the tokens seen so far via the price table. |
-| `session_id` | string | Provider-side conversation session for this run (claude/qwen stream-json `session_id`); used to resume the session on a later run (see [agents.md § Session Resume](agents.md#session-resume)). Empty when the provider has no session |
-| `turns_used` | integer | Internal agent turns this run actually consumed, to compare against the agent config's `max_turns` cap. `0` means *not reported*, never "zero turns": only `claude`/`qwen_code` (from the CLI stream-json result event's `num_turns`) report a real count; `codex_cli`/`opencode` expose no comparable figure and always leave it `0`. The count is never estimated |
+| `cost_usd` | number | Cost of the run in USD. Authoritative (CLI-reported) for `claude`/`opencode`; estimated from tokens against the user-editable pricing table (falling back to an internal hardcoded table) for `codex_cli`, `qwen_code`, and `antigravity`. See [agents.md § Cost & Usage Tracking](agents.md#cost--usage-tracking) |
+| `cost_unknown` | integer | `1` if tokens were consumed but no pricing table row matched the model, so `cost_usd` was left at `0` as a placeholder rather than a computed figure. Set on the `codex_cli`, `qwen_code`, and `antigravity` estimation paths, and also for a `claude` run that ended before the CLI reported its final cost (cancelled, steered, timed out) on a model with no price. A `claude`/`opencode` run that reports its own cost keeps it (even a legitimate `0` under a subscription plan); a `claude` run that did not is estimated from the tokens seen so far via the price table. |
+| `session_id` | string | Provider-side conversation session for this run (`claude`/`qwen_code` `session_id`, `opencode` `sessionID`, `codex_cli` `thread_id`, `antigravity` `conversation_id`); used to resume the session on a later run (see [agents.md § Session Resume](agents.md#session-resume)). Empty when the provider has no session |
+| `turns_used` | integer | Internal agent turns this run actually consumed, to compare against the agent config's `max_turns` cap. `0` means *not reported*, never "zero turns": `claude`/`qwen_code` report the CLI's turn count, while `codex_cli`/`opencode`/`antigravity` report completed tool steps / `step_finish` events as a proxy |
 
 ### `GET /tasks/{id}/runs`
 List a page of agent runs for a task (newest first) — cursor-paginated on
@@ -986,9 +986,9 @@ again.
 ### `POST /tasks/{id}/runs/{run_id}/reply`
 Answer a `waiting_human` run's `request_human` question with text and let the
 agent continue. Body: `{ "message": "..." }`. Starts a **new run** that resumes
-the prior provider session where supported (`claude`, unless the agent config
+the prior provider session where supported (`claude`, `qwen_code`, `codex_cli`, `opencode`, `antigravity`, unless the agent config
 has `resume_sessions` off) so the reply lands as the next message of the same
-conversation; other providers start cold with the reply injected into the
+conversation; otherwise it starts cold with the reply injected into the
 prompt under `RESPONSE FROM HUMAN`. The task stays on its current label — a
 reply is a conversation, not a workflow transition — and the replied-to run
 keeps its `waiting_human` status (matching approve/reject). The reply is
@@ -1003,7 +1003,7 @@ the worker pool is saturated.
 Send a steering note to a run that is currently `running`. Body:
 `{ "message": "..." }`. The provider subprocess is interrupted gracefully and a
 **follow-up run** on the same task and label resumes the same provider session
-(all four providers support resume; if the session or config can't resume it
+(all five providers support resume; if the session or config can't resume it
 cold-starts with the normal prompt) with the note under
 `STEERING NOTE FROM HUMAN`. The interrupted run ends `interrupted`, not
 `failed`: no retry-budget or consecutive-failure increment, no escalation, no
@@ -1457,14 +1457,14 @@ Returns aggregated statistics. `max_workers` is the global worker-pool size (`MA
   counts *dispatch/retry cycles*, not the internal LLM turns within a
   single run that `max_turns` caps, which are reported separately as
   `avg_turns_used`/`p90_turns_used` — see
-  [`docs/agents.md`](agents.md#agent-configuration) for that distinction);
+  [`docs/agents.md`](agents.md#agent-configs) for that distinction);
   average and p90 *internal agent turns* actually used per run
   (`avg_turns_used` / `p90_turns_used`), alongside the config's current
   `max_turns` cap, so the cap can be tuned against real usage rather than
   guesswork. Both turn aggregates average only over runs that actually
-  reported a count: `claude`/`qwen_code` report one,
-  while `codex_cli`/`opencode` expose no comparable figure and are excluded
-  rather than counted as zero (see `turns_used` on the run object);
+  reported a count: `claude`/`qwen_code` report the CLI's turn count,
+  while `codex_cli`/`opencode`/`antigravity` report completed tool steps /
+  `step_finish` events as a proxy (see `turns_used` on the run object);
   a transient-retry snapshot (`avg_transient_retries`, `tasks_with_retries`);
   and token/cost totals. Every spend run is included, so the rows add up to
   `cost_total`; runs of a deleted agent config share one row with
@@ -1755,10 +1755,8 @@ list of checks:
 - `hint` is a one-line fix, present whenever `status` is not `ok`.
 - Checks covered: the `claude` CLI (present + authenticated), an error per removed
   provider (`removed_provider_anthropic`/`_llm`/`_openai`) still used by an enabled
-  agent config, `qwen`/`opencode` binaries (only emitted for
-  providers actually referenced by an **enabled** agent config or a chat
-  session, via their Provider Config — an unused/disabled Provider Config
-  doesn't produce a check), the MCP sidecar binary
+  agent config, all five provider CLI rows (`claude_cli`, `codex_cli`, `opencode_cli`,
+  `qwen_cli`, `antigravity`), the MCP sidecar binary
   (`MCP_SERVER_PATH`), GitHub auth — a token from `GH_TOKEN`/`GITHUB_TOKEN`/`gh auth token`, no network call (same probe as `/github/auth-status`),
   `REPO_BASE_DIR`, `auto_backup` (whether the automatic local-snapshot
   scheduler is enabled via `BACKUP_DIR` — see [backup.md](backup.md)), and
@@ -1897,7 +1895,7 @@ See [backup.md](backup.md#agent-log-retention).
 
 ### `GET /settings/pricing` / `PUT /settings/pricing`
 Reads/replaces the user-editable per-model USD-per-1M-token pricing table
-used to estimate `codex_cli` run costs (see [agents.md § Editable
+used to estimate `codex_cli`, `qwen_code`, and `antigravity` run costs (and `claude` mid-run watchdog / partial run costs; see [agents.md § Editable
 pricing table](agents.md#editable-pricing-table)). `GET` returns every row,
 ordered by model. `PUT` replaces the *entire* table with the submitted array
 in a single transaction — add/remove/edit a model are all expressed

@@ -2,7 +2,7 @@
 
 By default, every agent task runs inside the backend container with whatever
 language toolchain the image ships — Go (matching the server's own build)
-and Node.js out of the box, plus Claude Code CLI (and optionally Codex/Qwen).
+and Node.js out of the box, plus Claude Code CLI (and optionally Codex/Qwen/Opencode/Antigravity).
 That's fine for repos that happen to match the image, but a repo pinned to
 Go 1.21, or Python 3.11, or a Rust `nightly-2024-06-01` toolchain, would
 silently run against whatever the image ships instead — which may not even
