@@ -1,7 +1,5 @@
 # Antigravity (`antigravity`)
 
-
-  Health detects sign-in with `agy login --status`, falling back to `~/.gemini/antigravity-cli/antigravity-oauth-token` (verified on agy 1.5.21); the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted. All under the agent home (`/home/agent`, the `agent-home` volume) as signed in.
 Runs Google's Antigravity CLI (`agy`) headless: `agy -p "<prompt>" --output-format stream-json`.
 
 > **Verified against live captures** (`docs/spikes/agy-live-output.md`, agy 1.5.21), and re-checked on agy 1.6.3 against a mock Gemini endpoint. Tool steps are `step_type: "tool"` with state ACTIVE/DONE/ERROR. `step_update` and `result` payloads are nested under their event name; steps use `state` (ACTIVE/DONE) and only DONE `tool` steps count toward max_turns. Final text comes from `result.response`; run usage is the sum of per-step usage (`result.usage` is cumulative across resumes). `agy --output-format json models` lists models at `command.data.models[]` (`{id,label}`, first is the default). The parser stays defensive (unknown events and fields are logged as stdout, never fatal).
@@ -53,7 +51,7 @@ INSTALL_AGY_CLI=true docker compose build     # or ./dev.sh --all-cli
   config only if you want it to win.
 
 The runner never overrides `HOME`, so the real `~/.gemini` login stays visible. The Health page always lists the Antigravity CLI row (even before an agent uses it, shown as "Not in use" when missing) and warns when `agy` is
-present but not signed in. Health runs `agy login --status` (as the agent user with the antigravity env allowlist and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, 3 s timeout, cached ~30 s), which also detects keyring-only logins; an API key or ADC env var still counts as configured. On timeout, an error or an older agy without the subcommand it falls back to the token-file check.
+present but not signed in. Health runs `agy login --status` (as the agent user with the antigravity env allowlist and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, 3 s timeout, cached ~30 s), which also detects keyring-only logins; an API key or ADC env var still counts as configured. On timeout, an error or an older agy without the subcommand it falls back to the token-file check (`~/.gemini/antigravity-cli/antigravity-oauth-token`; the legacy `~/.gemini/oauth_creds.json`, `google_accounts.json`, `credentials.json` and `mcp-oauth-tokens.json` are still accepted).
 
 ## What the runner executes
 
@@ -70,7 +68,7 @@ agy -p "<prompt + system prompt>" --output-format stream-json --dangerously-skip
   OS sandbox (user namespaces) that Docker usually lacks, so it is not used.
 - `--model`: an unknown model exits non-zero (no silent fallback). `--effort low|medium|high|xhigh|max` comes from the
   agent config's effort. If the model lacks the requested level, agy exits 1 before any model call with `invalid model selection (--model "" --effort "max"): <model> has no "max" effort (available: low, medium, high, xhigh)`; the runner retries once with the highest available level at or below the requested one (the lowest available if none is lower), or without `--effort` if the list cannot be parsed.
-- **Model list (UI):** the model field is a dropdown filled from `agy --output-format json models` (global flags must precede the subcommand), run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. **Unverified:** the JSON shape; the parser accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
+- **Model list (UI):** the model field is a dropdown filled from `agy --output-format json models` (global flags must precede the subcommand), run as the agent user with the antigravity env allowlist, so the list reflects that login (an API key set only in the provider config env is not used for listing). Cached 5 min (failures not cached), 15 s timeout; on failure the field falls back to free text. "Custom…" allows any id. Live shape is `command.data.models[]` (`{id,label}`, first is default); the parser also accepts string arrays, object arrays (`id`/`name`/`model`/`displayName`) and `models`/`data`/`items` wrappers.
 
 ## Permissions (`command_allowlist` / `command_denylist`)
 
@@ -80,9 +78,7 @@ Written to a per-run settings file (agy accepts only the keys `permissions`, `mo
 {"permissions": {"allow": ["command(git status*)", "mcp(task-editor/*)"], "deny": ["command(rm -rf*)"]}}
 ```
 
-The shared lists are `*` globs, so only `command(<glob>)` rules are emitted (agy's `command(regex:...)` form is never
-generated). Deny rules are verified on agy 1.6.3 to block under `--dangerously-skip-permissions`, for prefix and `regex:` rules alike. Glob matching is still approximate (a prefix match is broader than an exact one).
-`claude`'s. Under `--dangerously-skip-permissions` an allowlist is not an exclusive restriction; rely on the denylist.
+The shared lists are `*` globs translated as described under Install: a trailing `*` becomes a prefix `command(<prefix>)`, an inner `*` (or bare `*`) becomes an anchored `command(regex:...)` rule, and a `regex:<re>` pattern passes through. Deny rules are verified on agy 1.6.3 to block under `--dangerously-skip-permissions`, for prefix and `regex:` rules alike. Glob matching is still approximate (a prefix match is broader than an exact one). Under `--dangerously-skip-permissions` an allowlist is not an exclusive restriction; rely on the denylist.
 
 ## MCP task tools
 

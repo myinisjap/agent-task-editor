@@ -45,14 +45,13 @@ and the UI will look subtly wrong. Instead run a real (cheap) dispatch:
    ```bash
    curl -s -X POST http://localhost:8080/api/v1/agents -H "Content-Type: application/json" -d '{
      "name": "demo-claude-work",
-     "provider": "claude",
-     "labels": "[\"work\"]",
+     "provider_config_id": "<provider-config-id>",
+     "labels": ["work"],
      "system_prompt": "Make one minimal, real code change addressing the task description, then call signal_complete."
    }'
    ```
 
-   Note `labels` is a **JSON-encoded string**, not a raw array, and holds
-   label *names* not UUIDs.
+   Create a provider config first via Settings → Providers (or `POST /api/v1/provider-configs`) and pass its ID as `provider_config_id`.
 
 2. Move the task to `work` (drag it in the UI, or `PATCH /tasks/{id}/label`).
    The dispatcher sweeps every 5s and picks it up automatically.

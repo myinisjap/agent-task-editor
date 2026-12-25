@@ -147,7 +147,7 @@ order — the first *enabled* rule whose match conditions all hold applies, and
 no rule after it is considered. This mirrors how the dispatcher walks agent
 config `matchConfigs`.
 
-**Match on:** source (`issue` or `schedule` — `manual`/`subtask` are valid
+**Match on:** source (`issue`, `schedule`, or `webhook` — `manual`/`subtask` are valid
 values in the schema for forward-compatibility but not currently evaluated by
 any code path), repo, incoming labels (any-of, case-insensitive), a Go
 regexp against the title and/or body, and the issue's author association

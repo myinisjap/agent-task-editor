@@ -52,9 +52,13 @@ When using Docker, mount the `~/.claude` directory into the container so the cre
 
 ```yaml
 volumes:
-  - ~/.claude:/root/.claude
-  - /usr/local/bin/claude:/usr/local/bin/claude:ro
+  - ${HOME}/.claude:/home/node/.claude
+  - ${HOME}/.claude.json:/home/node/.claude.json
+  - ${HOME}/.claude:/home/agent/.claude
+  - ${HOME}/.claude.json:/home/agent/.claude.json
 ```
+
+The `claude` CLI binary is baked into the backend image (you don't need to mount it from the host).
 
 The `ANTHROPIC_AUTH_TOKEN` is auto-injected from `~/.claude/.credentials.json` at run time, only when the config supplies no credential and no custom base URL is in effect.
 
@@ -190,8 +194,7 @@ specific patterns (short of `--disallowedTools "Bash"` plus enumerating every
 allowed exact command via denylist-of-everything-else, which isn't practical for
 glob-style allowlisting). **If you need to restrict which commands an agent can run,
 rely on `command_denylist` for the `claude` provider; `command_allowlist` is
-currently a no-op here** (the field/UI still exists for forward-compatibility and
-for forward-compatibility).
+currently a no-op here** (the field/UI still exists for forward-compatibility).
 
 Denylist enforcement here is done by the Claude CLI itself (not task-editor's own
 process) — but it is still glob-pattern
@@ -292,7 +295,7 @@ Effort](../agents.md#effort) for the cost-budget interaction.
 
 Token usage and cost are parsed from the CLI's `result` stream-json message (`usage` + `total_cost_usd`) and are **authoritative** — the CLI itself knows whether it's running under a Claude Max subscription (often `$0`) or metered API billing, so no estimation is applied. See [agents.md § Cost & Usage Tracking](../agents.md#cost--usage-tracking).
 
-**Mid-run cost kill switch: supported.** `claude` is one of two providers (with `qwen_code`, when priced) that watches incremental token usage from `assistant` stream-json messages as a run progresses, projects total cost via the pricing table, and cancels the subprocess if it crosses `max_cost_usd`, escalating to `waiting_human`. Because this projection is estimated from the pricing table (the CLI's own `total_cost_usd` above is only known at the end), it can be nonzero — and can still trigger a kill — even under a Claude Max subscription where the real marginal cost is `$0`. See [agents.md § Cost Budgets](../agents.md#cost-budgets).
+**Mid-run cost kill switch: supported.** `claude` is one of three providers (with `qwen_code` and `antigravity`, when priced) that watches incremental token usage from `assistant` stream-json messages as a run progresses, projects total cost via the pricing table, and cancels the subprocess if it crosses `max_cost_usd`, escalating to `waiting_human`. Because this projection is estimated from the pricing table (the CLI's own `total_cost_usd` above is only known at the end), it can be nonzero — and can still trigger a kill — even under a Claude Max subscription where the real marginal cost is `$0`. See [agents.md § Cost Budgets](../agents.md#cost-budgets).
 
 **Runs that end without a final result** (cancelled, steered, timed out, killed): the tokens seen so far (deduplicated by message id) are recorded and priced from the pricing table with the same cache-aware rates as the watchdog; a model with no price marks the run `cost_unknown` with `cost_usd = 0`. The session baseline (`session_cost_usd`) is still written, so the next resumed run neither repeats nor loses this part. See [agents.md § Session baseline and partial runs](../agents.md#session-baseline-and-partial-runs).
 
@@ -330,9 +333,9 @@ didn't on the old `node:26-alpine` base; the current `node:26-bookworm-slim`
 base happens to include it, but the embedded import means reset-time parsing
 doesn't silently degrade to backoff-only if that ever changes again).
 
-## Dashboard: Live Claude Usage Widget
+## Insights: Live Claude Usage Widget
 
-The Dashboard page shows a "Claude usage" widget with the current account's
+The Cost & Usage page (Insights → Cost & Usage, `/dashboard/usage`) shows a "Claude usage" widget with the current account's
 rate-limit utilization for the rolling 5-hour window and the weekly (7-day)
 window, plus each window's reset time — the same numbers `claude`/the OMC
 HUD plugin show. This is fetched live from Anthropic's OAuth usage endpoint

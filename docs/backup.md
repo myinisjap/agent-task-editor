@@ -174,8 +174,8 @@ required:
 | Variable | Default | Description |
 |---|---|---|
 | `BACKUP_DIR` | _(empty)_ | Directory to write snapshots to. Empty = scheduler disabled (on-demand backup via the API/UI above is always available regardless). |
-| `BACKUP_INTERVAL` | `24h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
-| `BACKUP_KEEP` | `7` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
+| `BACKUP_INTERVAL` | `24h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings`) is used; this is only a fallback if those settings cannot be read. |
+| `BACKUP_KEEP` | `7` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings`) is used; this is only a fallback if those settings cannot be read. |
 
 Snapshots are named `agent-task-editor-<UTC timestamp>.db`. On each run, the
 scheduler writes one new snapshot to `BACKUP_DIR`, then deletes the oldest
@@ -307,8 +307,8 @@ so `days=0` alone fully disables cleanup:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_RETENTION_DAYS` | `30` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Fresh databases start at 30 days. |
-| `LOG_RETENTION_INTERVAL` | `1h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/backup/settings` / `/api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
+| `LOG_RETENTION_DAYS` | `30` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. Fresh databases start at 30 days. |
+| `LOG_RETENTION_INTERVAL` | `1h` | **Currently has no effect**: the value stored in the database (Health page, `PUT /api/v1/log-retention/settings`) is used; this is only a fallback if those settings cannot be read. |
 
 ```yaml
 environment:
@@ -388,7 +388,7 @@ the very next scheduled run — no restart needed. This is the only control
 for whether cleanup runs at all: setting `days` to `0` fully disables it,
 and setting it back above `0` re-enables it, both without a restart.
 
-This release scopes retention to age-based pruning only
+Retention is currently scoped to age-based pruning only
 (`LOG_RETENTION_DAYS`). A per-run row cap (`LOG_MAX_ROWS_PER_RUN`, capping
 retained rows per run to the newest N regardless of age) was considered but
 descoped as a possible fast-follow, since it requires iterating every

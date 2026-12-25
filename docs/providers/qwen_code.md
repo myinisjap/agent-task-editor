@@ -173,7 +173,7 @@ ending in `--force`", per [agents.md](../agents.md#command-allowlist--denylist))
 — has no equivalent under qwen's exact-or-prefix matching and is passed
 through unnormalized, where it will not match real commands. This is why
 `command_denylist` is listed as **partial** support for `qwen_code` in the
-[capability matrix](../agents.md#providers): trailing-`*` prefix patterns
+[capability matrix](../agents.md#capability-matrix): trailing-`*` prefix patterns
 (the common case) are fully enforced, but qwen cannot replicate full glob
 parity with `claude`'s matcher.
 

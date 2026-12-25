@@ -7,9 +7,9 @@ checks it; a human approves it. Full specification:
 settings are documented in [workflows.md](workflows.md#design-workflows-kind-design).
 
 > **Status.** The designer and critic runs, the Design tab, the approval panel,
-> task creation on approval, build progress and the "From design" chip on build
-> cards have all shipped. Not available yet: **Save design to repo** (own docs
-> PR or with the first task's PR) and the pipeline gate caption.
+> task creation on approval, build progress, **Save design to repo** (own docs
+> PR or with the first task's PR), and the "From design" chip on build cards
+> have all shipped. Not available yet: the pipeline gate caption.
 
 ## Filing a design
 
