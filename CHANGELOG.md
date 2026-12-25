@@ -19,6 +19,10 @@ triggers the "Release" workflow the same way.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cost messages now point to Settings -> Pricing.** The unknown-cost block reason and the cost watchdog's "no price for model" run-log line said "Configuration -> Pricing", a page that no longer exists.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

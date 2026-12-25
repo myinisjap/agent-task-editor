@@ -590,7 +590,7 @@ func (d *Dispatcher) resolveCostWarnRatio(ctx context.Context) float64 {
 // cost was recorded as $0 rather than estimated. Rather than silently
 // letting the task run unbounded against a budget that no longer means
 // anything, this escalates the same way an exhausted budget does, with a
-// distinct message pointing at Configuration -> Pricing. This only fires
+// distinct message pointing at Settings -> Pricing. This only fires
 // while spent < budget: once the budget is independently exhausted on its
 // own (possibly incomplete) recorded spend, the ordinary "budget exhausted"
 // escalation below already covers it, so unknown-cost runs are never used

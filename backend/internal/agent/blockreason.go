@@ -670,7 +670,7 @@ func costUnknownMessage(withModel, noModel int64, models []string) string {
 	if len(models) > 0 {
 		msg += " for " + strings.Join(models, ", ")
 	}
-	msg += " at Configuration -> Pricing, then Retry"
+	msg += " at Settings -> Pricing, then Retry"
 	if noModel > 0 {
 		msg += fmt.Sprintf(" (%d run(s) have no recorded model and can't be priced: remove or change the cost budget to continue)", noModel)
 	}

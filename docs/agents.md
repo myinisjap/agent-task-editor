@@ -634,7 +634,7 @@ existed. Two consequences:
   else by the configured model. If neither has a price the watchdog can't
   project a cost; it writes one line to the run log (`cost watchdog: no price for
   model ... can't be enforced ...`) and the pre-dispatch guard is the only
-  enforcement for that run. Add a price at Configuration -> Pricing.
+  enforcement for that run. Add a price at Settings -> Pricing.
 - **`antigravity`.** agy emits `usage` on every DONE `agent_response` step. The
   watchdog sums this process's steps (each counted once; `result.usage` is
   cumulative across resumed conversations and is never used) and prices them by
