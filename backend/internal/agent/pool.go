@@ -314,6 +314,12 @@ func cancelledBy(rc *runControl, runCtx context.Context) (CancelReason, bool) {
 		return CancelReason(rc.reason.Load()), true
 	}
 	if runCtx.Err() != nil {
+		// An explicit Cancel stores its reason and flag before cancelling the
+		// context, so re-read the flag: it may have landed between the first
+		// check and the context check above.
+		if rc.cancelled.Load() {
+			return CancelReason(rc.reason.Load()), true
+		}
 		return CancelReasonShutdown, true
 	}
 	return 0, false
