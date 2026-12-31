@@ -194,6 +194,9 @@ func (h *TasksHandler) SetWriteback(wb *writeback.Writeback) {
 //     archived tasks, "all" returns everything
 //   - limit: page size (default 200, capped at 500)
 //   - after: cursor (the id of the last task from the previous page)
+//   - view: "summary" omits description and agent_notes from each task
+//   - attention: "true" keeps only tasks with a failed side effect or an
+//     undismissed held source edit (filtered in SQL, so paging stays correct)
 //
 // The body is a plain JSON array (newest first). When more tasks remain, the
 // id to pass as the next ?after= cursor is returned in the X-Next-Cursor header.
@@ -205,6 +208,28 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 	default:
 		Err(w, http.StatusBadRequest, `archived must be "all" or "only"`)
 		return
+	}
+
+	view := qp.Get("view")
+	if view != "" && view != "summary" {
+		Err(w, http.StatusBadRequest, `view must be "summary"`)
+		return
+	}
+	attention := ""
+	switch qp.Get("attention") {
+	case "", "false":
+	case "true":
+		attention = "1"
+	default:
+		Err(w, http.StatusBadRequest, `attention must be "true" or "false"`)
+		return
+	}
+	writeList := func(resp []taskResponse) {
+		if view == "summary" {
+			JSON(w, http.StatusOK, toTaskSummaries(resp))
+			return
+		}
+		JSON(w, http.StatusOK, resp)
 	}
 
 	limit := parsePageLimit(qp.Get("limit"), defaultTaskPageLimit, maxTaskPageLimit)
@@ -248,7 +273,7 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 			resp[i] = applyFanout(resp[i], fanouts)
 			resp[i] = applyActiveRunStatus(applyBlockReason(applyQueuePosition(applyRollup(applyDepCounts(resp[i], counts), rollups), positions), blockReasons), runStatuses)
 		}
-		JSON(w, http.StatusOK, resp)
+		writeList(resp)
 		return
 	}
 
@@ -263,6 +288,7 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 		Column6: archived,
 		Column7: qp.Get("after"),
 		Limit:   int64(limit) + 1,
+		Column9: attention,
 	})
 	if err != nil {
 		Err(w, http.StatusInternalServerError, err.Error())
@@ -302,7 +328,7 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 		resp[i] = applyFanout(resp[i], fanouts)
 		resp[i] = applyActiveRunStatus(applyBlockReason(applyQueuePosition(applyRollup(applyDepCounts(resp[i], counts), rollups), positions), blockReasons), runStatuses)
 	}
-	JSON(w, http.StatusOK, resp)
+	writeList(resp)
 }
 
 // taskIDs extracts the ids from a slice of tasks, for scoping the derived

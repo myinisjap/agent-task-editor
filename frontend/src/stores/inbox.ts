@@ -6,7 +6,7 @@ import { useNeedsMeStore } from './needsMe'
 import { useHealthStore } from './health'
 
 const PAGE_SIZE = 200
-const MAX_PAGES = 5
+const MAX_PAGES = 50
 
 type InboxState = {
   /** Tasks with a permanently failed side-effect (push / PR / write-back). */
@@ -19,7 +19,7 @@ type InboxState = {
 
 /**
  * The part of the inbox that has no dedicated endpoint: failed outbox rows are
- * read off GET /tasks (each task carries its outstanding side_effects and any held source_pending_update). Needs-me
+ * read off GET /tasks?attention=true&view=summary (each task carries its outstanding side_effects and any held source_pending_update). Needs-me
  * items and paused providers live in their own stores.
  */
 export const useInboxStore = create<InboxState>((set) => ({
@@ -31,7 +31,7 @@ export const useInboxStore = create<InboxState>((set) => ({
       const tasks = []
       let after: string | undefined
       for (let i = 0; i < MAX_PAGES; i++) {
-        const page = await api.tasks.list(undefined, { after, limit: PAGE_SIZE })
+        const page = await api.tasks.list({ attention: true, view: 'summary' }, { after, limit: PAGE_SIZE })
         tasks.push(...page.items)
         if (!page.nextCursor) break
         after = page.nextCursor
