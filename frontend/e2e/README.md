@@ -28,6 +28,10 @@ checks the preview and the Task page attachment really display (blob: images
 under the nginx CSP), the upload passes nginx's body limit, and no CSP
 violation is reported.
 
+`compression.spec.ts` checks nginx gzips a built JS asset and
+`GET /tasks/api/v1/workflows` when the client sends `Accept-Encoding: gzip`
+(and not for `identity`), and that the asset's immutable cache header is kept.
+
 ## Running locally
 
 1. Create a demo repo directory under `REPO_BASE_DIR` (defaults to
