@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
+import { lazyPage } from './lib/lazyPage'
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import NavSidebar from './components/shared/NavSidebar'
 import BottomTabBar from './components/shared/BottomTabBar'
@@ -14,28 +15,27 @@ import { useHumanNeededNotifications } from './lib/useHumanNeededNotifications'
 // Lazy-loaded so heavy per-route dependencies (@xterm/xterm for ChatPage,
 // @xyflow/react + dagre for WorkflowPage via WorkflowFlowchart) don't ship in
 // the initial bundle for users who only ever open e.g. /board.
-const BoardPage = lazy(() => import('./pages/BoardPage'))
-const ChatPage = lazy(() => import('./pages/ChatPage'))
-const loadHomePage = () => import('./pages/HomePage')
-const HomePage = lazy(loadHomePage)
-const UsagePage = lazy(() => import('./pages/UsagePage'))
-const AgentPerformancePage = lazy(() => import('./pages/AgentPerformancePage'))
-const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage'))
-const WorkflowPage = lazy(() => import('./pages/WorkflowPage'))
-const AgentConfigPage = lazy(() => import('./pages/AgentConfigPage'))
-const ProviderConfigPage = lazy(() => import('./pages/ProviderConfigPage'))
-const PricingSettingsPage = lazy(() => import('./pages/PricingSettingsPage'))
-const ReposPage = lazy(() => import('./pages/ReposPage'))
-const TemplatesPage = lazy(() => import('./pages/TemplatesPage'))
-const IntakeRulesPage = lazy(() => import('./pages/IntakeRulesPage'))
-const HealthPage = lazy(() => import('./pages/HealthPage'))
-const PipelinePage = lazy(() => import('./pages/PipelinePage'))
-const PipelineOverviewPage = lazy(() => import('./pages/PipelineOverviewPage'))
-const LessonsSettingsPage = lazy(() => import('./pages/LessonsSettingsPage'))
-const SkillsSettingsPage = lazy(() => import('./pages/SkillsSettingsPage'))
-const SettingsPage = lazy(() => import('./pages/SettingsPage'))
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
-const TaskLinkRedirect = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.TaskLinkRedirect })))
+const BoardPage = lazyPage(() => import('./pages/BoardPage'))
+const ChatPage = lazyPage(() => import('./pages/ChatPage'))
+const HomePage = lazyPage(() => import('./pages/HomePage'))
+const UsagePage = lazyPage(() => import('./pages/UsagePage'))
+const AgentPerformancePage = lazyPage(() => import('./pages/AgentPerformancePage'))
+const TaskDetailPage = lazyPage(() => import('./pages/TaskDetailPage'))
+const WorkflowPage = lazyPage(() => import('./pages/WorkflowPage'))
+const AgentConfigPage = lazyPage(() => import('./pages/AgentConfigPage'))
+const ProviderConfigPage = lazyPage(() => import('./pages/ProviderConfigPage'))
+const PricingSettingsPage = lazyPage(() => import('./pages/PricingSettingsPage'))
+const ReposPage = lazyPage(() => import('./pages/ReposPage'))
+const TemplatesPage = lazyPage(() => import('./pages/TemplatesPage'))
+const IntakeRulesPage = lazyPage(() => import('./pages/IntakeRulesPage'))
+const HealthPage = lazyPage(() => import('./pages/HealthPage'))
+const PipelinePage = lazyPage(() => import('./pages/PipelinePage'))
+const PipelineOverviewPage = lazyPage(() => import('./pages/PipelineOverviewPage'))
+const LessonsSettingsPage = lazyPage(() => import('./pages/LessonsSettingsPage'))
+const SkillsSettingsPage = lazyPage(() => import('./pages/SkillsSettingsPage'))
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'))
+const NotFoundPage = lazyPage(() => import('./pages/NotFoundPage'))
+const TaskLinkRedirect = lazyPage(() => import('./pages/NotFoundPage').then((m) => ({ default: m.TaskLinkRedirect })))
 
 /** Redirect a retired path to its new home, keeping query string and hash. */
 function Redirect({ to }: { to: string }) {
@@ -44,16 +44,15 @@ function Redirect({ to }: { to: string }) {
 }
 
 function AppRoutes() {
-  // Remount the boundary (and the lazy Suspense subtree) per route so a
+  // Remount the boundary (and the lazy page subtree) per route so a
   // render crash on one page doesn't stick across subsequent navigation —
   // without this, ErrorBoundary's fallback stays up until a full reload
   // because Routes lives inside a single, never-reset boundary instance.
   const location = useLocation()
   return (
     <ErrorBoundary key={location.pathname}>
-      <Suspense fallback={<div className="p-6 text-slate-400 text-sm">Loading…</div>}>
         <Routes>
-          <Route path="/"                      element={<HomeRoute preload={loadHomePage}><HomePage /></HomeRoute>} />
+          <Route path="/"                      element={<HomeRoute preload={HomePage.preload}><HomePage /></HomeRoute>} />
           <Route path="/dashboard"             element={<Redirect to="/" />} />
           <Route path="/dashboard/usage"       element={<UsagePage />} />
           <Route path="/dashboard/performance" element={<AgentPerformancePage />} />
@@ -90,7 +89,6 @@ function AppRoutes() {
           <Route path="/health"       element={<Redirect to="/settings/health" />} />
           <Route path="*"             element={<NotFoundPage />} />
         </Routes>
-      </Suspense>
     </ErrorBoundary>
   )
 }
