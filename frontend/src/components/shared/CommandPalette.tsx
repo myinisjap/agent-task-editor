@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Command } from 'cmdk'
 import { useNavigate } from 'react-router-dom'
-import { api, type Task } from '../../api/client'
+import { api, type TaskRow } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import { useCommandPaletteStore, type TaskCommand } from '../../stores/commandPalette'
 import { REVIEW_QUEUE_HREF } from '../../lib/inbox'
@@ -39,7 +39,7 @@ export default function CommandPalette({ onError }: { onError: (msg: string) => 
   const taskContext = useCommandPaletteStore((s) => s.taskContext)
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Task[]>([])
+  const [results, setResults] = useState<TaskRow[]>([])
   const [searching, setSearching] = useState(false)
   const reqRef = useRef(0)
 
@@ -56,7 +56,7 @@ export default function CommandPalette({ onError }: { onError: (msg: string) => 
         UUID_RE.test(q) ? api.tasks.get(q).catch(() => null) : Promise.resolve(null),
       ])
       if (my !== reqRef.current) return
-      const merged: Task[] = []
+      const merged: TaskRow[] = []
       for (const t of [...(byId ? [byId] : []), ...(page?.items ?? [])]) {
         if (!merged.some((m) => m.id === t.id)) merged.push(t)
       }

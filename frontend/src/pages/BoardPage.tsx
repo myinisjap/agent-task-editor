@@ -4,7 +4,7 @@ import { useAgentsStore } from '../stores/agents'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTasksStore } from '../stores/tasks'
-import { showUndoToast } from '../stores/toast'
+import { showError, showUndoToast } from '../stores/toast'
 import { errMessage } from '../lib/errMessage'
 import { useWorkflowStore } from '../stores/workflow'
 import { useReposStore } from '../stores/repos'
@@ -12,7 +12,7 @@ import TaskBoard from '../components/board/TaskBoard'
 import BoardFilterSheet, { TASK_TYPES, GIT_STATES } from '../components/board/BoardFilterSheet'
 import NewTaskModal from '../components/board/NewTaskModal'
 import OnboardingChecklist from '../components/board/OnboardingChecklist'
-import { api, ApiError, type BulkAction, type BulkResult, type Task, type TaskCost } from '../api/client'
+import { api, ApiError, type BulkAction, type BulkResult, type Task, type TaskCost, hasFullText, type TaskRow } from '../api/client'
 import { wsClient } from '../api/ws'
 import HelpModal from '../components/shared/HelpModal'
 import { Button, Icon, PageFrame } from '../components/ui'
@@ -79,6 +79,24 @@ export default function BoardPage() {
   // showNewTask so only one modal instance is ever mounted at a time.
   const [duplicateSource, setDuplicateSource] = useState<Task | null>(null)
   const [showHelp, setShowHelp] = useState(false)
+  const duplicateReq = useRef(0)
+  // Duplicate copies the description, which summary rows in the store don't carry: load the full task first.
+  const startDuplicate = async (row: TaskRow) => {
+    const req = ++duplicateReq.current
+    if (hasFullText(row)) {
+      setDuplicateSource(row)
+      return
+    }
+    try {
+      const full = await api.tasks.get(row.id)
+      if (duplicateReq.current !== req) return
+      upsert(full)
+      setDuplicateSource(full)
+    } catch (err) {
+      if (duplicateReq.current !== req) return
+      showError(`Couldn't load task to duplicate: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
   const [condensed, setCondensed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(CONDENSED_STORAGE_KEY) === 'true'
@@ -406,19 +424,55 @@ export default function BoardPage() {
   const labels = workflow?.labels ?? []
   const transitions = workflow?.transitions ?? []
 
+  // Summary rows carry no description, so a description-only match is found
+  // server-side (GET /tasks?q=) and its ids are kept here. Titles (and the
+  // description of any row that has it) still match instantly in the browser.
+  const [serverMatch, setServerMatch] = useState<{ q: string; ids: Set<string> } | null>(null)
+  useEffect(() => {
+    const term = search.trim()
+    if (!term) {
+      setServerMatch(null)
+      return
+    }
+    const ctrl = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const ids = new Set<string>()
+        let after: string | undefined
+        for (let guard = 0; guard < 20; guard++) {
+          const page = await api.tasks.list(
+            { q: term, view: 'summary', ...(showArchived ? { archived: 'all' as const } : {}) },
+            { after, limit: 500, signal: ctrl.signal },
+          )
+          for (const t of page.items) ids.add(t.id)
+          if (!page.nextCursor) break
+          after = page.nextCursor
+        }
+        if (!ctrl.signal.aborted) setServerMatch({ q: term, ids })
+      } catch {
+        // Keep title-only results; never block typing.
+      }
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      ctrl.abort()
+    }
+  }, [search, showArchived])
+
   // Filter tasks to the active workflow, then apply the board filters.
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const serverIds = serverMatch && serverMatch.q === search.trim() ? serverMatch.ids : null
     return tasks.filter((t) => {
       if (workflow && t.workflow_id !== workflow.id) return false
       if (!showArchived && t.archived) return false
       if (filterRepo && t.repo_id !== filterRepo) return false
       if (filterType && t.type !== filterType) return false
       if (filterGitState && (t.git_state ?? '') !== filterGitState) return false
-      if (q && !t.title.toLowerCase().includes(q) && !(t.description ?? '').toLowerCase().includes(q)) return false
+      if (q && !t.title.toLowerCase().includes(q) && !(t.description ?? '').toLowerCase().includes(q) && !serverIds?.has(t.id)) return false
       return true
     })
-  }, [tasks, workflow, search, filterRepo, filterType, filterGitState, showArchived])
+  }, [tasks, workflow, search, serverMatch, filterRepo, filterType, filterGitState, showArchived])
 
   const hasFilters = search !== '' || filterRepo !== '' || filterType !== '' || filterGitState !== '' || showArchived
 
@@ -806,7 +860,7 @@ export default function BoardPage() {
             rateLimitedTaskIds={rateLimitedTaskIds}
             costWarnedTaskIds={costWarnedTaskIds}
             onAddTask={() => setShowNewTask(true)}
-            onDuplicate={(task) => setDuplicateSource(task)}
+            onDuplicate={startDuplicate}
             condensed={condensed}
             transitions={transitions}
             selectedIds={selectedIds}

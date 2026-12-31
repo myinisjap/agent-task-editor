@@ -1,7 +1,7 @@
 // Station derivation for the Office/Robots scene (TaskFactory.tsx). Kept out of
 // the component file so TaskFactory only exports a component (Fast Refresh) and
 // so this is unit-testable. NOT factoryStations.ts (that belongs to FactoryLine).
-import type { Task, Workflow } from '../api/client'
+import type { TaskRow, Workflow } from '../api/client'
 import { isHumanGateLabel } from '../lib/humanGate'
 import { blockReasonLabel } from '../lib/blockReason'
 import { bucketize, bucketCounts, agentStageNames, type RunCounts } from './taskBuckets'
@@ -17,7 +17,7 @@ export type StationOpts = { rateLimitedUntil?: Record<string, string>; now?: num
 
 const rank = (t: SceneTask) => (isBusy(t) ? 0 : t.rateLimited ? 1 : 2)
 
-function toSceneTask(t: Task, order: number, opts: StationOpts): SceneTask {
+function toSceneTask(t: TaskRow, order: number, opts: StationOpts): SceneTask {
   const now = opts.now ?? Date.now()
   const live = (iso: string | null | undefined) => !iso || !(Date.parse(iso) <= now)
   const br = t.block_reason
@@ -54,7 +54,7 @@ function cmpTasks(a: SceneTask, b: SceneTask): number {
  * represents (task mode); without, it's the count-only fallback.
  */
 export function officeStationsFor(
-  workflow: Workflow, labelCounts: Record<string, number>, tasks?: Task[], opts: StationOpts = {}, runCounts: RunCounts = {},
+  workflow: Workflow, labelCounts: Record<string, number>, tasks?: TaskRow[], opts: StationOpts = {}, runCounts: RunCounts = {},
 ): Station[] {
   const stations = baseStations(workflow, labelCounts, runCounts)
   if (!tasks) return stations

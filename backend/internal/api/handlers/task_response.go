@@ -637,3 +637,21 @@ func applyDesignTitle(resp taskResponse, m map[string]string) taskResponse {
 	}
 	return resp
 }
+
+// taskSummaryResponse is a taskResponse without the two large text fields
+// (GET /tasks?view=summary). The shallower nil pointer fields shadow the
+// embedded gen.Task ones of the same JSON name and are omitted when nil, so
+// the keys are absent rather than empty.
+type taskSummaryResponse struct {
+	taskResponse
+	Description *struct{} `json:"description,omitempty"`
+	AgentNotes  *struct{} `json:"agent_notes,omitempty"`
+}
+
+func toTaskSummaries(in []taskResponse) []taskSummaryResponse {
+	out := make([]taskSummaryResponse, len(in))
+	for i, t := range in {
+		out[i] = taskSummaryResponse{taskResponse: t}
+	}
+	return out
+}

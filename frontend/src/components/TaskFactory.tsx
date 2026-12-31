@@ -21,7 +21,7 @@
 // Sim in officeScene.ts; station derivation in officeStations.ts; sprite art in
 // pixelSprites.ts; this file measures the container and hosts the canvas.
 import { useEffect, useMemo, useRef } from 'react'
-import type { Task, Workflow } from '../api/client'
+import type { TaskRow, Workflow } from '../api/client'
 import { wsClient } from '../api/ws'
 import { OfficeScene } from './officeScene'
 import type { RunCounts } from './taskBuckets'
@@ -46,7 +46,7 @@ export default function TaskFactory({
   robots?: boolean
   zoom?: number | 'auto'
   // Real tasks (task mode: one worker per task). Absent = count-only scene.
-  tasks?: Task[]
+  tasks?: TaskRow[]
   rateLimitedUntil?: Record<string, string>
   now?: number
   onOpenTask?: (id: string) => void

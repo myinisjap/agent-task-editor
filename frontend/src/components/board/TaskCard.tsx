@@ -1,10 +1,10 @@
 import { Archive, ArchiveRestore, Ban, Check, CircleDollarSign, Copy, CornerDownRight, GitFork, Hourglass, ListTree, Lock, Pause, Pencil, Play, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
-import { memo, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import type { Task } from '../../api/client'
-import { api } from '../../api/client'
+import type { Task, TaskRow } from '../../api/client'
+import { api, hasFullText } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import { showError, showUndoToast } from '../../stores/toast'
 import { errMessage } from '../../lib/errMessage'
@@ -45,16 +45,16 @@ function TaskCard({
   selected,
   onToggleSelect,
 }: {
-  task: Task
+  task: TaskRow
   isRunning?: boolean
   /** The run finished but the repo verify command is still running. */
   isVerifying?: boolean
   rateLimitedUntil?: string
   /** True once this task has crossed the cost early-warning threshold (see task.cost_warning WS event) */
   costWarned?: boolean
-  onDelete?: (task: Task) => void
+  onDelete?: (task: TaskRow) => void
   /** When set, renders a "Duplicate task" button that opens a pre-filled New Task modal for this task. */
-  onDuplicate?: (task: Task) => void
+  onDuplicate?: (task: TaskRow) => void
   isEditable?: boolean
   /** When set, renders a muted column-name badge on the card (used in condensed view) */
   showColumnLabel?: string
@@ -84,6 +84,12 @@ function TaskCard({
   const [editBase, setEditBase] = useState({ title: task.title, description: task.description ?? '', type: task.type, priority: (task.priority ?? 0) as number })
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  // True while the full task is being fetched for a card loaded from a summary row.
+  const [loadingEdit, setLoadingEdit] = useState(false)
+  const editReq = useRef(0)
+  useEffect(() => () => { editReq.current++ }, [])
+  // Whether editBase.description is the real stored text (never saved over otherwise).
+  const [descLoaded, setDescLoaded] = useState(hasFullText(task))
 
   // The Pause/Archive/Edit/Duplicate/Delete action cluster is visually
   // hover-only (opacity-0 until :hover) to avoid cluttering the card, but a
@@ -116,15 +122,40 @@ function TaskCard({
     cursor: editing ? 'default' : isDragging ? 'grabbing' : 'grab',
   }
 
-  const handleEditClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    setEditTitle(task.title)
-    setEditBase({ title: task.title, description: task.description ?? '', type: task.type, priority: task.priority ?? 0 })
-    setEditDesc(task.description ?? '')
-    setEditType(task.type)
-    setEditPriority(task.priority ?? 0)
+  const openEdit = (src: TaskRow, withText: boolean) => {
+    setEditTitle(src.title)
+    setEditBase({ title: src.title, description: src.description ?? '', type: src.type, priority: src.priority ?? 0 })
+    setEditDesc(src.description ?? '')
+    setEditType(src.type)
+    setEditPriority(src.priority ?? 0)
+    setDescLoaded(withText)
     setSaveError('')
     setEditing(true)
+  }
+
+  const handleEditClick = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (loadingEdit) return
+    if (hasFullText(task)) {
+      openEdit(task, true)
+      return
+    }
+    // Summary row: the description is not loaded, so fetch the full task first.
+    // Never open the form from a missing description (it would look empty and
+    // could be saved over the real one).
+    const req = ++editReq.current
+    setLoadingEdit(true)
+    try {
+      const full = await api.tasks.get(task.id)
+      if (editReq.current !== req) return
+      upsert(full)
+      openEdit(full, true)
+    } catch (err) {
+      if (editReq.current !== req) return
+      showError(`Couldn't load task for editing: ${errMessage(err)}`)
+    } finally {
+      if (editReq.current === req) setLoadingEdit(false)
+    }
   }
 
   const handleCancel = (e: React.MouseEvent) => {
@@ -142,7 +173,7 @@ function TaskCard({
       const next = { title: editTitle.trim(), description: editDesc.trim(), type: editType, priority: editPriority as number }
       const changes: { title?: string; description?: string; type?: string; priority?: number } = {}
       if (next.title !== editBase.title) changes.title = next.title
-      if (next.description !== editBase.description.trim()) changes.description = next.description
+      if (descLoaded && next.description !== editBase.description.trim()) changes.description = next.description
       if (next.type !== editBase.type) changes.type = next.type
       if (next.priority !== editBase.priority) changes.priority = next.priority
       if (Object.keys(changes).length === 0) {
@@ -374,6 +405,8 @@ function TaskCard({
           {isEditable && (
             <button
               onClick={handleEditClick}
+              disabled={loadingEdit}
+              aria-busy={loadingEdit}
               onPointerDown={(e) => e.stopPropagation()}
               tabIndex={actionTabIndex}
               className={`${controlsVisible ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100 no-hover:opacity-100 text-fg-subtle hover:text-accent-fg transition-opacity leading-none`}

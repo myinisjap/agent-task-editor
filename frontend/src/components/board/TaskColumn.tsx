@@ -5,7 +5,7 @@ import { labelDisplayName } from '../../lib/labelDisplay'
 import { defaultWorkflow } from '../../lib/defaultWorkflow'
 import { useCallback, useMemo, useState } from 'react'
 import { useDroppable } from '@dnd-kit/core'
-import type { Task, WorkflowLabel } from '../../api/client'
+import type { TaskRow, WorkflowLabel } from '../../api/client'
 import { useAgentsStore } from '../../stores/agents'
 import { useWorkflowStore } from '../../stores/workflow'
 import { unstaffedLabelNames } from '../../lib/staffing'
@@ -18,13 +18,13 @@ const MAX_VISIBLE = 5
 
 type Props = {
   label: WorkflowLabel
-  tasks: Task[]
+  tasks: TaskRow[]
   runningTaskIds: Set<string>
   verifyingTaskIds?: Set<string>
   rateLimitedTaskIds?: Map<string, string>
   costWarnedTaskIds?: Set<string>
   onAddTask?: () => void
-  onDuplicate?: (task: Task) => void
+  onDuplicate?: (task: TaskRow) => void
   isStartingColumn?: boolean
   isTerminal?: boolean
   className?: string

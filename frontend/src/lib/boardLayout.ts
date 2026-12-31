@@ -1,4 +1,4 @@
-import type { Task } from '../api/client'
+import type { TaskRow } from '../api/client'
 
 export type ColumnMode = 'full' | 'narrow' | 'collapsed'
 export type ColumnInfo = { key: string; count: number; isTerminal: boolean; isStarting: boolean }
@@ -52,12 +52,12 @@ export function saveExpandedTerminals(workflowId: string | undefined, set: Set<s
 }
 
 export function groupTasksByRepo(
-  tasks: Task[],
+  tasks: TaskRow[],
   repos: { id: string; name: string }[],
-): { repoId: string; name: string; tasks: Task[] }[] {
+): { repoId: string; name: string; tasks: TaskRow[] }[] {
   const known = new Map(repos.map((r) => [r.id, r.name]))
-  const buckets = new Map<string, Task[]>()
-  const unknown: Task[] = []
+  const buckets = new Map<string, TaskRow[]>()
+  const unknown: TaskRow[] = []
   for (const t of tasks) {
     if (t.repo_id && known.has(t.repo_id)) {
       const b = buckets.get(t.repo_id)

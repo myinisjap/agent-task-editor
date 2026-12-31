@@ -2,7 +2,7 @@
 // this keeps it current from WebSocket events (event driven, no polling) and
 // tracks rate-limit expiry so a dozing worker wakes when the block clears.
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, type Task } from '../../api/client'
+import { api, ApiError, type TaskRow } from '../../api/client'
 import { wsClient } from '../../api/ws'
 import { useTasksStore } from '../../stores/tasks'
 import { useDebouncedCallback } from '../../lib/useDebouncedCallback'
@@ -10,7 +10,7 @@ import { useDebouncedCallback } from '../../lib/useDebouncedCallback'
 const DEBOUNCE_MS = 250
 const COALESCE_MAX = 5
 
-export function useSceneTasks(): { tasks: Task[] | undefined; rateLimitedUntil: Record<string, string>; now: number } {
+export function useSceneTasks(): { tasks: TaskRow[] | undefined; rateLimitedUntil: Record<string, string>; now: number } {
   const loaded = useTasksStore((s) => s.loaded)
   const all = useTasksStore((s) => s.tasks)
   const [rateLimitedUntil, setRateLimitedUntil] = useState<Record<string, string>>({})

@@ -26,6 +26,13 @@ export class ChatDeleteConflictError extends Error {
   }
 }
 export type Task = Schemas['Task']
+
+/** A task as held in list stores: description/agent_notes are absent when the row came from GET /tasks?view=summary. `undefined` means not loaded; never treat it as "". */
+export type TaskRow = Omit<Task, 'description' | 'agent_notes'> & { description?: string; agent_notes?: string }
+/** True when the row carries its full text (i.e. it is not a summary row). */
+export function hasFullText(t: TaskRow): t is Task {
+  return typeof t.description === 'string'
+}
 export type ChangeSet = Schemas['ChangeSet']
 export type ChangeSetChild = Schemas['ChangeSetChild']
 export type Skill = Schemas['Skill']
@@ -156,6 +163,10 @@ export type TaskFilters = {
   type?: string
   git_state?: string
   archived?: 'all' | 'only'
+  // 'summary' omits description and agent_notes from each returned task.
+  view?: 'summary'
+  // true keeps only tasks with a failed side effect or a held source edit.
+  attention?: boolean
 }
 
 // Action applied by POST /tasks/bulk to every id in the request.
@@ -391,7 +402,7 @@ export const api = {
     // cursor from a previous page's nextCursor) and `limit` to page through.
     // The nextCursor is read from the X-Next-Cursor response header; it is null
     // once no more tasks remain.
-    list: async (filters?: TaskFilters, opts?: { after?: string; limit?: number }): Promise<Page<Task>> => {
+    list: async (filters?: TaskFilters, opts?: { after?: string; limit?: number; signal?: AbortSignal }): Promise<Page<TaskRow>> => {
       const params = new URLSearchParams()
       for (const [key, value] of Object.entries(filters ?? {})) {
         if (value) params.set(key, String(value))
@@ -399,7 +410,7 @@ export const api = {
       if (opts?.after) params.set('after', opts.after)
       if (opts?.limit) params.set('limit', String(opts.limit))
       const qs = params.toString()
-      const { data, headers } = await requestWithHeaders<Task[]>(`/tasks${qs ? `?${qs}` : ''}`)
+      const { data, headers } = await requestWithHeaders<TaskRow[]>(`/tasks${qs ? `?${qs}` : ''}`, opts?.signal ? { signal: opts.signal } : undefined)
       return { items: data ?? [], nextCursor: headers.get('X-Next-Cursor') || null }
     },
     get: (id: string) => request<Task>(`/tasks/${id}`),

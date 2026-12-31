@@ -22,11 +22,13 @@ triggers the "Release" workflow the same way.
 ### Changed
 
 - **Home appears without waiting for the full task list.** The first-run check now uses tiny requests (repos, providers, `GET /tasks?limit=1`), the Home page code downloads in parallel, onboarding-dismissed and deep-link visits render at once, and the full task list loads in the background. Startup needs-me, health and inbox requests are no longer sent twice.
-
+- **Board and inbox no longer download every task's description and agent notes.** `GET /tasks` gains opt-in `view=summary` (omits those two fields) and `attention=true` (only tasks with a failed side effect or held source edit, filtered in SQL so paging stays correct). The default response is unchanged. The inbox now sees every flagged task instead of stopping after 1000 tasks.
+- **Frontend nginx now gzips JS, CSS, JSON, SVG and the manifest.** Static assets and proxied `/tasks/api/` responses are compressed (main JS ~498 KB -> ~158 KB, CSS 91 -> 18 KB, a 200-task `GET /tasks` ~1 MB -> ~320 KB). `/tasks/mcp`, WebSockets, images and backup downloads are not compressed.
 - **Dependency updates.** Backend: prometheus/common 0.75.0, go-abnf 0.6.0. Frontend: vite 8.4.6, @vitejs/plugin-react 6.4.0, vitest/coverage-v8 5.1.2, @playwright/test 1.66.1, oxlint 1.99.0, tailwindcss 4.3.5, zustand 5.1.1, react-router-dom 7.18.8, @tanstack/react-virtual 3.15.4, lucide-react 1.96.0, @types/react 19.3.4.
 
 ### Fixed
 
+- **Faster dashboard and Needs-me on large histories.** Restored the agent_runs(task_id) index that migration 008's table rebuild had dropped; per-task run lookups no longer scan the whole table (dashboard ~0.48 s → ~0.04 s with 3,000 runs).
 - **Antigravity: `error_message` steps no longer count as turns.** agy's recovered-error steps were counted toward `max_turns`/`turns_used` and logged as raw-JSON tool results. They are now shown as a readable system log entry (with agy's error text when given).
 
 - **Cost messages now point to Settings -> Pricing.** The unknown-cost block reason and the cost watchdog's "no price for model" run-log line said "Configuration -> Pricing", a page that no longer exists.

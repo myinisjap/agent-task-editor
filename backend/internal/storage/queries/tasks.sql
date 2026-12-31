@@ -50,7 +50,9 @@ ORDER BY created_at DESC;
 -- corrupts long named-parameter queries. Argument order:
 --   query, query, label, label, repo_id, repo_id, type, type,
 --   git_state, git_state, archived, archived, archived,
---   after, after (cursor: created_at then id of the last row), limit.
+--   after, after (cursor: created_at then id of the last row), limit,
+--   attention (?9, appended last on purpose: non-empty keeps only tasks with a
+--   failed side effect or an undismissed held source edit).
 -- Ordering is (created_at, id) descending so the cursor is a stable total order.
 SELECT t.* FROM tasks_full t
 WHERE (?1 = '' OR t.title LIKE '%' || ?1 || '%' OR t.description LIKE '%' || ?1 || '%')
@@ -67,6 +69,11 @@ WHERE (?1 = '' OR t.title LIKE '%' || ?1 || '%' OR t.description LIKE '%' || ?1 
     ?7 = ''
     OR t.created_at < (SELECT created_at FROM tasks WHERE id = ?7)
     OR (t.created_at = (SELECT created_at FROM tasks WHERE id = ?7) AND t.id < ?7)
+  )
+  AND (
+    ?9 = ''
+    OR EXISTS (SELECT 1 FROM task_side_effects se WHERE se.task_id = t.id AND se.status = 'failed')
+    OR EXISTS (SELECT 1 FROM task_source_pending sp WHERE sp.task_id = t.id AND sp.dismissed = 0)
   )
 ORDER BY t.created_at DESC, t.id DESC
 LIMIT ?8;

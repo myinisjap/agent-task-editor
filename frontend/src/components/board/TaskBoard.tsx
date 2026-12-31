@@ -13,7 +13,7 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
-import type { Task, WorkflowLabel, WorkflowTransition } from '../../api/client'
+import type { TaskRow, WorkflowLabel, WorkflowTransition } from '../../api/client'
 import { api } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import { showUndoToast } from '../../stores/toast'
@@ -41,7 +41,7 @@ import type { ColumnInfo } from '../../lib/boardLayout'
 // value for labels with no tasks, instead of a fresh [] every render (which
 // would defeat memo(TaskCard)'s parent-level React.memo equivalents and
 // cause empty columns to still "change" on every render).
-const EMPTY_TASKS: Task[] = []
+const EMPTY_TASKS: TaskRow[] = []
 
 // Extracted to module level so React sees a stable component type across renders.
 // If defined inside TaskBoard's function body, React would create a new type on
@@ -67,13 +67,13 @@ function MobileColumnNav({
 
 type Props = {
   labels: WorkflowLabel[]
-  tasks: Task[]
+  tasks: TaskRow[]
   runningTaskIds: Set<string>
   verifyingTaskIds?: Set<string>
   rateLimitedTaskIds?: Map<string, string>
   costWarnedTaskIds?: Set<string>
   onAddTask?: () => void
-  onDuplicate?: (task: Task) => void
+  onDuplicate?: (task: TaskRow) => void
   condensed?: boolean
   transitions?: WorkflowTransition[]
   selectedIds?: Set<string>
@@ -106,7 +106,7 @@ function TaskBoardInner({
 }: Props & { onMoveError: (message: string) => void }) {
   const upsert = useTasksStore((s) => s.upsert)
   const isMobile = useIsMobile()
-  const [pendingBlockedMove, setPendingBlockedMove] = useState<{ task: Task; toLabel: string } | null>(null)
+  const [pendingBlockedMove, setPendingBlockedMove] = useState<{ task: TaskRow; toLabel: string } | null>(null)
 
   const [expandedTerminals, setExpandedTerminals] = useState<Set<string>>(() => loadExpandedTerminals(workflowId))
   const [loadedFor, setLoadedFor] = useState(workflowId)
@@ -149,7 +149,7 @@ function TaskBoardInner({
   // Bucket tasks by label once per `tasks` change instead of re-filtering
   // the full list per column, per render (O(labels × tasks) previously).
   const tasksByLabel = useMemo(() => {
-    const m = new Map<string, Task[]>()
+    const m = new Map<string, TaskRow[]>()
     for (const t of tasks) {
       const key = t.label ?? ''
       const bucket = m.get(key)
@@ -222,7 +222,7 @@ function TaskBoardInner({
     performMove(task, toLabel)
   }
 
-  function performMove(task: Task, toLabel: string) {
+  function performMove(task: TaskRow, toLabel: string) {
     // The workflow has no transition for this move: the server would reject it
     // anyway, so don't move the card optimistically — just say why.
     if (isDesignApproveMove(labels, transitions, task.label, toLabel)) {
@@ -348,7 +348,7 @@ function TaskBoardInner({
     [groupByRepo, isMobile, tasks, repos],
   )
 
-  function renderDesktopColumns(bucket: (name: string) => Task[], laneKey?: string, withAdd = true): ReactNode[] {
+  function renderDesktopColumns(bucket: (name: string) => TaskRow[], laneKey?: string, withAdd = true): ReactNode[] {
     const dropIdFor = (name: string) => (laneKey != null ? `lane:${laneKey}:${name}` : name)
     const bucketMany = (names: string[]) => names.flatMap((n) => bucket(n))
     const common = {
@@ -426,7 +426,7 @@ function TaskBoardInner({
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragCancel={handleDragCancel} onDragEnd={handleDragEnd}>
         <div className="flex flex-col gap-4 h-full overflow-auto pb-4">
           {lanes.map((lane, li) => {
-            const m = new Map<string, Task[]>()
+            const m = new Map<string, TaskRow[]>()
             for (const t of lane.tasks) {
               const k = t.label ?? ''
               const arr = m.get(k)

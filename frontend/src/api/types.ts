@@ -29,6 +29,10 @@ export interface paths {
                     limit?: number;
                     /** @description Cursor for the next page: the id of the last task from the previous page (returned in that response's X-Next-Cursor header). Omit for the first page. */
                     after?: string;
+                    /** @description "summary" omits `description` and `agent_notes` from each task (they are absent, not empty); fetch GET /tasks/{id} for the full text. Omitted returns full tasks (the default response is unchanged). */
+                    view?: "summary";
+                    /** @description When true, only tasks with a permanently failed side effect or an undismissed held source edit. Filtered server-side, so pagination and X-Next-Cursor apply to the filtered set. */
+                    attention?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -36,7 +40,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description A page of tasks, newest first. When more tasks remain, the id to pass as the next `after` cursor is returned in the X-Next-Cursor header (absent on the final page). */
+                /** @description A page of tasks, newest first. When more tasks remain, the id to pass as the next `after` cursor is returned in the X-Next-Cursor header (absent on the final page). With `view=summary` the `description` and `agent_notes` fields are missing from each task. */
                 200: {
                     headers: {
                         /** @description Cursor for the next page; absent when no more tasks remain. */
