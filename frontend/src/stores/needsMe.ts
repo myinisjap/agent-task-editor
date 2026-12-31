@@ -18,11 +18,22 @@ type NeedsMeState = {
   markDeleted: (taskId: string) => void
   /** True once the first refresh has settled (success or failure). */
   loaded: boolean
+  /** Always fetches fresh data. */
   refresh: () => Promise<void>
+  /** Like refresh, but joins a request already in flight (startup dedupe). */
+  load: () => Promise<void>
   /** Optimistically moves a pending auto-approval into the human set. Returns a revert function. */
   markHeld: (taskId: string) => () => void
   /** Optimistically drops a policy approval. Returns a revert function. */
   markUndone: (taskId: string) => () => void
+}
+
+let inFlight: Promise<void> | null = null
+/** Registers a request so load() can join it. */
+function track(p: Promise<void>): Promise<void> {
+  const q: Promise<void> = p.finally(() => { if (inFlight === q) inFlight = null })
+  inFlight = q
+  return q
 }
 
 function split(all: NeedsMeItem[]) {
@@ -59,7 +70,8 @@ export const useNeedsMeStore = create<NeedsMeState>((set, get) => {
         approvedByPolicy: s.approvedByPolicy.filter((a) => a.task_id !== taskId),
       })
     },
-    refresh: async () => {
+    load: () => inFlight ?? get().refresh(),
+    refresh: () => track((async () => {
       try {
         const r = await api.needsMe.get()
         set({ ...split(r.items), approvedByPolicy: r.approved_by_policy ?? [], loaded: true })
@@ -67,7 +79,7 @@ export const useNeedsMeStore = create<NeedsMeState>((set, get) => {
         /* keep the previous set on transient failures */
         set({ loaded: true })
       }
-    },
+    })()),
     markHeld: (taskId) => {
       const prev = snapshot()
       const pending = prev.autoApprovingByTask[taskId]

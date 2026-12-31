@@ -14,7 +14,18 @@ type InboxState = {
   /** Tasks holding a source-issue edit made after approval. */
   sourceEdits: SourceEditTask[]
   loaded: boolean
+  /** Always fetches fresh data. */
   refresh: () => Promise<void>
+  /** Like refresh, but joins a request already in flight (startup dedupe). */
+  load: () => Promise<void>
+}
+
+let inFlight: Promise<void> | null = null
+/** Registers a request so load() can join it. */
+function track(p: Promise<void>): Promise<void> {
+  const q: Promise<void> = p.finally(() => { if (inFlight === q) inFlight = null })
+  inFlight = q
+  return q
 }
 
 /**
@@ -22,11 +33,12 @@ type InboxState = {
  * read off GET /tasks (each task carries its outstanding side_effects and any held source_pending_update). Needs-me
  * items and paused providers live in their own stores.
  */
-export const useInboxStore = create<InboxState>((set) => ({
+export const useInboxStore = create<InboxState>((set, get) => ({
   failedEffects: [],
   sourceEdits: [],
   loaded: false,
-  refresh: async () => {
+  load: () => inFlight ?? get().refresh(),
+  refresh: () => track((async () => {
     try {
       const tasks = []
       let after: string | undefined
@@ -41,7 +53,7 @@ export const useInboxStore = create<InboxState>((set) => ({
       /* keep the previous set on transient failures */
       set({ loaded: true })
     }
-  },
+  })()),
 }))
 
 /** The inbox bucketed into Decide / Answer / Fix setup. Selectors stay primitive-stable; the object is memoised. */

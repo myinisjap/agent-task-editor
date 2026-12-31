@@ -43,9 +43,9 @@ export default function HomePage() {
   const { selectedKey, isOpen, openKey, move, close, vanished, vanishedEntry, nextAfterVanished } = useReviewSelection(flat, needsMeLoaded && effectsLoaded && healthLoaded)
   const openerKey = useRef<string | undefined>(undefined)
   const wasOpen = useRef(false)
-  const refreshNeedsMe = useNeedsMeStore((st) => st.refresh)
-  const refreshEffects = useInboxStore((st) => st.refresh)
-  const fetchHealth = useHealthStore((st) => st.fetch)
+  const refreshNeedsMe = useNeedsMeStore((st) => st.load)
+  const refreshEffects = useInboxStore((st) => st.load)
+  const fetchHealth = useHealthStore((st) => st.load)
   const paused = useHealthStore((st) => st.paused)
   const deletedTaskIds = useNeedsMeStore((st) => st.deletedTaskIds)
   const workflows = useWorkflowStore((s) => s.workflows)
@@ -68,6 +68,7 @@ export default function HomePage() {
   const steps = useRunSteps(dash?.active_agents ?? [])
 
   // Make sure every input to the shared count is fresh (the nav syncs also keep them live).
+  // load() joins a request the nav syncs already started instead of duplicating it.
   useEffect(() => {
     void refreshNeedsMe()
     void refreshEffects()
