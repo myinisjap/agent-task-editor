@@ -26,6 +26,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Faster dashboard and Needs-me on large histories.** Restored the agent_runs(task_id) index that migration 008's table rebuild had dropped; per-task run lookups no longer scan the whole table (dashboard ~0.48 s → ~0.04 s with 3,000 runs).
 - **Antigravity: `error_message` steps no longer count as turns.** agy's recovered-error steps were counted toward `max_turns`/`turns_used` and logged as raw-JSON tool results. They are now shown as a readable system log entry (with agy's error text when given).
 
 - **Cost messages now point to Settings -> Pricing.** The unknown-cost block reason and the cost watchdog's "no price for model" run-log line said "Configuration -> Pricing", a page that no longer exists.
