@@ -21,6 +21,8 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Pages open up to ~0.3 s faster.** The Loading… placeholder is replaced as soon as the page code arrives instead of waiting out React's Suspense fallback throttle; page chunks remain code-split.
+
 - **Home appears without waiting for the full task list.** The first-run check now uses tiny requests (repos, providers, `GET /tasks?limit=1`), the Home page code downloads in parallel, onboarding-dismissed and deep-link visits render at once, and the full task list loads in the background. Startup needs-me, health and inbox requests are no longer sent twice.
 - **Board and inbox no longer download every task's description and agent notes.** `GET /tasks` gains opt-in `view=summary` (omits those two fields) and `attention=true` (only tasks with a failed side effect or held source edit, filtered in SQL so paging stays correct). The default response is unchanged. The inbox now sees every flagged task instead of stopping after 1000 tasks.
 - **Frontend nginx now gzips JS, CSS, JSON, SVG and the manifest.** Static assets and proxied `/tasks/api/` responses are compressed (main JS ~498 KB -> ~158 KB, CSS 91 -> 18 KB, a 200-task `GET /tasks` ~1 MB -> ~320 KB). `/tasks/mcp`, WebSockets, images and backup downloads are not compressed.
