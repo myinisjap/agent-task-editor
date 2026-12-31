@@ -21,6 +21,7 @@ triggers the "Release" workflow the same way.
 
 ### Changed
 
+- **Frontend nginx now gzips JS, CSS, JSON, SVG and the manifest.** Static assets and proxied `/tasks/api/` responses are compressed (main JS ~498 KB -> ~158 KB, CSS 91 -> 18 KB, a 200-task `GET /tasks` ~1 MB -> ~320 KB). `/tasks/mcp`, WebSockets, images and backup downloads are not compressed.
 - **Dependency updates.** Backend: prometheus/common 0.75.0, go-abnf 0.6.0. Frontend: vite 8.4.6, @vitejs/plugin-react 6.4.0, vitest/coverage-v8 5.1.2, @playwright/test 1.66.1, oxlint 1.99.0, tailwindcss 4.3.5, zustand 5.1.1, react-router-dom 7.18.8, @tanstack/react-virtual 3.15.4, lucide-react 1.96.0, @types/react 19.3.4.
 
 ### Fixed
