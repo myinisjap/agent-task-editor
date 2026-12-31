@@ -12,12 +12,13 @@ const WS_REFRESH_DEBOUNCE_MS = 250
  */
 export function useNeedsMeSync() {
   const refresh = useNeedsMeStore((s) => s.refresh)
+  const load = useNeedsMeStore((s) => s.load)
   const markDeleted = useNeedsMeStore((s) => s.markDeleted)
   const debounced = useDebouncedCallback(() => { void refresh() }, WS_REFRESH_DEBOUNCE_MS)
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    void load()
+  }, [load])
 
   useEffect(() => {
     return wsClient.on((event) => {

@@ -15,14 +15,16 @@ const WS_REFRESH_DEBOUNCE_MS = 250
  */
 export function useInboxSync() {
   const refreshEffects = useInboxStore((s) => s.refresh)
+  const loadEffects = useInboxStore((s) => s.load)
+  const loadHealth = useHealthStore((s) => s.load)
   const fetchHealth = useHealthStore((s) => s.fetch)
   const debouncedEffects = useDebouncedCallback(() => { void refreshEffects() }, WS_REFRESH_DEBOUNCE_MS)
   const debouncedHealth = useDebouncedCallback(() => { void fetchHealth() }, WS_REFRESH_DEBOUNCE_MS)
 
   useEffect(() => {
-    void refreshEffects()
-    void fetchHealth()
-  }, [refreshEffects, fetchHealth])
+    void loadEffects()
+    void loadHealth()
+  }, [loadEffects, loadHealth])
 
   useEffect(() => {
     return wsClient.on((event) => {
