@@ -1,4 +1,4 @@
-import type { NeedsMeItem, PausedProvider, PolicyApprovalItem, Task, Workflow } from '../api/client'
+import type { NeedsMeItem, PausedProvider, PolicyApprovalItem, Task, TaskRow, Workflow } from '../api/client'
 import { escalationInfo } from './escalation'
 import { humanActionsFor } from './humanGate'
 import type { BadgeTone } from '../components/ui'
@@ -6,10 +6,10 @@ import type { BadgeTone } from '../components/ui'
 type SideEffect = NonNullable<Task['side_effects']>[number]
 
 /** A task whose outbox holds at least one effect that exhausted its retries. */
-export type FailedEffectTask = { task: Task; effects: SideEffect[]; since: string }
+export type FailedEffectTask = { task: TaskRow; effects: SideEffect[]; since: string }
 
 /** A task whose source issue was edited after a human approved it; the edit is held for review. */
-export type SourceEditTask = { task: Task; since: string }
+export type SourceEditTask = { task: TaskRow; since: string }
 
 export type InboxGroupKey = 'reply' | 'approval' | 'pr_conflict' | 'side_effect' | 'source_edit' | 'provider'
 
@@ -23,7 +23,7 @@ export type InboxGroups = {
 }
 
 /** Tasks that have at least one permanently failed side-effect row, oldest failure first. */
-export function failedEffectTasks(tasks: Task[]): FailedEffectTask[] {
+export function failedEffectTasks(tasks: TaskRow[]): FailedEffectTask[] {
   const out: FailedEffectTask[] = []
   for (const task of tasks) {
     if (task.archived) continue
@@ -37,7 +37,7 @@ export function failedEffectTasks(tasks: Task[]): FailedEffectTask[] {
 }
 
 /** Tasks holding an issue edit that arrived after approval, oldest first. */
-export function sourceEditTasks(tasks: Task[]): SourceEditTask[] {
+export function sourceEditTasks(tasks: TaskRow[]): SourceEditTask[] {
   const out: SourceEditTask[] = []
   for (const task of tasks) {
     if (task.archived || !task.source_pending_update) continue

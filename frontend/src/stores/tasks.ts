@@ -1,8 +1,8 @@
 import { create } from 'zustand'
-import { api, type Task, type TaskFilters } from '../api/client'
+import { api, hasFullText, type TaskRow, type TaskFilters } from '../api/client'
 
 type TasksState = {
-  tasks: Task[]
+  tasks: TaskRow[]
   loading: boolean
   // True once the first fetch() has completed successfully. Consumers (e.g.
   // OnboardingChecklist) use this instead of running their own fetch to know
@@ -21,7 +21,7 @@ type TasksState = {
   upsertedDuringFetch: Set<string>
   removedDuringFetch: Set<string>
   fetch: (filters?: TaskFilters) => Promise<void>
-  upsert: (task: Task) => void
+  upsert: (task: TaskRow) => void
   remove: (id: string) => void
 }
 
@@ -44,14 +44,14 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       // The board shows every matching task grouped by column, so page through
       // all results (the endpoint caps each response) rather than showing only
       // the first page. Each request is bounded; a modest board resolves in one.
-      const all: Task[] = []
+      const all: TaskRow[] = []
       let after: string | undefined
       for (let guard = 0; guard < 100; guard++) {
         // Bail if a newer fetch() has superseded this one, so a slow
         // multi-page sweep doesn't keep making requests (or eventually
         // commit stale results) after a fresher call has started.
         if (get().reqId !== myReq) return
-        const page = await api.tasks.list(filters, { after, limit: 200 })
+        const page = await api.tasks.list({ ...filters, view: 'summary' }, { after, limit: 200 })
         all.push(...page.items)
         if (!page.nextCursor) break
         after = page.nextCursor
@@ -64,7 +64,17 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       let merged = all
         .filter((t) => !removedDuringFetch.has(t.id))
         .map((t) => {
-          if (!upsertedDuringFetch.has(t.id)) return t
+          if (!upsertedDuringFetch.has(t.id)) {
+            // A summary row for a task we already hold in full (same version)
+            // keeps the loaded text, so edit/duplicate need no refetch.
+            if (!hasFullText(t)) {
+              const live = liveTasks.find((lt) => lt.id === t.id)
+              if (live && hasFullText(live) && live.updated_at === t.updated_at) {
+                return { ...t, description: live.description, agent_notes: live.agent_notes }
+              }
+            }
+            return t
+          }
           const live = liveTasks.find((lt) => lt.id === t.id)
           return live ?? t
         })

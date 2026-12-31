@@ -80,6 +80,8 @@ Query params (all optional, combinable):
 | `archived` | `all` includes archived tasks, `only` returns just archived tasks; omitted = hide archived |
 | `limit` | Page size (default 200, clamped to 500) |
 | `after` | Cursor for the next page — the id of the last task from the previous page |
+| `view` | `summary` omits `description` and `agent_notes` from each task (the keys are absent, not empty); fetch `GET /tasks/{id}` for the full text. Omitted = full tasks, so the default body is unchanged. Any other value is a `400` |
+| `attention` | `true` returns only tasks with a permanently failed side effect or an undismissed held source edit (filtered in SQL, so `limit`/`X-Next-Cursor` apply to the filtered set). `false` or omitted = no filter; other values are a `400` |
 
 **Pagination:** results are cursor-paginated on `(created_at, id)`. When more
 tasks remain, the response includes an `X-Next-Cursor` header whose value is the

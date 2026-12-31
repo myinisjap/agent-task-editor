@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import type { Task } from '../../api/client'
+import type { TaskRow } from '../../api/client'
 import { api } from '../../api/client'
 import { useTasksStore } from '../../stores/tasks'
 import ConfirmDialog from '../shared/ConfirmDialog'
@@ -9,10 +9,10 @@ import ConfirmDialog from '../shared/ConfirmDialog'
  * to memo(TaskCard)) opens an in-page confirm; `dialog` must be rendered by the
  * column *outside* the card list so clicks inside it don't bubble into a card.
  */
-export function useDeleteTaskConfirm(): { requestDelete: (task: Task) => void; dialog: ReactNode } {
+export function useDeleteTaskConfirm(): { requestDelete: (task: TaskRow) => void; dialog: ReactNode } {
   const remove = useTasksStore((s) => s.remove)
-  const [pending, setPending] = useState<Task | null>(null)
-  const requestDelete = useCallback((task: Task) => setPending(task), [])
+  const [pending, setPending] = useState<TaskRow | null>(null)
+  const requestDelete = useCallback((task: TaskRow) => setPending(task), [])
 
   const dialog = pending ? (
     <ConfirmDialog

@@ -28,6 +28,7 @@ vi.mock('../../api/client', async () => {
         setPaused: vi.fn(),
         setArchived: vi.fn(),
         update: vi.fn(),
+        get: vi.fn(),
       },
     },
   }
@@ -656,5 +657,70 @@ describe('TaskCard inline edit sends only what changed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(screen.queryByPlaceholderText('Task title')).not.toBeInTheDocument())
     expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('TaskCard inline edit from a summary row', () => {
+  beforeEach(() => {
+    useTasksStore.setState({ tasks: [], loading: false, error: null })
+    useReposStore.setState({ repos: [], loading: false, error: null })
+  })
+
+  function summaryRow(): Task {
+    const t = baseTask({ priority: 1 }) as Partial<Task>
+    delete t.description
+    return t as Task
+  }
+
+  async function mocks() {
+    const { api } = await import('../../api/client')
+    const get = api.tasks.get as unknown as ReturnType<typeof vi.fn>
+    const update = api.tasks.update as unknown as ReturnType<typeof vi.fn>
+    get.mockReset()
+    update.mockReset().mockResolvedValue(baseTask())
+    return { get, update }
+  }
+
+  function renderRow(task: Task) {
+    render(
+      <MemoryRouter>
+        <TaskCard task={task} isEditable onDelete={() => {}} />
+      </MemoryRouter>,
+    )
+  }
+
+  it('loads the full task before opening the form and a title-only save sends no description', async () => {
+    const { get, update } = await mocks()
+    get.mockResolvedValue(baseTask({ description: 'the real body', priority: 1 }))
+    renderRow(summaryRow())
+    fireEvent.click(screen.getByTitle('Edit task'))
+    expect(await screen.findByDisplayValue('the real body')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('task-1')
+    const title = screen.getByPlaceholderText('Task title')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'New title')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update).toHaveBeenCalledWith('task-1', { title: 'New title' })
+  })
+
+  it('does not open the form, and never saves, when the full load fails', async () => {
+    const { get, update } = await mocks()
+    const { useToastStore } = await import('../../stores/toast')
+    useToastStore.setState({ toast: null })
+    get.mockRejectedValue(new Error('boom'))
+    renderRow(summaryRow())
+    fireEvent.click(screen.getByTitle('Edit task'))
+    await vi.waitFor(() => expect(useToastStore.getState().toast?.message).toMatch(/Couldn't load task for editing/))
+    expect(screen.queryByPlaceholderText('Task title')).not.toBeInTheDocument()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch when the row already has its text', async () => {
+    const { get } = await mocks()
+    renderRow(baseTask({ description: 'already here' }))
+    fireEvent.click(screen.getByTitle('Edit task'))
+    expect(await screen.findByDisplayValue('already here')).toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
   })
 })

@@ -156,3 +156,29 @@ describe('useTasksStore.fetch vs. concurrent WS upsert/remove', () => {
     expect(useTasksStore.getState().tasks).toEqual([])
   })
 })
+
+describe('tasks store summary view', () => {
+  it('fetches with view=summary and keeps loaded text for an unchanged row', async () => {
+    const { api } = await import('../api/client')
+    const list = vi.spyOn(api.tasks, 'list')
+    useTasksStore.setState({
+      tasks: [{ id: 'a', title: 'A', description: 'full body', agent_notes: 'n', updated_at: 'T1' }] as never,
+      loading: false, loaded: false, error: null,
+    })
+    list.mockResolvedValue({
+      items: [{ id: 'a', title: 'A', updated_at: 'T1' }, { id: 'b', title: 'B', updated_at: 'T1' }] as never,
+      nextCursor: null,
+    })
+    await useTasksStore.getState().fetch({ label: 'x' })
+    expect(list.mock.calls[0][0]).toEqual({ label: 'x', view: 'summary' })
+    const rows = useTasksStore.getState().tasks
+    expect(rows.find((t) => t.id === 'a')?.description).toBe('full body')
+    expect(rows.find((t) => t.id === 'b')?.description).toBeUndefined()
+
+    // A changed row (new updated_at) must not keep stale text.
+    list.mockResolvedValue({ items: [{ id: 'a', title: 'A', updated_at: 'T2' }] as never, nextCursor: null })
+    await useTasksStore.getState().fetch()
+    expect(useTasksStore.getState().tasks[0].description).toBeUndefined()
+    list.mockRestore()
+  })
+})

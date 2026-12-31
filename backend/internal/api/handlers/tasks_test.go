@@ -4401,3 +4401,187 @@ func TestTasks_Reject_ExpectedLabelMatches_OK(t *testing.T) {
 		t.Errorf("expected work, got %q", got.Label)
 	}
 }
+
+// ---------- GET /tasks view=summary and attention=true ----------
+
+func rawListKeys(t *testing.T, r http.Handler, query string) []map[string]any {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks"+query, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /tasks%s: %d %s", query, w.Code, w.Body)
+	}
+	var out []map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestTasks_List_SummaryView(t *testing.T) {
+	r, q, wfID, repoID := setupTaskRouter(t)
+	ctx := context.Background()
+	task, err := q.CreateTask(ctx, gen.CreateTaskParams{
+		ID: uuid.NewString(), Title: "T", Description: "the body", WorkflowID: wfID, RepoID: repoID, Label: "work",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertTaskSourcePending(ctx, gen.UpsertTaskSourcePendingParams{
+		TaskID: task.ID, Title: "New", Description: "held body", Type: "bug",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default is unchanged: both text keys present with stored values.
+	def := rawListKeys(t, r, "")
+	if len(def) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(def))
+	}
+	if def[0]["description"] != "the body" {
+		t.Errorf("default description = %v", def[0]["description"])
+	}
+	if _, ok := def[0]["agent_notes"]; !ok {
+		t.Errorf("default response lost agent_notes")
+	}
+
+	sum := rawListKeys(t, r, "?view=summary")
+	if len(sum) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(sum))
+	}
+	for _, k := range []string{"description", "agent_notes"} {
+		if _, ok := sum[0][k]; ok {
+			t.Errorf("summary still has %q", k)
+		}
+	}
+	for _, k := range []string{"id", "title", "label", "side_effects", "source_pending_update"} {
+		if _, ok := sum[0][k]; !ok {
+			t.Errorf("summary missing %q", k)
+		}
+	}
+	pend, _ := sum[0]["source_pending_update"].(map[string]any)
+	if pend["description"] != "held body" {
+		t.Errorf("source_pending_update.description = %v", pend["description"])
+	}
+
+	for _, bad := range []string{"?view=bogus", "?attention=maybe"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks"+bad, nil))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d", bad, w.Code)
+		}
+	}
+}
+
+func TestTasks_List_AttentionFilter(t *testing.T) {
+	db := openTestDB(t)
+	q := gen.New(db.SQL())
+	engine := workflow.New(db.SQL(), noopPub{})
+	wfs, _ := q.ListWorkflows(context.Background())
+	wfID := wfs[0].ID
+	repoID := uuid.NewString()
+	ctx := context.Background()
+	if _, err := q.CreateRepo(ctx, gen.CreateRepoParams{ID: repoID, Name: "r", Path: t.TempDir(), WorkflowID: &wfID}); err != nil {
+		t.Fatal(err)
+	}
+	h := handlers.NewTasksHandler(q, engine, t.TempDir(), &fakeCanceller{found: map[string]bool{}}, nil, nil)
+	r := chi.NewRouter()
+	r.Get("/tasks", h.List)
+
+	ids := make([]string, 8)
+	for i := range ids {
+		ids[i] = uuid.NewString()
+		if _, err := q.CreateTask(ctx, gen.CreateTaskParams{
+			ID: ids[i], Title: "T", Description: "d", WorkflowID: wfID, RepoID: repoID, Label: "work",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	effect := func(id, status string) {
+		if _, err := db.SQL().ExecContext(ctx,
+			`INSERT INTO task_side_effects (id, task_id, kind, status) VALUES (?, ?, 'terminal', ?)`,
+			uuid.NewString(), id, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := func(id string, dismissed int) {
+		if err := q.UpsertTaskSourcePending(ctx, gen.UpsertTaskSourcePendingParams{
+			TaskID: id, Title: "N", Description: "x", Type: "bug",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if dismissed != 0 {
+			if _, err := db.SQL().ExecContext(ctx, `UPDATE task_source_pending SET dismissed = 1 WHERE task_id = ?`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	effect(ids[0], "failed")
+	pending(ids[2], 0)
+	effect(ids[4], "failed")
+	pending(ids[4], 0) // both
+	effect(ids[5], "pending")
+	effect(ids[5], "running")
+	pending(ids[6], 1) // dismissed
+	effect(ids[7], "failed")
+	if _, err := db.SQL().ExecContext(ctx, `UPDATE tasks SET archived = 1 WHERE id = ?`, ids[7]); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{ids[0]: true, ids[2]: true, ids[4]: true}
+	// Expected order: the unfiltered newest-first order restricted to wanted.
+	all, _ := listTasksPage(t, r, "?limit=500")
+	var order []string
+	for _, tk := range all {
+		if want[tk.ID] {
+			order = append(order, tk.ID)
+		}
+	}
+	if len(order) != 3 {
+		t.Fatalf("expected 3 flagged tasks, got %d", len(order))
+	}
+
+	for _, lim := range []string{"1", "2", "50"} {
+		var got []string
+		cursor := ""
+		for pages := 0; ; pages++ {
+			if pages > 10 {
+				t.Fatal("pagination did not terminate")
+			}
+			qs := "?attention=true&limit=" + lim
+			if cursor != "" {
+				qs += "&after=" + cursor
+			}
+			page, next := listTasksPage(t, r, qs)
+			for _, tk := range page {
+				got = append(got, tk.ID)
+			}
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		if strings.Join(got, ",") != strings.Join(order, ",") {
+			t.Errorf("limit=%s: got %v want %v", lim, got, order)
+		}
+	}
+
+	// Archived: excluded by default, included with archived=all.
+	page, _ := listTasksPage(t, r, "?attention=true&archived=all")
+	if len(page) != 4 {
+		t.Errorf("archived=all: expected 4, got %d", len(page))
+	}
+
+	// Combined with summary.
+	sum := rawListKeys(t, r, "?attention=true&view=summary")
+	if len(sum) != 3 {
+		t.Fatalf("summary+attention: expected 3, got %d", len(sum))
+	}
+	if _, ok := sum[0]["description"]; ok {
+		t.Errorf("summary+attention kept description")
+	}
+	// attention=false is no filter.
+	if page, _ := listTasksPage(t, r, "?attention=false&limit=500"); len(page) != 7 {
+		t.Errorf("attention=false: expected 7 non-archived, got %d", len(page))
+	}
+}

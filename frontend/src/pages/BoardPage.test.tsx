@@ -34,6 +34,7 @@ vi.mock('../api/client', async () => {
       },
       workflows: { list: (...args: unknown[]) => workflowsListMock(...args) },
       repos: { list: vi.fn().mockResolvedValue([]) },
+      templates: { list: vi.fn().mockResolvedValue([]) },
       dashboard: { costByTask: (...args: unknown[]) => costByTaskMock(...args) },
       // OnboardingChecklist (rendered by BoardPage) calls these on mount.
       providerConfigs: { list: vi.fn().mockResolvedValue([]) },
@@ -871,5 +872,91 @@ describe('BoardPage load states', () => {
     act(() => wsOnHandler!({ type: 'task.deleted', payload: { id: 'task-2' } }))
     await waitFor(() => expect(screen.queryByText('Task two')).toBeNull())
     expect(screen.getByText('Task one')).toBeInTheDocument()
+  })
+})
+
+// Summary rows (GET /tasks?view=summary) carry no description/agent_notes.
+function summaryRow(overrides: Partial<Task> = {}) {
+  const t = task(overrides) as Partial<Task>
+  delete t.description
+  return t as Task
+}
+
+describe('BoardPage with summary rows', () => {
+  beforeEach(() => {
+    costByTaskMock.mockReset().mockResolvedValue([])
+    tasksListMock.mockReset()
+    workflowsListMock.mockReset()
+    tasksGetMock.mockReset()
+    workflowsListMock.mockResolvedValue([workflow()])
+    useTasksStore.setState({ tasks: [], loading: false, error: null })
+    useWorkflowStore.setState({ workflows: [], loading: false, selectedId: 'wf' })
+    useReposStore.setState({ repos: [], loading: false, error: null })
+  })
+
+  it('requests the summary view for the board sweep', async () => {
+    tasksListMock.mockResolvedValue({ items: [summaryRow({ id: 'a', title: 'Alpha' })], nextCursor: null })
+    render(<MemoryRouter><BoardPage /></MemoryRouter>)
+    await screen.findByText('Alpha')
+    expect(tasksListMock.mock.calls[0][0]).toMatchObject({ view: 'summary' })
+  })
+
+  it('finds a task by a word that only appears in its description (server-side q)', async () => {
+    const rows = [summaryRow({ id: 'a', title: 'Alpha' }), summaryRow({ id: 'b', title: 'Beta' })]
+    tasksListMock.mockImplementation(async (filters?: { q?: string }) => {
+      if (filters?.q === 'zebra') return { items: [rows[1]], nextCursor: null }
+      return { items: rows, nextCursor: null }
+    })
+    const user = userEvent.setup()
+    render(<MemoryRouter><BoardPage /></MemoryRouter>)
+    await screen.findByText('Alpha')
+    await user.type(screen.getByPlaceholderText('Search tasks…'), 'zebra')
+    await waitFor(() => expect(screen.queryByText('Alpha')).not.toBeInTheDocument())
+    expect(await screen.findByText('Beta')).toBeInTheDocument()
+  })
+
+  it('ignores a late answer for an older search term', async () => {
+    const rows = [summaryRow({ id: 'a', title: 'Alpha' }), summaryRow({ id: 'b', title: 'Beta' })]
+    let resolveOld: ((v: unknown) => void) | undefined
+    tasksListMock.mockImplementation((filters?: { q?: string }) => {
+      if (filters?.q === 'zeb') return new Promise((res) => { resolveOld = res })
+      if (filters?.q === 'zebr') return Promise.resolve({ items: [rows[1]], nextCursor: null })
+      return Promise.resolve({ items: rows, nextCursor: null })
+    })
+    const user = userEvent.setup()
+    render(<MemoryRouter><BoardPage /></MemoryRouter>)
+    await screen.findByText('Alpha')
+    const input = screen.getByPlaceholderText('Search tasks…')
+    await user.type(input, 'zeb')
+    await waitFor(() => expect(resolveOld).toBeDefined())
+    await user.type(input, 'r')
+    expect(await screen.findByText('Beta')).toBeInTheDocument()
+    // The stale "zeb" answer (which would match only Alpha) lands late and must not win.
+    act(() => resolveOld!({ items: [rows[0]], nextCursor: null }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
+    expect(screen.getByText('Beta')).toBeInTheDocument()
+  })
+
+  it('duplicating a summary card loads the full task and prefills the description', async () => {
+    tasksListMock.mockResolvedValue({ items: [summaryRow({ id: 'a', title: 'Alpha' })], nextCursor: null })
+    tasksGetMock.mockResolvedValue(task({ id: 'a', title: 'Alpha', description: 'the real body' }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><BoardPage /></MemoryRouter>)
+    await screen.findByText('Alpha')
+    await user.click(screen.getAllByTitle(/Duplicate/)[0])
+    expect(await screen.findByDisplayValue('the real body')).toBeInTheDocument()
+    expect(tasksGetMock).toHaveBeenCalledWith('a')
+  })
+
+  it('does not open the duplicate modal when the full load fails', async () => {
+    tasksListMock.mockResolvedValue({ items: [summaryRow({ id: 'a', title: 'Alpha' })], nextCursor: null })
+    tasksGetMock.mockRejectedValue(new Error('boom'))
+    const user = userEvent.setup()
+    render(<MemoryRouter><BoardPage /></MemoryRouter>)
+    await screen.findByText('Alpha')
+    await user.click(screen.getAllByTitle(/Duplicate/)[0])
+    await waitFor(() => expect(tasksGetMock).toHaveBeenCalled())
+    expect(screen.queryByPlaceholderText('Additional context for the agent (optional)')).not.toBeInTheDocument()
   })
 })

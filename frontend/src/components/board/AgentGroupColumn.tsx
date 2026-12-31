@@ -2,7 +2,7 @@ import { Bot } from 'lucide-react'
 import Icon from '../ui/Icon'
 import { useCallback, useState } from 'react'
 import { useDroppable } from '@dnd-kit/core'
-import type { Task, WorkflowLabel } from '../../api/client'
+import type { TaskRow, WorkflowLabel } from '../../api/client'
 import { labelDisplayName, labelDisplayNameByName } from '../../lib/labelDisplay'
 import TaskCard from './TaskCard'
 import { useDeleteTaskConfirm } from './useDeleteTaskConfirm'
@@ -11,12 +11,12 @@ import { dropStateClass, type DropState } from './dropState'
 
 type Props = {
   labels: WorkflowLabel[]
-  tasks: Task[]
+  tasks: TaskRow[]
   runningTaskIds: Set<string>
   verifyingTaskIds?: Set<string>
   rateLimitedTaskIds?: Map<string, string>
   costWarnedTaskIds?: Set<string>
-  onDuplicate?: (task: Task) => void
+  onDuplicate?: (task: TaskRow) => void
   className?: string
   selectedIds?: Set<string>
   onToggleSelect?: (taskId: string, orderedIds: string[], shiftKey?: boolean) => void

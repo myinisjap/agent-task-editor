@@ -3,7 +3,7 @@ import Icon from './ui/Icon'
 import { humanizeLabelName } from '../lib/labelDisplay'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { Task, TaskDependencies } from '../api/client'
+import type { Task, TaskRow, TaskDependencies } from '../api/client'
 import { api } from '../api/client'
 import { wsClient } from '../api/ws'
 
@@ -21,7 +21,7 @@ export default function DependenciesPanel({
 }) {
   const navigate = useNavigate()
   const [deps, setDeps] = useState<TaskDependencies | null>(null)
-  const [candidates, setCandidates] = useState<Task[]>([])
+  const [candidates, setCandidates] = useState<TaskRow[]>([])
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -54,7 +54,7 @@ export default function DependenciesPanel({
   // blocker. Loaded lazily; the list API has no workflow filter so we filter here.
   const loadCandidates = useCallback(() => {
     api.tasks
-      .list({}, { limit: 500 })
+      .list({ view: 'summary' }, { limit: 500 })
       .then((page) => setCandidates(page.items))
       .catch(() => setCandidates([]))
   }, [])
