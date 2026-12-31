@@ -36,7 +36,12 @@ export function lazyPage<P extends object = any>(load: () => Promise<Mod<P>>): L
     const [error, setError] = useState<unknown>(null)
     if (error) throw error
     useEffect(() => {
-      if (Loaded) return
+      // The chunk may have finished loading between render and this effect;
+      // re-render so we don't stay on the placeholder.
+      if (Loaded) {
+        force()
+        return
+      }
       let alive = true
       preload().then(
         () => { if (alive) force() },

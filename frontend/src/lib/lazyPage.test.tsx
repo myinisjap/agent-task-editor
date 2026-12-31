@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { lazyPage } from './lazyPage'
@@ -61,6 +62,16 @@ describe('lazyPage', () => {
     expect(err).not.toHaveBeenCalled()
     render(<X />)
     expect(screen.getByText('PAGE')).toBeTruthy()
+  })
+
+  it('re-renders when the chunk loads between render and effect', async () => {
+    const X = lazyPage(() => ({ then: (cb: (m: { default: typeof Page }) => void) => cb({ default: Page }) }) as unknown as Promise<{ default: typeof Page }>)
+    function Early() {
+      useLayoutEffect(() => { void X.preload() }, [])
+      return null
+    }
+    render(<><X /><Early /></>)
+    expect(await screen.findByText('PAGE')).toBeTruthy()
   })
 
   it('preload shares the download', async () => {
