@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -360,5 +361,115 @@ func TestLogin_AlreadySignedIn_LoginStatus(t *testing.T) {
 	_ = os.WriteFile(f, []byte("x"), 0o600)
 	if !m.AlreadySignedIn("antigravity") {
 		t.Fatal("unknown + file")
+	}
+}
+
+// readAll collects every frame from c until it closes.
+func readAll(c *websocket.Conn) (*strings.Builder, *sync.Mutex, chan struct{}) {
+	var out strings.Builder
+	var mu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			_, b, err := c.Read(context.Background())
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			out.Write(b)
+			mu.Unlock()
+		}
+	}()
+	return &out, &mu, done
+}
+
+func setAttachHook(t *testing.T, h func(s *loginSession)) {
+	t.Helper()
+	loginAttachHook = h
+	t.Cleanup(func() { loginAttachHook = nil })
+}
+
+func TestLogin_OutputBeforeAttachThenExit(t *testing.T) {
+	m, _ := loginFixture(t, "echo EARLY-MARKER; exit 0")
+	setAttachHook(t, func(s *loginSession) {
+		select {
+		case <-s.done:
+		case <-time.After(5 * time.Second):
+		}
+	})
+	c, res := dial(t, m, "claude")
+	out, mu, done := readAll(c)
+	r := <-res
+	if r.err != nil || !r.exited || r.code != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("client never saw close")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(out.String(), "EARLY-MARKER") {
+		t.Fatalf("early output lost: %q", out.String())
+	}
+}
+
+func TestLogin_OutputBeforeAttachLive(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "mark")
+	m, _ := loginFixture(t, `echo EARLY-MARKER; touch "`+mark+`"; cat`)
+	setAttachHook(t, func(s *loginSession) {
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(mark); err == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	c, _ := dial(t, m, "claude")
+	out, mu, _ := readAll(c)
+	if err := c.Write(context.Background(), websocket.MessageBinary, []byte("ping\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "ping echo", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(out.String(), "ping")
+	})
+	mu.Lock()
+	s := out.String()
+	mu.Unlock()
+	if strings.Count(s, "EARLY-MARKER") != 1 || strings.Index(s, "EARLY-MARKER") > strings.Index(s, "ping") {
+		t.Fatalf("bad output: %q", s)
+	}
+	m.Stop("claude")
+}
+
+func TestLogin_FlushRacesLiveOutput(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "mark")
+	m, _ := loginFixture(t, `touch "`+mark+`"; i=0; while [ $i -lt 3000 ]; do echo L$i; i=$((i+1)); done; exit 0`)
+	setAttachHook(t, func(s *loginSession) {
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(mark); err == nil {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
+	c, res := dial(t, m, "claude")
+	out, mu, done := readAll(c)
+	<-res
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(out.String(), "\r\n", "\n")), "\n")
+	if len(lines) != 3000 {
+		t.Fatalf("got %d lines", len(lines))
+	}
+	for i, l := range lines {
+		if l != "L"+strconv.Itoa(i) {
+			t.Fatalf("line %d = %q", i, l)
+		}
 	}
 }

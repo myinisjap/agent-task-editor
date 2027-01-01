@@ -30,6 +30,7 @@ triggers the "Release" workflow the same way.
 
 ### Fixed
 
+- **Provider sign-in terminal no longer drops early output.** Lines the login CLI printed before the browser terminal attached (possibly the sign-in URL) were lost, as was output printed during a brief disconnect. They are now held in memory (capped, never logged or saved) and shown on attach.
 - **Faster dashboard and Needs-me on large histories.** Restored the agent_runs(task_id) index that migration 008's table rebuild had dropped; per-task run lookups no longer scan the whole table (dashboard ~0.48 s → ~0.04 s with 3,000 runs).
 - **Antigravity: `error_message` steps no longer count as turns.** agy's recovered-error steps were counted toward `max_turns`/`turns_used` and logged as raw-JSON tool results. They are now shown as a readable system log entry (with agy's error text when given).
 

@@ -2025,6 +2025,9 @@ agent HOME (not a repo), so credentials land where the runners read them.
 Terminal input/output is never logged, persisted, added to chat scrollback or
 raw-log captured. An audit line (provider, actor from named tokens, exit code,
 reason, duration) is logged, no content.
+Output printed before a terminal attaches, or while it is briefly disconnected
+(within the grace period), is held in memory (capped at 64 KiB), delivered on
+attach, then cleared.
 
 | Provider | Command run |
 |---|---|
