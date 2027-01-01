@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Entries are not edited in here directly: each change adds a fragment file
+`changelog.d/<slug>.md` (see `changelog.d/README.md`), and "Prepare Release"
+joins the fragments into `[Unreleased]`.
+
 To cut a release, run the "Prepare Release" workflow manually from the Actions
 tab and pick a version bump (patch/minor/major) — it moves this file's
 `[Unreleased]` section under a new version heading, commits that to main, then
@@ -13,6 +17,7 @@ release notes. The `[Unreleased]` section must have content or "Prepare
 Release" fails.
 
 Alternatively, for hotfixes where you want to hand-edit this file yourself,
+first run `scripts/changelog-fragments.sh` and commit, then
 add a `## [x.y.z] - YYYY-MM-DD` section below with the changes and push the
 matching tag directly (`git tag vx.y.z && git push origin vx.y.z`), which
 triggers the "Release" workflow the same way.

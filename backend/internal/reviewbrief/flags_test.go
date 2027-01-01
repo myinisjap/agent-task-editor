@@ -51,6 +51,8 @@ func TestComputeFlags(t *testing.T) {
 		{"lockfile lines ignored", []FileChange{fc("frontend/package-lock.json", "modified", manyLines(5000), nil), fc("go.sum", "modified", manyLines(900), nil)}, "", []string{"dependencies"}},
 		{"plan outside", []FileChange{fc("a/x.go", "modified", []string{"x"}, nil), fc("b/y.go", "modified", []string{"x"}, nil)}, "- `a/x.go`", []string{"outside_plan_scope"}},
 		{"plan inside w/ exemptions", []FileChange{fc("a/x.go", "modified", []string{"x"}, nil), fc("a/x_test.go", "added", []string{"x"}, nil), fc("CHANGELOG.md", "modified", []string{"x"}, nil)}, "- `a/x.go`", []string{}},
+		{"changelog fragment exempt", []FileChange{fc("a/x.go", "modified", []string{"x"}, nil), fc("changelog.d/my-task.md", "added", []string{"x"}, nil)}, "- `a/x.go`", []string{}},
+		{"changelog.d non-md not exempt", []FileChange{fc("a/x.go", "modified", []string{"x"}, nil), fc("changelog.d/notes.txt", "added", []string{"x"}, nil)}, "- `a/x.go`", []string{"outside_plan_scope"}},
 		{"plan dir and glob", []FileChange{fc("web/src/z.ts", "modified", []string{"x"}, nil), fc("a/b/c.go", "modified", []string{"x"}, nil)}, "- `web/src/`\n- `a/**/*.go`", []string{}},
 		{"no plan file list", []FileChange{fc("b/y.go", "modified", []string{"x"}, nil)}, "Do the thing carefully.", []string{}},
 		{"openapi exemption", []FileChange{fc("openapi.yaml", "modified", []string{"x"}, nil), fc("frontend/src/api/types.ts", "modified", []string{"x"}, nil)}, "- `openapi.yaml`", []string{}},

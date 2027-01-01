@@ -41,6 +41,8 @@ jobs:
         run: ../scripts/ci-check.sh scripts-test
       - name: Compose env drift
         run: ../scripts/ci-check.sh compose-env-drift
+      - name: Validate changelog fragments
+        run: ../scripts/ci-check.sh changelog-fragments
       - name: go build
         run: ../scripts/ci-check.sh backend-build
       - name: Check sqlc codegen drift
