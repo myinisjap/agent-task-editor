@@ -467,6 +467,10 @@ func exempt(p string, planned []string) bool {
 	if base == "CHANGELOG.md" {
 		return true
 	}
+	// changelog fragments (changelog.d/<slug>.md); its README is docs too
+	if path.Base(path.Dir(p)) == "changelog.d" && path.Ext(p) == ".md" {
+		return true
+	}
 	// test sibling of a planned file
 	for _, pl := range planned {
 		ext := path.Ext(pl)

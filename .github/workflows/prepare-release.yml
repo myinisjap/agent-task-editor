@@ -1,6 +1,7 @@
 name: Prepare Release
 
-# Bumps CHANGELOG.md's [Unreleased] section under a new version heading,
+# Joins changelog.d/ fragments into CHANGELOG.md's [Unreleased] section
+# (scripts/changelog-fragments.sh), then bumps that section under a new version heading,
 # commits that to main, then creates and pushes the matching semver tag.
 # That tag push is what actually cuts the release — it triggers release.yml
 # (on: push: tags: v*), which builds/publishes the images and creates the
@@ -17,7 +18,8 @@ name: Prepare Release
 # and once again from the tag push it caused).
 #
 # For hotfixes where you want to hand-edit CHANGELOG.md yourself before
-# tagging, skip this workflow and push a tag directly:
+# tagging, skip this workflow, run scripts/changelog-fragments.sh first (joins
+# and deletes the changelog.d fragments), commit, hand-edit, then push a tag:
 #   git tag v1.2.3 && git push origin v1.2.3
 
 on:
@@ -55,11 +57,14 @@ jobs:
           fetch-tags: true
           token: ${{ steps.app-token.outputs.token }}
 
+      - name: Join changelog.d fragments into [Unreleased]
+        run: scripts/changelog-fragments.sh
+
       - name: Check [Unreleased] section has content
         run: |
           section="$(awk '/^## \[Unreleased\]/{flag=1;next}/^## \[/{flag=0}flag' CHANGELOG.md)"
           if [ -z "$(echo "$section" | tr -d '[:space:]')" ]; then
-            echo "::error::CHANGELOG.md's [Unreleased] section is empty; add release notes before cutting a release."
+            echo "::error::CHANGELOG.md's [Unreleased] section is empty (no changelog.d fragments or [Unreleased] entries); add release notes before cutting a release."
             exit 1
           fi
 
@@ -150,7 +155,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
+          git add -A CHANGELOG.md changelog.d
           git commit -m "Release ${{ steps.version.outputs.tag }}"
           git push origin HEAD:main
 

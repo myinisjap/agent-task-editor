@@ -25,7 +25,7 @@ GOLANGCI_LINT_VERSION=v2.14.0
 BACKEND_COVERAGE_FLOOR=76.0
 FRONTEND_COVERAGE_FLOOR=44.0
 
-BACKEND_CHECKS=(scripts-test compose-env-drift backend-deps backend-lint backend-build backend-sqlc-drift backend-test backend-coverage backend-coverage-floor backend-govulncheck)
+BACKEND_CHECKS=(scripts-test compose-env-drift changelog-fragments backend-deps backend-lint backend-build backend-sqlc-drift backend-test backend-coverage backend-coverage-floor backend-govulncheck)
 FRONTEND_CHECKS=(frontend-deps frontend-typecheck frontend-build frontend-lint frontend-api-drift frontend-capability-drift frontend-test frontend-coverage-floor)
 FAST_SKIPPED=(backend-coverage backend-coverage-floor backend-govulncheck frontend-coverage-floor)
 
@@ -127,8 +127,12 @@ backend-test() {
 # through both compose files (or be on the exception list in the script).
 compose-env-drift() { "$ROOT/scripts/check-compose-env.sh"; }
 
-# Stub-docker tests for the run.sh/dev.sh legacy-container-file migration.
+# changelog.d/*.md fragments must be well-formed (no fragment is required).
+changelog-fragments() { "$ROOT/scripts/changelog-fragments.sh" --check; }
+
+# Script self-tests (stub-docker run.sh/dev.sh tests, compose-env, changelog fragments).
 scripts-test() {
+  "$ROOT/scripts/test-changelog-fragments.sh"
   "$ROOT/scripts/test-run-sh-migration.sh"
   "$ROOT/scripts/test-db-backup-restore.sh"
   "$ROOT/scripts/test-check-compose-env.sh"

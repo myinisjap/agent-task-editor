@@ -10,6 +10,7 @@ agent-task-editor/
 ├── docker-compose.release.yml # Deploy from prebuilt GHCR images (see run.sh)
 ├── run.sh                    # Start the stack from published images (prod counterpart to dev.sh)
 ├── CHANGELOG.md              # Release history; drives GitHub Release notes
+├── changelog.d/              # Changelog fragments (one per change), joined into CHANGELOG.md at release
 ├── openapi.yaml              # Full REST API spec
 ├── docs/                     # Feature and usage documentation
 │   ├── adr/                  # Architecture Decision Records (rationale and history; AGENTS.md files state only current rules)
@@ -142,7 +143,7 @@ Every env var the server reads must be passed through both `docker-compose.yml` 
 - **Frontend checks:** a fresh worktree has no `frontend/node_modules`. Run `cd frontend && npm ci` once before `tsc`, lint or `vitest`; don't report them as "couldn't run".
 - **Frontend types:** `frontend/src/api/types.ts` is generated from the root `openapi.yaml`. When changing the API, edit `openapi.yaml`, then run `cd frontend && npm run gen:api` to regenerate the types and commit the result. Don't hand-edit `types.ts` — `scripts/ci-check.sh` and CI's "Check generated API types are up to date" step fail on any drift between the spec and the committed types.
 - **Migrations:** add numbered files to `backend/internal/storage/migrations/`; they run automatically on startup
-- **Changelog:** always add an entry under `## [Unreleased]` in `CHANGELOG.md` for any user-facing change (features, fixes, security, breaking changes). This file drives the GitHub Release notes, so keep it current with every PR.
+- **Changelog:** for any user-facing change (features, fixes, security, breaking changes) add a new fragment `changelog.d/<branch-or-task-slug>.md` with `### Added`/`### Changed`/`### Fixed`/`### Security` headings and bullets (see `changelog.d/README.md`). Do not edit `[Unreleased]` in `CHANGELOG.md` directly; fragments avoid merge conflicts. "Prepare Release" joins them, and they drive the GitHub Release notes. Validate with `scripts/changelog-fragments.sh --check`.
 - **Commit messages:** keep them to the plain message only (subject + body). Do **not** append a `Co-Authored-By:` trailer or a `Claude-Session:` line to any commit or merge message.
 
 ## Common API Calls

@@ -149,7 +149,9 @@ Backend app config (`API_TOKEN`, etc.) is a separate set — see
 
 Releases and their notes are on the
 [Releases page](https://github.com/myinisjap/agent-task-editor/releases); see
-[CHANGELOG.md](CHANGELOG.md) for the full history.
+[CHANGELOG.md](CHANGELOG.md) for the full history. Contributors add a
+fragment under `changelog.d/` instead of editing CHANGELOG.md; see
+[changelog.d/README.md](changelog.d/README.md).
 
 ### Mount the Claude CLI (if using the `claude` provider)
 

@@ -16,14 +16,15 @@ name: Release
 #
 #   1. Run the "Prepare Release" workflow manually (Actions tab -> Prepare
 #      Release -> Run workflow) and pick a version bump (patch/minor/major).
-#      It moves CHANGELOG.md's `[Unreleased]` section under a new version
+#      It joins changelog.d/ fragments into `[Unreleased]`, then moves that section under a new version
 #      heading, pushes that to main, then creates and pushes the matching
 #      tag — which is what triggers this workflow below.
 #
 #   2. Push a tag directly:
 #        git tag v1.2.3 && git push origin v1.2.3
 #      Useful for hotfixes where you want to hand-edit CHANGELOG.md
-#      yourself before tagging. Triggers this workflow the same way.
+#      yourself before tagging (run scripts/changelog-fragments.sh and commit
+#      first so pending changelog.d fragments are joined). Triggers this workflow the same way.
 #
 # Publishes:
 #   ghcr.io/myinisjap/agent-task-editor-backend:{1.2.3,1.2,1,latest}
