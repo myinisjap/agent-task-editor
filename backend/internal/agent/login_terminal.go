@@ -66,6 +66,8 @@ var buildLoginCommand = LoginCommand
 // provider. Unlike TerminalManager it keeps no scrollback, never logs or
 // persists terminal bytes (they contain auth codes/tokens), and kills the
 // process on timeout or shortly after the last WebSocket closes.
+// Output printed while no terminal is attached is held only in memory (capped
+// at 64 KiB) until the next attach, then cleared; it is never logged or saved.
 type LoginManager struct {
 	mu       sync.Mutex
 	sessions map[string]*loginSession
@@ -100,7 +102,12 @@ type loginSession struct {
 	startedAt time.Time
 	actor     string
 
+	// outMu serializes delivery to the attached writer (live pump writes and the
+	// attach-time flush). Lock order: outMu, then mu; never take outMu under mu.
+	outMu sync.Mutex
+
 	mu          sync.Mutex
+	pending     []byte // output read while no writer is attached (guarded by mu)
 	attached    io.Writer
 	attachedC   *websocket.Conn
 	attachCount int
@@ -183,6 +190,9 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 		m.sessions = map[string]*loginSession{}
 	}
 	if s, ok := m.sessions[provider]; ok {
+		s.mu.Lock()
+		s.attachCount++
+		s.mu.Unlock()
 		return s, nil
 	}
 	name, args, err := buildLoginCommand(provider)
@@ -229,7 +239,7 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start pty: %w", err)
 	}
-	s := &loginSession{cmd: cmd, tty: tty, done: make(chan struct{}), startedAt: time.Now(), actor: actor, exitCode: -1}
+	s := &loginSession{cmd: cmd, tty: tty, done: make(chan struct{}), startedAt: time.Now(), actor: actor, exitCode: -1, attachCount: 1}
 	m.sessions[provider] = s
 
 	timeout := m.Timeout
@@ -243,17 +253,23 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 	}
 
 	go func() {
-		// Output pump: PTY -> the attached WS only. No scrollback, no logging.
+		// Output pump: PTY -> the attached WS. No scrollback, no logging; output read while
+		// nothing is attached is held in memory (capped) until attach.
 		buf := make([]byte, 32*1024)
 		for {
 			n, rerr := tty.Read(buf)
 			if n > 0 {
+				s.outMu.Lock()
 				s.mu.Lock()
 				w := s.attached
+				if w == nil {
+					s.pending = appendCapped(s.pending, buf[:n], loginPendingCap)
+				}
 				s.mu.Unlock()
 				if w != nil {
 					_, _ = w.Write(buf[:n])
 				}
+				s.outMu.Unlock()
 			}
 			if rerr != nil {
 				break
@@ -275,6 +291,10 @@ func (m *LoginManager) ensure(provider, actor string) (*loginSession, error) {
 		}
 		s.mu.Lock()
 		s.exitCode = code
+		if s.attachCount == 0 {
+			clear(s.pending)
+			s.pending = nil
+		}
 		if s.reason == "" {
 			s.reason = "exit"
 		}
@@ -310,23 +330,11 @@ func (m *LoginManager) Attach(ctx context.Context, provider, actor string, conn 
 	}
 	wsw := &wsWriter{ctx: ctx, conn: conn}
 
-	s.mu.Lock()
-	old := s.attachedC
-	s.attached, s.attachedC = wsw, conn
-	s.attachCount++
-	if s.graceTimer != nil {
-		s.graceTimer.Stop()
-		s.graceTimer = nil
-	}
-	s.mu.Unlock()
-	if old != nil {
-		_ = old.Close(websocket.StatusPolicyViolation, "login terminal attached elsewhere")
-	}
-
 	grace := m.DetachGrace
 	if grace <= 0 {
 		grace = loginDetachGrace
 	}
+	// ensure already counted this attacher; the defer decrements it.
 	defer func() {
 		s.mu.Lock()
 		if s.attached == wsw {
@@ -336,12 +344,47 @@ func (m *LoginManager) Attach(ctx context.Context, provider, actor string, conn 
 		if s.attachCount == 0 {
 			select {
 			case <-s.done:
+				clear(s.pending)
+				s.pending = nil
 			default:
+				// Keep pending for the grace period: a reattach flushes it.
 				s.graceTimer = time.AfterFunc(grace, func() { s.kill("detached") })
 			}
 		}
 		s.mu.Unlock()
 	}()
+
+	if loginAttachHook != nil {
+		loginAttachHook(s)
+	}
+
+	s.mu.Lock()
+	old := s.attachedC
+	if old != nil {
+		s.attached, s.attachedC = nil, nil // pump buffers from now on
+	}
+	if s.graceTimer != nil {
+		s.graceTimer.Stop()
+		s.graceTimer = nil
+	}
+	s.mu.Unlock()
+	if old != nil {
+		// Closing first unblocks any pump write stuck on it, releasing outMu.
+		_ = old.Close(websocket.StatusPolicyViolation, "login terminal attached elsewhere")
+	}
+	// Holding outMu keeps the pump from delivering between the swap and the
+	// flush, so nothing is lost, duplicated or reordered.
+	s.outMu.Lock()
+	s.mu.Lock()
+	early := s.pending
+	s.pending = nil
+	s.attached, s.attachedC = wsw, conn
+	s.mu.Unlock()
+	if len(early) > 0 {
+		_, _ = wsw.Write(early)
+		clear(early)
+	}
+	s.outMu.Unlock()
 
 	// Input pump in its own goroutine so process exit can end Attach while
 	// conn.Read is blocked (cancelling Read's ctx would close the conn before
@@ -445,3 +488,23 @@ func (m *LoginManager) watchCreds(s *loginSession, file string, baseMod time.Tim
 		return
 	}
 }
+
+// loginAttachHook is a test seam, nil in production. Attach calls it after the
+// session is ensured and before the writer is attached.
+var loginAttachHook func(s *loginSession)
+
+// appendCapped appends b to dst without exceeding limit, keeping the earliest
+// bytes (they hold the sign-in URL). It copies b, which the caller reuses.
+func appendCapped(dst, b []byte, limit int) []byte {
+	room := limit - len(dst)
+	if room <= 0 {
+		return dst
+	}
+	if len(b) > room {
+		b = b[:room]
+	}
+	return append(dst, b...)
+}
+
+// loginPendingCap caps output held while no terminal is attached.
+const loginPendingCap = 64 * 1024
