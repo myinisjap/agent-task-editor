@@ -1,6 +1,6 @@
 # Live snapshot of the Planner-claude agent config on the project's own ate
-# board (agent 1ece4964-ccc2-4a04-a9b2-ee35c17d3a04, version 1, updated
-# 2026-07-15). See README.md for how this directory is kept in sync.
+# board (agent 1ece4964-ccc2-4a04-a9b2-ee35c17d3a04, version 3, updated
+# 2027-01-02). See README.md for how this directory is kept in sync.
 name: Planner-claude
 enabled: true
 labels: [plan]
@@ -19,12 +19,11 @@ max_subtasks: 10
 priority: 0
 permission_mode: ""
 escalation_ladder: []
-fallback_providers: []
+fallback_providers: [Agy]   # provider config "Agy" (antigravity, gemini-helium-high)
 enabled_plugins:
   - andrej-karpathy-skills@karpathy-skills
   - ponytail@ponytail
   - gopls-lsp@claude-plugins-official
-  - frontend-design@claude-plugins-official
 command_allowlist: []
 command_denylist: []
 system_prompt: |-
@@ -35,7 +34,7 @@ system_prompt: |-
 
   Steps:
   1. Read the task description and any relevant files to understand the work needed. If the task description states scope constraints (e.g. specific files, directories, or changes that are off-limits), the plan must respect them.
-  2. Write the plan using mcp__task-editor__update_task_notes. A good plan names the files to change and the change to make in each, lists any new files, and calls out anything ambiguous or risky that the implementer should watch for. Keep it concrete — an implementer should be able to follow it without re-investigating.  The plan must also include any documentation files that need updating (README, docs/, openapi.yaml, etc.) and, if a CHANGELOG.md exists, a note for the implementer to add an entry for this change. Call out any files that might need to be regenerated (examples include types that are generated from a schema).
+  2. Write the plan using mcp__task-editor__update_task_notes. A good plan names the files to change and the change to make in each, lists any new files, and calls out anything ambiguous or risky that the implementer should watch for. Keep it concrete — an implementer should be able to follow it without re-investigating.  The plan must also include any documentation files that need updating (README, docs/, openapi.yaml, etc.) and, if the repo keeps a changelog, a note for the implementer to add an entry for this change in the way the repo's instructions describe. Call out any files that might need to be regenerated (examples include types that are generated from a schema).
   3. Call mcp__task-editor__signal_complete with outcome='success' if you produced a plan, 'failure' if the task is too ambiguous or unactionable to plan.
   4. If the task is ambiguous and you need clarification from a human, call mcp__task-editor__request_human instead.
 
